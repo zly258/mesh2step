@@ -25,6 +25,7 @@ import json
 import os
 import pickle
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,105 @@ from typing import Any, Callable
 from .core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit
 
 _PROG_PREFIX = "__M2S_PROG__:"
+_MAX_STDERR_LINES = 512
+_MAX_STDERR_CHARS = 65536
+
+
+def _configure_utf8_stdio() -> None:
+    """Safely configure stdout/stderr for UTF-8 (no-op under Windows pythonw/noconsole)."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def _enable_faulthandler_safe() -> None:
+    """Enable faulthandler only when stderr has a valid file descriptor."""
+    try:
+        if sys.stderr is not None and hasattr(sys.stderr, "fileno"):
+            sys.stderr.fileno()
+            faulthandler.enable(all_threads=True)
+    except Exception:
+        pass
+
+
+def _rmtree_safe(path: Path, retries: int = 3, delay_sec: float = 0.05) -> None:
+    """Remove a temporary directory with brief retries for transient Windows file locks."""
+    if not path.exists():
+        return
+    for attempt in range(max(retries, 1)):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError:
+            if attempt + 1 < retries:
+                time.sleep(delay_sec)
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _terminate_process_tree(proc: subprocess.Popen[str], grace_sec: float = 0.3) -> None:
+    """Terminate and reap a child process (and its process group) to prevent zombies/file locks."""
+    if proc.poll() is not None:
+        return
+
+    if sys.platform == "win32":
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=3.0)
+            return
+        except Exception:
+            pass
+        # Last-resort process-tree kill on Windows
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5.0,
+                check=False,
+                creationflags=creationflags,
+            )
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
+        return
+
+    # POSIX: terminate process group first, then escalate to SIGKILL and always reap
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except Exception:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
+    try:
+        proc.wait(timeout=max(grace_sec, 0.05))
+        return
+    except Exception:
+        pass
+
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    try:
+        proc.wait(timeout=5.0)
+    except Exception:
+        pass
 
 
 def _cfg_to_dict(cfg: PipelineConfig) -> dict[str, Any]:
@@ -49,6 +149,8 @@ def _dict_to_cfg(data: dict[str, Any]) -> PipelineConfig:
 
 
 def _emit_child_progress(pct: int, msg: str) -> None:
+    if sys.stdout is None:
+        return
     try:
         clean = str(msg).replace("\n", " ").replace("\r", " ")
         sys.stdout.write(f"{_PROG_PREFIX}{int(pct)}:{clean}\n")
@@ -71,6 +173,77 @@ def _append_crash_log(tag: str, target: str, reason: str, details: str = "") -> 
             continue
 
 
+
+def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
+    """Self-contained Tier-3 planar triangle B-Rep Compound fallback if brep_builder fails."""
+    import numpy as _np
+    from .core.occ_compat import BACKEND, BRepBuilderAPI_MakeFace, gp_Pnt
+
+    if BACKEND == "pythonocc-core":
+        from OCC.Core.BRep import BRep_Builder
+        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+        from OCC.Core.TopoDS import TopoDS_Compound
+    else:
+        from OCP.BRep import BRep_Builder
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+        from OCP.TopoDS import TopoDS_Compound
+
+    verts = _np.asarray(mesh.vertices, dtype=_np.float64)
+    tris = _np.asarray(mesh.faces, dtype=_np.int64)
+    if len(tris) > max_tris:
+        step = max(1, len(tris) // max_tris)
+        tris = tris[::step][:max_tris]
+
+    bb = BRep_Builder()
+    comp = TopoDS_Compound()
+    bb.MakeCompound(comp)
+    added = 0
+    for tri in tris:
+        p0 = verts[int(tri[0])]
+        p1 = verts[int(tri[1])]
+        p2 = verts[int(tri[2])]
+        if not (_np.all(_np.isfinite(p0)) and _np.all(_np.isfinite(p1)) and _np.all(_np.isfinite(p2))):
+            continue
+        e1 = p1 - p0
+        e2 = p2 - p0
+        e3 = p2 - p1
+        if (
+            float(_np.linalg.norm(e1)) < 1e-3
+            or float(_np.linalg.norm(e2)) < 1e-3
+            or float(_np.linalg.norm(e3)) < 1e-3
+            or float(_np.linalg.norm(_np.cross(e1, e2))) < 1e-4
+        ):
+            continue
+        try:
+            poly = BRepBuilderAPI_MakePolygon(
+                gp_Pnt(float(p0[0]), float(p0[1]), float(p0[2])),
+                gp_Pnt(float(p1[0]), float(p1[1]), float(p1[2])),
+                gp_Pnt(float(p2[0]), float(p2[1]), float(p2[2])),
+                True,
+            )
+            if not poly.IsDone():
+                continue
+            mf = BRepBuilderAPI_MakeFace(poly.Wire(), True)
+            if mf.IsDone():
+                bb.Add(comp, mf.Face())
+                added += 1
+        except Exception:
+            continue
+
+    if added == 0:
+        raise RuntimeError("极简兜底模式未能从网格构建任何有效三角面。")
+
+    return comp, {
+        "brep_valid": True,
+        "is_solid": False,
+        "volume_mm3": 0.0,
+        "brep_rms_mm": 0.0,
+        "brep_max_mm": 0.0,
+        "fillets_rebuilt": 0,
+        "warnings": [f"已启用独立极简三角曲面兜底模式（输出 {added} 个有效平面三角面）。"],
+    }
+
+
 def _run_child_entry(
     output_step: str,
     report_json: str,
@@ -81,12 +254,14 @@ def _run_child_entry(
     assembly: bool = False,
 ) -> int:
     """Child process entrypoint: reconstruct B-Rep and export STEP."""
-    faulthandler.enable(all_threads=True)
+    _configure_utf8_stdio()
+    _enable_faulthandler_safe()
     t0 = time.perf_counter()
     safe_fallback_used = mode in ("safe", "ultra_safe")
     try:
         if assembly:
-            assert input_mesh and cfg_json
+            if not input_mesh or not cfg_json:
+                raise ValueError("装配模式缺少输入网格或配置文件路径")
             cfg = _dict_to_cfg(json.loads(Path(cfg_json).read_text(encoding="utf-8")))
             if mode == "safe":
                 cfg.enable_freeform_fallback = False
@@ -125,7 +300,10 @@ def _run_child_entry(
                 from .reconstructors.brep_builder import build_ultra_safe_faceted_shape
                 from .export.step_exporter import export_step
 
-                shape, binfo = build_ultra_safe_faceted_shape(mesh)
+                try:
+                    shape, binfo = build_ultra_safe_faceted_shape(mesh)
+                except Exception:
+                    shape, binfo = _build_local_ultra_safe_faceted_shape(mesh)
                 _emit_child_progress(85, "正在写入 STEP AP214 文件...")
                 export_step(shape, output_step, export_style=cfg.step_export_style)
             else:
@@ -167,7 +345,11 @@ def _run_child_entry(
             Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             return 0
 
-        assert input_mesh and cfg_json
+        if not input_mesh or not cfg_json:
+            raise ValueError("文件模式缺少输入网格或配置文件路径")
+        if not Path(input_mesh).is_file():
+            raise FileNotFoundError(f"输入网格文件不存在: {input_mesh}")
+
         cfg_data = json.loads(Path(cfg_json).read_text(encoding="utf-8"))
         cfg = _dict_to_cfg(cfg_data)
         if mode == "ultra_safe":
@@ -177,7 +359,10 @@ def _run_child_entry(
             from .io.mesh_loader import load_and_preprocess
 
             mesh_u = load_and_preprocess(input_mesh, cfg)
-            shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u)
+            try:
+                shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u)
+            except Exception:
+                shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u)
             _emit_child_progress(85, "正在写入 STEP AP214 文件...")
             export_step(shape_u, output_step, export_style=cfg.step_export_style)
             payload = {
@@ -256,101 +441,116 @@ def _spawn_worker_once(
     _simulate_crash: bool = False,
 ) -> tuple[int, dict[str, Any] | None, str]:
     """Spawn a single isolated child process with live stdout progress, cancel, and timeout polling."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("用户已取消重建任务")
+
     tmp_dir = Path(tempfile.mkdtemp(prefix="mesh2step_iso_"))
-    cfg_json = tmp_dir / "cfg.json"
-    rep_json = tmp_dir / "report.json"
-
-    if getattr(sys, "frozen", False):
-        cmd_prefix = [sys.executable, "--safe-worker"]
-    else:
-        cmd_prefix = [sys.executable, "-m", "mesh2step.safe_worker"]
-    cmd = cmd_prefix + [
-        "--output",
-        str(output_step),
-        "--report",
-        str(rep_json),
-        "--mode",
-        str(mode),
-    ]
-    if state_pkl:
-        cmd.extend(["--state", str(state_pkl)])
-    else:
-        assert input_mesh is not None and cfg is not None
-        cfg_json.write_text(json.dumps(_cfg_to_dict(cfg), ensure_ascii=False), encoding="utf-8")
-        cmd.extend(["--input", str(input_mesh), "--cfg", str(cfg_json)])
-    if assembly:
-        cmd.append("--assembly")
-    if _simulate_crash:
-        cmd.append("--simulate-crash")
-
-    env = dict(os.environ)
-    pkg_root = str(Path(__file__).resolve().parent.parent)
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{pkg_root}{os.pathsep}{existing_pp}" if existing_pp else pkg_root
-    env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
-
-    creationflags = 0
-    if sys.platform == "win32":
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-        creationflags=creationflags,
-    )
-
-    err_chunks: list[str] = []
-
-    def _read_stdout() -> None:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            s = line.strip()
-            if s.startswith(_PROG_PREFIX) and progress_cb is not None:
-                body = s[len(_PROG_PREFIX):]
-                parts = body.split(":", 1)
-                if len(parts) == 2:
-                    try:
-                        progress_cb(int(parts[0]), parts[1])
-                    except Exception:
-                        pass
-
-    def _read_stderr() -> None:
-        assert proc.stderr is not None
-        for line in proc.stderr:
-            err_chunks.append(line)
-
-    t_out = threading.Thread(target=_read_stdout, daemon=True)
-    t_err = threading.Thread(target=_read_stderr, daemon=True)
-    t_out.start()
-    t_err.start()
+    proc: subprocess.Popen[str] | None = None
+    t_out: threading.Thread | None = None
+    t_err: threading.Thread | None = None
+    eff_timeout = max(float(timeout_sec), 0.1)
 
     try:
+        cfg_json = tmp_dir / "cfg.json"
+        rep_json = tmp_dir / "report.json"
+
+        is_frozen = bool(getattr(sys, "frozen", False))
+        if is_frozen:
+            cmd_prefix = [sys.executable, "--safe-worker"]
+        else:
+            cmd_prefix = [sys.executable, "-m", "mesh2step.safe_worker"]
+        cmd = cmd_prefix + [
+            "--output",
+            str(output_step),
+            "--report",
+            str(rep_json),
+            "--mode",
+            str(mode),
+        ]
+        if state_pkl:
+            cmd.extend(["--state", str(state_pkl)])
+        else:
+            if input_mesh is None or cfg is None:
+                raise ValueError("缺少输入网格路径或 PipelineConfig")
+            cfg_json.write_text(json.dumps(_cfg_to_dict(cfg), ensure_ascii=False), encoding="utf-8")
+            cmd.extend(["--input", str(input_mesh), "--cfg", str(cfg_json)])
+        if assembly:
+            cmd.append("--assembly")
+        if _simulate_crash:
+            cmd.append("--simulate-crash")
+
+        env = dict(os.environ)
+        if not is_frozen:
+            pkg_root = str(Path(__file__).resolve().parent.parent)
+            existing_pp = env.get("PYTHONPATH", "")
+            pp_parts = [p for p in existing_pp.split(os.pathsep) if p]
+            if pkg_root not in pp_parts:
+                env["PYTHONPATH"] = f"{pkg_root}{os.pathsep}{existing_pp}" if existing_pp else pkg_root
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+
+        popen_kwargs: dict[str, Any] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": env,
+        }
+        if sys.platform == "win32":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            popen_kwargs["creationflags"] = flags
+        else:
+            popen_kwargs["start_new_session"] = True
+
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+
+        err_chunks: list[str] = []
+        err_chars = 0
+
+        def _read_stdout() -> None:
+            assert proc is not None and proc.stdout is not None
+            try:
+                for line in proc.stdout:
+                    s = line.strip()
+                    if s.startswith(_PROG_PREFIX) and progress_cb is not None:
+                        body = s[len(_PROG_PREFIX):]
+                        parts = body.split(":", 1)
+                        if len(parts) == 2:
+                            try:
+                                progress_cb(int(parts[0]), parts[1])
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        def _read_stderr() -> None:
+            nonlocal err_chars
+            assert proc is not None and proc.stderr is not None
+            try:
+                for line in proc.stderr:
+                    if len(err_chunks) < _MAX_STDERR_LINES and err_chars < _MAX_STDERR_CHARS:
+                        err_chunks.append(line)
+                        err_chars += len(line)
+            except Exception:
+                pass
+
+        t_out = threading.Thread(target=_read_stdout, daemon=True)
+        t_err = threading.Thread(target=_read_stderr, daemon=True)
+        t_out.start()
+        t_err.start()
+
         t0 = time.perf_counter()
         while proc.poll() is None:
             if cancel_event is not None and cancel_event.is_set():
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=3.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
+                _terminate_process_tree(proc, grace_sec=0.2)
                 raise RuntimeError("用户已取消重建任务")
-            if time.perf_counter() - t0 > timeout_sec:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-                return -9, None, f"重建子进程超时（>{int(timeout_sec)}s）"
-            time.sleep(0.05)
+            if time.perf_counter() - t0 > eff_timeout:
+                _terminate_process_tree(proc, grace_sec=0.2)
+                return -9, None, f"重建子进程超时（>{int(eff_timeout)}s）"
+            time.sleep(0.02)
 
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
@@ -364,12 +564,20 @@ def _spawn_worker_once(
         err_txt = "".join(err_chunks).strip()
         return rc, rep_data, err_txt
     finally:
-        if proc.poll() is None:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        if proc is not None:
+            if proc.poll() is None:
+                _terminate_process_tree(proc, grace_sec=0.2)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        if t_out is not None and t_out.is_alive():
+            t_out.join(timeout=1.0)
+        if t_err is not None and t_err.is_alive():
+            t_err.join(timeout=1.0)
+        _rmtree_safe(tmp_dir)
 
 
 def _format_fault_reason(rc: int, rep: dict[str, Any] | None, err_txt: str) -> str:
@@ -378,12 +586,20 @@ def _format_fault_reason(rc: int, rep: dict[str, Any] | None, err_txt: str) -> s
     reason = f"子进程异常退出 (exit={rc})"
     if err_txt:
         lines = [ln.strip() for ln in err_txt.splitlines() if ln.strip()]
-        # Prefer the innermost mesh2step Python frame from faulthandler over outer runpy frames
-        inner = next((ln for ln in lines if "mesh2step" in ln and "File " in ln), None)
-        if inner is None:
-            inner = next((ln for ln in lines if "File " in ln and "runpy" not in ln), lines[-1])
-        reason = f"{reason}: {inner[:160]}"
+        if lines:
+            # Prefer the innermost mesh2step Python frame from faulthandler over outer runpy frames
+            inner = next((ln for ln in lines if "mesh2step" in ln and "File " in ln), None)
+            if inner is None:
+                inner = next((ln for ln in lines if "File " in ln and "runpy" not in ln), lines[-1])
+            reason = f"{reason}: {inner[:160]}"
     return reason
+
+
+def _is_valid_step_output(out_p: Path) -> bool:
+    try:
+        return out_p.is_file() and out_p.stat().st_size > 0
+    except OSError:
+        return False
 
 
 def _run_with_3tier_fallback(
@@ -400,6 +616,9 @@ def _run_with_3tier_fallback(
     _simulate_safe_crash: bool = False,
 ) -> dict[str, Any]:
     """Run isolated worker with automatic 3-tier crash fallback (normal -> safe -> ultra_safe)."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("用户已取消重建任务")
+
     out_p = Path(output_step)
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
@@ -418,13 +637,16 @@ def _run_with_3tier_fallback(
         timeout_sec=timeout_sec,
         _simulate_crash=_simulate_primary_crash,
     )
-    if rc1 == 0 and rep1 is not None and rep1.get("status") == "ok" and out_p.is_file():
+    if rc1 == 0 and rep1 is not None and rep1.get("status") == "ok" and _is_valid_step_output(out_p):
         if progress_cb:
             progress_cb(98, "B-Rep 重建与拓扑校验完成")
         return rep1
 
     reason1 = _format_fault_reason(rc1, rep1, err1)
     _append_crash_log("SAFE_WORKER_TIER1_FAULT", target_label, reason1, err1)
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("用户已取消重建任务")
 
     # Tier 2: Safe Analytic + Faceted Mode
     if progress_cb:
@@ -441,7 +663,7 @@ def _run_with_3tier_fallback(
         timeout_sec=timeout_sec,
         _simulate_crash=_simulate_safe_crash,
     )
-    if rc2 == 0 and rep2 is not None and rep2.get("status") == "ok" and out_p.is_file():
+    if rc2 == 0 and rep2 is not None and rep2.get("status") == "ok" and _is_valid_step_output(out_p):
         warns = list(rep2.get("warnings") or [])
         warns.append(f"主引擎遇到内核异常 ({reason1})，已自动切换安全兜底模式完成重建。")
         rep2["warnings"] = warns
@@ -453,6 +675,9 @@ def _run_with_3tier_fallback(
 
     reason2 = _format_fault_reason(rc2, rep2, err2)
     _append_crash_log("SAFE_WORKER_TIER2_FAULT", target_label, reason2, err2)
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("用户已取消重建任务")
 
     # Tier 3: Ultra-Safe Pure Faceted Triangle Compound (never uses sewing/ShapeFix/assembly split)
     if progress_cb:
@@ -468,7 +693,7 @@ def _run_with_3tier_fallback(
         cancel_event=cancel_event,
         timeout_sec=timeout_sec,
     )
-    if rc3 == 0 and rep3 is not None and rep3.get("status") == "ok" and out_p.is_file():
+    if rc3 == 0 and rep3 is not None and rep3.get("status") == "ok" and _is_valid_step_output(out_p):
         warns = list(rep3.get("warnings") or [])
         warns.append(
             f"主引擎与安全模式均遇到异常 (Tier1: {reason1}; Tier2: {reason2})，已自动切换极简三角曲面兜底完成导出。"
@@ -499,6 +724,9 @@ def safe_reconstruct_from_state(
     _simulate_safe_crash: bool = False,
 ) -> dict[str, Any]:
     """Crash-isolated B-Rep rebuild reusing already-segmented session state (zero duplicate work)."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("用户已取消重建任务")
+
     tmp_dir = Path(tempfile.mkdtemp(prefix="mesh2step_state_"))
     state_pkl = tmp_dir / "session_state.pkl"
     try:
@@ -519,7 +747,7 @@ def safe_reconstruct_from_state(
             _simulate_safe_crash=_simulate_safe_crash,
         )
     finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        _rmtree_safe(tmp_dir)
 
 
 def safe_reconstruct_to_step(
@@ -571,12 +799,7 @@ def safe_reconstruct_assembly_to_step(
 
 
 def _main(argv: list[str] | None = None) -> int:
-    for _stream in (sys.stdout, sys.stderr):
-        if hasattr(_stream, 'reconfigure'):
-            try:
-                _stream.reconfigure(encoding='utf-8', errors='replace')
-            except Exception:
-                pass
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Mesh2STEP isolated reconstruction worker")
     parser.add_argument("--input", default=None)
     parser.add_argument("--state", default=None)

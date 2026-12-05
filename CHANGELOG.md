@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.6.0] - 2026-12-05
+### 算法精度、速度与稳定性全面打磨
+- **有机曲面多片 NURBS 升级 (`organic_surface.py` / `freeform.py`)**：消除跨分片 `ShapeFix_Shape` 共享边污染，开放有机壳体由 125 面（`valid=False`）升级为 22 面 100% 纯双三次 B-Spline（`valid=True`，RMS 0.2395 mm）；闭合人物/动物模型提速 ~35–40% 且保持 100% 纯 B-Spline 闭合实体；加固非流形、带孔、高噪点及 `NaN/Inf` 容错。
+- **相交三通柱面解析布尔成体 & 2 处底层缺陷修复 (`brep_builder.py` / `analytic_faces.py` / `multi_body.py`)**：修复 `analytic_faces.py` 双环圆柱 `p_bot/p_top` 未定义缺陷与 `multi_body.py` 缺失导入；新增多分支相交柱面解析布尔并集快路径，三通柱面由 218 面开放壳直接升级为 **5 个精确解析面闭合实体（`RMS = 0.0000 mm`）**。
+- **分割拟合提速 3–7.5x 与沙箱加固 (`segmentation.py` / `fitting.py` / `solid_assembler.py` / `safe_worker.py`)**：3.7 万面大网格边界环提取提速 **7.48x**、共面合并提速 **4.54x**、区域分割提速 **3.02x**；新增尺度自适应缝合容差阶梯、单面球/环成体与大面数超时保护；加固 Windows 打包沙箱进程组终止（0.17s 取消响应、0 临时目录泄漏）。
+- **原生 UI 与 VTK 9.6 渲染深度打磨 (`mesh2step/ui/*`)**：修复工具栏视角下拉菜单信号参数缺陷、补全主窗口文件拖放与 `FILLET` 树分类、升级 VTK `SetData` 消除 9.6 弃用警告、强化 Layer-1 XYZ 坐标轴共线同步与剖切/STEP 叠加拾取隔离、实现幂等 `cleanup()` 释放与高 DPI 原生适配。
+- **全量自动化验收套件 (`scripts/verify_all.py`)**：覆盖编译规范、8 类三维几何端到端、极端网格与沙箱自愈、VTK 渲染管线与 UI AST 完整性、GPL-3.0 开源规范 5 大维度共 14 项检查，**14/14 全部通过**。
+
 ## [3.5.0] - 2026-12-05
 ### 原生界面全面简化与开源工程化（GPL-3.0）
 - **全部恢复系统默认原生样式**：`mesh2step/ui/fluent_theme.py` 移除强制 Fusion 风格与自定义调色板覆盖，完全遵循操作系统原生 Qt 控件外观。

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+import dataclasses
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +20,7 @@ from ..core.occ_compat import (
     BRep_Tool,
     GProp_GProps,
     TopAbs_FACE,
+    TopAbs_SOLID,
     TopExp_Explorer,
     TopoDS_Shape,
     as_face as _as_face,
@@ -25,12 +28,16 @@ from ..core.occ_compat import (
 )
 
 if BACKEND == "pythonocc-core":
+    from OCC.Core.BRep import BRep_Builder
     from OCC.Core.TopLoc import TopLoc_Location
+    from OCC.Core.TopoDS import TopoDS_Compound
 
     def _get_triangulation(face, loc):
         return BRep_Tool.Triangulation(face, loc)
 else:
+    from OCP.BRep import BRep_Builder
     from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS_Compound
 
     def _get_triangulation(face, loc):
         if hasattr(BRep_Tool, "Triangulation_s"):

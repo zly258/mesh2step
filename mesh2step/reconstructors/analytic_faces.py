@@ -485,8 +485,8 @@ def _build_cylinder_face(
                         merged.append(pt)
                 return merged
 
-            bot_uv = _loop_uv_polyline(p_bot, c_bot, n_bot, nb_z)
-            top_uv = _loop_uv_polyline(p_top, c_top, n_top, nt_z)
+            bot_uv = _loop_uv_polyline(pts0, c_bot, n_bot, nb_z)
+            top_uv = _loop_uv_polyline(pts1, c_top, n_top, nt_z)
             # Construct closed 2D UV wire: bottom (0 -> 2pi), right seam, top (2pi -> 0), left seam
             uv_ring = list(bot_uv) + list(reversed(top_uv))
             wb = BRepBuilderAPI_MakeWire()

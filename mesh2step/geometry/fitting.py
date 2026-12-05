@@ -1,4 +1,4 @@
-"""Analytic primitive fitting (Plane, Sphere, Cylinder, Cone) with normal-verified LM refinement."""
+"""Analytic primitive fitting (Plane, Sphere, Cylinder, Cone, Torus) with normal-verified LM refinement."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from scipy.optimize import least_squares
 
 from ..core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit, PrimitiveType
 
-
+_MAX_INIT_PTS = 2000
+_MAX_EVAL_PTS = 50000
 
 
 def _subsample_for_lm(points: np.ndarray, max_pts: int = 400) -> np.ndarray:
@@ -16,6 +17,14 @@ def _subsample_for_lm(points: np.ndarray, max_pts: int = 400) -> np.ndarray:
         return points
     idx = np.linspace(0, len(points) - 1, max_pts, dtype=int)
     return points[idx]
+
+
+def _svd3_via_eigh(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return (singular_values_desc, smallest_right_singular_vec) for an (N, 3) array via 3x3 eigh."""
+    cov = x.T @ x
+    eigvals, eigvecs = np.linalg.eigh(cov)
+    sv = np.sqrt(np.maximum(eigvals[::-1], 0.0))
+    return sv, eigvecs[:, 0]
 
 
 def _orthonormal_basis(axis: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -31,21 +40,33 @@ def _orthonormal_basis(axis: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _fit_circle_2d_kasa(xy: np.ndarray) -> tuple[np.ndarray, float]:
     """Algebraic Kasa 2D circle fit returning (center_2d, radius)."""
+    if len(xy) > _MAX_INIT_PTS:
+        xy = _subsample_for_lm(xy, _MAX_INIT_PTS)
     x, y = xy[:, 0], xy[:, 1]
     A = np.column_stack([2.0 * x, 2.0 * y, np.ones_like(x)])
     b = x * x + y * y
-    sol, _, _, _ = np.linalg.lstsq(A, b, rcond=None)
+    try:
+        sol, _, _, _ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        c = xy.mean(axis=0)
+        r = float(np.mean(np.linalg.norm(xy - c, axis=1)))
+        return c.astype(np.float64), max(1e-4, r)
     cx, cy, c0 = sol
-    r_sq = max(1e-8, c0 + cx * cx + cy * cy)
+    r_sq = max(1e-8, float(c0 + cx * cx + cy * cy))
     return np.array([cx, cy], dtype=np.float64), float(np.sqrt(r_sq))
 
 
 def _normal_rms_deg(pred_normals: np.ndarray, face_normals: np.ndarray, face_areas: np.ndarray) -> float:
     """Area-weighted RMS angular deviation (degrees) between predicted surface normals and mesh face normals."""
+    if len(face_normals) == 0:
+        return 0.0
     dots = np.clip(np.abs(np.einsum("ij,ij->i", pred_normals, face_normals)), 0.0, 1.0)
     ang_deg = np.rad2deg(np.arccos(dots))
-    w = face_areas / (float(face_areas.sum()) + 1e-12)
-    return float(np.sqrt(np.sum(w * ang_deg * ang_deg)))
+    area_sum = float(face_areas.sum())
+    if area_sum > 1e-12:
+        w = face_areas / area_sum
+        return float(np.sqrt(np.sum(w * ang_deg * ang_deg)))
+    return float(np.sqrt(np.mean(ang_deg * ang_deg)))
 
 
 def _fit_plane(
@@ -54,27 +75,45 @@ def _fit_plane(
     face_normals: np.ndarray,
     face_areas: np.ndarray,
 ) -> PrimitiveFit:
-    total_area = float(face_areas.sum()) + 1e-12
-    origin = (face_centroids * face_areas[:, None]).sum(axis=0) / total_area
-    # Area-weighted centroid covariance + vertex SVD prevents dense tiny boundary triangles
+    if len(points) == 0:
+        return PrimitiveFit(
+            region_id=-1,
+            ptype=PrimitiveType.PLANE,
+            params={"origin": np.zeros(3, dtype=np.float64), "normal": np.array([0.0, 0.0, 1.0]), "normal_rms_deg": 0.0},
+            rms_error=0.0,
+            max_error=0.0,
+            inlier_ratio=1.0,
+        )
+
+    area_sum = float(face_areas.sum())
+    if area_sum > 1e-12 and len(face_centroids) > 0:
+        origin = (face_centroids * face_areas[:, None]).sum(axis=0) / area_sum
+    else:
+        origin = points.mean(axis=0)
+
+    # Area-weighted centroid covariance + vertex covariance prevents dense tiny boundary triangles
     # from biasing the planar normal away from the large flat interior.
-    if len(face_centroids) >= 4:
+    if len(face_centroids) >= 4 and area_sum > 1e-12:
         w_sqrt = np.sqrt(np.maximum(face_areas, 1e-12))[:, None]
         centered_c = (face_centroids - origin) * w_sqrt
-        _, s_c, vt_c = np.linalg.svd(centered_c, full_matrices=False)
+        s_c, v_min_c = _svd3_via_eigh(centered_c)
         if len(s_c) >= 2 and float(s_c[1]) > 1e-6:
-            normal = vt_c[-1]
+            normal = v_min_c
         else:
-            _, _, vt = np.linalg.svd(points - origin, full_matrices=False)
-            normal = vt[-1]
+            _, normal = _svd3_via_eigh(points - origin)
     else:
-        _, _, vt = np.linalg.svd(points - origin, full_matrices=False)
-        normal = vt[-1]
-    normal /= np.linalg.norm(normal) + 1e-12
+        _, normal = _svd3_via_eigh(points - origin)
 
-    mean_n = (face_normals * face_areas[:, None]).sum(axis=0)
-    if float(np.dot(normal, mean_n)) < 0.0:
-        normal = -normal
+    n_len = float(np.linalg.norm(normal))
+    if n_len < 1e-12:
+        normal = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    else:
+        normal = normal / n_len
+
+    if len(face_normals) > 0:
+        mean_n = (face_normals * face_areas[:, None]).sum(axis=0) if area_sum > 1e-12 else face_normals.mean(axis=0)
+        if float(np.dot(normal, mean_n)) < 0.0:
+            normal = -normal
 
     dist = (points - origin) @ normal
     origin = origin + float(dist.mean()) * normal
@@ -107,17 +146,19 @@ def _fit_sphere(
         return None
     # Require genuine 2-axis normal variation (excludes flat plates and 1D curved cylinders/strips)
     n_centered = face_normals - face_normals.mean(axis=0)
-    sv_n = np.linalg.svd(n_centered, compute_uv=False)
+    sv_n, _ = _svd3_via_eigh(n_centered)
     if len(sv_n) < 2 or float(sv_n[1]) / max(float(np.sqrt(len(face_normals))), 1.0) < 0.08:
         return None
-    A = np.column_stack([2.0 * points, np.ones(len(points))])
-    b = np.einsum("ij,ij->i", points, points)
+
+    pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
+    A = np.column_stack([2.0 * pts_init, np.ones(len(pts_init))])
+    b = np.einsum("ij,ij->i", pts_init, pts_init)
     try:
         sol, _, _, _ = np.linalg.lstsq(A, b, rcond=None)
     except np.linalg.LinAlgError:
         return None
     c0 = sol[:3]
-    r0_sq = sol[3] + float(np.dot(c0, c0))
+    r0_sq = float(sol[3] + np.dot(c0, c0))
     if r0_sq <= 1e-6:
         return None
     r0 = float(np.sqrt(r0_sq))
@@ -125,18 +166,25 @@ def _fit_sphere(
         return None
 
     pts_lm = _subsample_for_lm(points)
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         c = x[:3]
         r = abs(x[3])
         return np.linalg.norm(pts_lm - c, axis=1) - r
 
-    opt = least_squares(res_fn, np.array([c0[0], c0[1], c0[2], r0]), method="lm", max_nfev=200)
+    try:
+        opt = least_squares(res_fn, np.array([c0[0], c0[1], c0[2], r0]), method="lm", max_nfev=200)
+    except Exception:
+        return None
     center = opt.x[:3]
     radius = abs(float(opt.x[3]))
-    if radius < 1e-3 or radius > bbox_diag * 20.0:
+    if radius < 1e-3 or radius > bbox_diag * 20.0 or not np.all(np.isfinite(center)):
         return None
 
-    residuals = np.abs(np.linalg.norm(points - center, axis=1) - radius)
+    pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
+    p_rel = pts_eval - center
+    p_norms = np.linalg.norm(p_rel, axis=1)
+    residuals = np.abs(p_norms - radius)
     rms = float(np.sqrt(np.mean(residuals * residuals)))
     max_err = float(np.max(residuals))
 
@@ -144,10 +192,11 @@ def _fit_sphere(
     radial_n = radial / (np.linalg.norm(radial, axis=1, keepdims=True) + 1e-12)
     outward = float(np.sum(np.einsum("ij,ij->i", radial_n, face_normals) * face_areas)) >= 0.0
     n_rms = _normal_rms_deg(radial_n, face_normals, face_areas)
+
     # Reject degenerate spheres where radial vectors are nearly planar/1D (e.g. narrow rings or strips)
-    p_rad = (points - center) / (np.linalg.norm(points - center, axis=1, keepdims=True) + 1e-12)
-    sv_r = np.linalg.svd(p_rad - p_rad.mean(axis=0), compute_uv=False)
-    if len(sv_r) < 2 or float(sv_r[1]) / max(float(np.sqrt(len(points))), 1.0) < 0.08:
+    p_rad = p_rel / (p_norms[:, None] + 1e-12)
+    sv_r, _ = _svd3_via_eigh(p_rad - p_rad.mean(axis=0))
+    if len(sv_r) < 2 or float(sv_r[1]) / max(float(np.sqrt(len(pts_eval))), 1.0) < 0.08:
         return None
 
     return PrimitiveFit(
@@ -167,10 +216,11 @@ def _fit_cylinder(
     face_areas: np.ndarray,
     bbox_diag: float,
 ) -> PrimitiveFit | None:
-    if len(points) < 6:
+    if len(points) < 6 or len(face_normals) < 3:
         return None
 
-    w = face_areas / (float(face_areas.sum()) + 1e-12)
+    area_sum = float(face_areas.sum())
+    w = face_areas / area_sum if area_sum > 1e-12 else np.full(len(face_normals), 1.0 / len(face_normals))
     cov_n = (face_normals * w[:, None]).T @ face_normals
     _eigvals, eigvecs = np.linalg.eigh(cov_n)
     axis0 = eigvecs[:, 0]
@@ -196,8 +246,9 @@ def _fit_cylinder(
                     axis0 = cand_ax
 
     u0, v0 = _orthonormal_basis(axis0)
-    p_mean = points.mean(axis=0)
-    rel = points - p_mean
+    pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
+    p_mean = pts_init.mean(axis=0)
+    rel = pts_init - p_mean
     xy = np.column_stack([rel @ u0, rel @ v0])
     c2d, r0 = _fit_circle_2d_kasa(xy)
     if r0 < 1e-3 or r0 > bbox_diag * 20.0:
@@ -213,21 +264,26 @@ def _fit_cylinder(
         return o, a, r
 
     pts_lm = _subsample_for_lm(points)
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         o, a, r = unpack(x)
         d = pts_lm - o
         perp = d - ((d @ a)[:, None] * a[None, :])
         return np.linalg.norm(perp, axis=1) - r
 
-    opt = least_squares(res_fn, x0, method="lm", max_nfev=300)
+    try:
+        opt = least_squares(res_fn, x0, method="lm", max_nfev=300)
+    except Exception:
+        return None
     origin, axis, radius = unpack(opt.x)
-    if radius < 1e-3 or radius > bbox_diag * 20.0:
+    if radius < 1e-3 or radius > bbox_diag * 20.0 or not np.all(np.isfinite(origin)):
         return None
 
-    t_vals = (points - origin) @ axis
+    pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
+    t_vals = (pts_eval - origin) @ axis
     origin = origin + float(t_vals.min()) * axis
 
-    d = points - origin
+    d = pts_eval - origin
     perp = d - ((d @ axis)[:, None] * axis[None, :])
     residuals = np.abs(np.linalg.norm(perp, axis=1) - radius)
     rms = float(np.sqrt(np.mean(residuals * residuals)))
@@ -257,10 +313,11 @@ def _fit_cone(
     bbox_diag: float,
     min_half_angle_deg: float,
 ) -> PrimitiveFit | None:
-    if len(points) < 8:
+    if len(points) < 8 or len(face_normals) < 4:
         return None
 
-    w = face_areas / (float(face_areas.sum()) + 1e-12)
+    area_sum = float(face_areas.sum())
+    w = face_areas / area_sum if area_sum > 1e-12 else np.full(len(face_normals), 1.0 / len(face_normals))
     mean_n = (face_normals * w[:, None]).sum(axis=0)
     dn = face_normals - mean_n[None, :]
     cov_dn = (dn * w[:, None]).T @ dn
@@ -273,12 +330,13 @@ def _fit_cone(
     if np.rad2deg(alpha0) < min_half_angle_deg or np.rad2deg(alpha0) > 85.0:
         return None
 
+    pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
     u0, v0 = _orthonormal_basis(axis0)
-    p_mean = points.mean(axis=0)
-    t_vals = (points - p_mean) @ axis0
+    p_mean = pts_init.mean(axis=0)
+    t_vals = (pts_init - p_mean) @ axis0
     t_med = float(np.median(t_vals))
-    low_pts = points[t_vals <= t_med]
-    high_pts = points[t_vals >= t_med]
+    low_pts = pts_init[t_vals <= t_med]
+    high_pts = pts_init[t_vals >= t_med]
     if len(low_pts) < 3 or len(high_pts) < 3:
         return None
     rel_l = low_pts - p_mean
@@ -298,10 +356,19 @@ def _fit_cone(
         return None
     c_mid = 0.5 * (c_l + c_h)
     o_init = p_mean + c_mid[0] * u0 + c_mid[1] * v0 + t_min * axis0
-    d_init = points - o_init
+    d_init = pts_init - o_init
     h_init = d_init @ axis0
     rho_init = np.linalg.norm(d_init - h_init[:, None] * axis0[None, :], axis=1)
-    slope, r_ref0 = np.polyfit(h_init, rho_init, 1)
+
+    # Closed-form 1D linear regression (faster & warning-free vs np.polyfit)
+    h_mean = float(h_init.mean())
+    rho_mean = float(rho_init.mean())
+    dh = h_init - h_mean
+    denom = float(np.dot(dh, dh))
+    if denom < 1e-12:
+        return None
+    slope = float(np.dot(dh, rho_init - rho_mean) / denom)
+    r_ref0 = rho_mean - slope * h_mean
     if slope <= np.tan(np.deg2rad(min_half_angle_deg)):
         return None
     alpha0 = float(np.arctan(slope))
@@ -318,6 +385,7 @@ def _fit_cone(
         return o, a, r_ref, alpha
 
     pts_lm = _subsample_for_lm(points)
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         o, a, r_ref, alpha = unpack(x)
         d = pts_lm - o
@@ -325,12 +393,16 @@ def _fit_cone(
         rho = np.linalg.norm(d - h[:, None] * a[None, :], axis=1)
         return (rho - r_ref) * np.cos(alpha) - h * np.sin(alpha)
 
-    opt = least_squares(res_fn, x0, method="trf", max_nfev=300)
+    try:
+        opt = least_squares(res_fn, x0, method="trf", max_nfev=300)
+    except Exception:
+        return None
     origin, axis, r_ref, alpha = unpack(opt.x)
-    if np.rad2deg(alpha) < min_half_angle_deg or r_ref > bbox_diag * 20.0:
+    if np.rad2deg(alpha) < min_half_angle_deg or r_ref > bbox_diag * 20.0 or not np.all(np.isfinite(origin)):
         return None
 
-    h_all = (points - origin) @ axis
+    pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
+    h_all = (pts_eval - origin) @ axis
     h_min = float(h_all.min())
     r_at_min = r_ref + h_min * np.tan(alpha)
     if r_at_min < 1e-4:
@@ -341,7 +413,7 @@ def _fit_cone(
         origin = origin + h_min * axis
         r_ref = float(r_at_min)
 
-    d = points - origin
+    d = pts_eval - origin
     h = d @ axis
     rho = np.linalg.norm(d - h[:, None] * axis[None, :], axis=1)
     residuals = np.abs((rho - r_ref) * np.cos(alpha) - h * np.sin(alpha))
@@ -374,8 +446,6 @@ def _fit_cone(
     )
 
 
-
-
 def _fit_torus(
     points: np.ndarray,
     face_centroids: np.ndarray,
@@ -385,9 +455,10 @@ def _fit_torus(
 ) -> PrimitiveFit | None:
     if len(points) < 12:
         return None
-    c0 = points.mean(axis=0)
-    centered = points - c0
-    cov = (centered.T @ centered) / max(len(points), 1)
+    pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
+    c0 = pts_init.mean(axis=0)
+    centered = pts_init - c0
+    cov = (centered.T @ centered) / max(len(pts_init), 1)
     _eigvals, eigvecs = np.linalg.eigh(cov)
     # Smallest variance axis of a full or planar-arc torus is its revolution axis
     axis0 = eigvecs[:, 0]
@@ -412,6 +483,7 @@ def _fit_torus(
         return c, a, R, r
 
     pts_lm = _subsample_for_lm(points)
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         c, a, R, r = unpack(x)
         d = pts_lm - c
@@ -424,13 +496,14 @@ def _fit_torus(
     except Exception:
         return None
     center, axis, R, r = unpack(opt.x)
-    if r < 0.2 or R <= r * 1.05 or R > bbox_diag * 10.0:
+    if r < 0.2 or R <= r * 1.05 or R > bbox_diag * 10.0 or not np.all(np.isfinite(center)):
         return None
 
-    d = points - center
+    pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
+    d = pts_eval - center
     h = d @ axis
     rho = np.linalg.norm(d - h[:, None] * axis[None, :], axis=1)
-    residuals = np.abs(np.sqrt((rho - R) ** 2 + h ** 2) - r)
+    residuals = np.abs(np.hypot(rho - R, h) - r)
     rms = float(np.sqrt(np.mean(residuals * residuals)))
     max_err = float(np.max(residuals))
 
@@ -465,9 +538,19 @@ def _fit_torus(
 def fit_region_primitive(
     mesh: MeshData, region: FaceRegion, cfg: PipelineConfig | None = None
 ) -> PrimitiveFit:
-    """Fit Plane, Sphere, Cylinder, and Cone candidates and select the best normal-consistent model."""
+    """Fit Plane, Sphere, Cylinder, Cone, and Torus candidates and select the best normal-consistent model."""
     cfg = cfg or PipelineConfig()
     f_idx = region.face_indices
+    if len(f_idx) == 0:
+        pf = _fit_plane(
+            np.empty((0, 3), dtype=np.float64),
+            np.empty((0, 3), dtype=np.float64),
+            np.empty((0, 3), dtype=np.float64),
+            np.empty(0, dtype=np.float64),
+        )
+        pf.region_id = region.region_id
+        return pf
+
     v_idx = np.unique(mesh.faces[f_idx].ravel())
     points = mesh.vertices[v_idx]
     centroids = mesh.face_centroids[f_idx]
@@ -539,17 +622,18 @@ def fit_region_primitive(
 
     # Compute accurate inlier_ratio for the winning primitive (not just planes)
     thr = max(float(cfg.rms_threshold_mm), 1e-4)
+    pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
     if best.ptype == PrimitiveType.PLANE:
-        d_in = np.abs((points - best.params["origin"]) @ best.params["normal"])
+        d_in = np.abs((pts_eval - best.params["origin"]) @ best.params["normal"])
     elif best.ptype == PrimitiveType.SPHERE:
-        d_in = np.abs(np.linalg.norm(points - best.params["center"], axis=1) - float(best.params["radius"]))
+        d_in = np.abs(np.linalg.norm(pts_eval - best.params["center"], axis=1) - float(best.params["radius"]))
     elif best.ptype == PrimitiveType.CYLINDER:
-        rel = points - best.params["origin"]
+        rel = pts_eval - best.params["origin"]
         ax = best.params["axis"]
         proj = (rel @ ax)[:, None] * ax[None, :]
         d_in = np.abs(np.linalg.norm(rel - proj, axis=1) - float(best.params["radius"]))
     elif best.ptype == PrimitiveType.CONE:
-        rel = points - best.params["origin"]
+        rel = pts_eval - best.params["origin"]
         ax = best.params["axis"]
         h = rel @ ax
         r_perp = np.linalg.norm(rel - h[:, None] * ax[None, :], axis=1)
@@ -557,7 +641,7 @@ def fit_region_primitive(
         ha = float(best.params["half_angle"])
         d_in = np.abs((r_perp - (r_ref + h * np.tan(ha))) * np.cos(ha))
     elif best.ptype == PrimitiveType.TORUS:
-        rel = points - best.params["center"]
+        rel = pts_eval - best.params["center"]
         ax = best.params["axis"]
         h = rel @ ax
         r_rad = np.linalg.norm(rel - h[:, None] * ax[None, :], axis=1)
@@ -580,26 +664,44 @@ def merge_coplanar_regions(
     if len(regions) <= 1:
         return regions, fits
 
-    # Build face -> region_id lookup and region adjacency via shared edges
+    # Build face -> region_id lookup and region adjacency
     face_to_reg = np.full(len(mesh.faces), -1, dtype=np.int32)
     reg_map: dict[int, FaceRegion] = {}
     for r in regions:
         face_to_reg[r.face_indices] = r.region_id
         reg_map[r.region_id] = r
 
-    # Fast edge-based adjacency
-    f = mesh.faces
-    edges = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-    e_sorted = np.sort(edges, axis=1)
-    f_ids = np.tile(np.arange(len(f), dtype=np.int32), 3)
-    keys = e_sorted[:, 0].astype(np.int64) * (len(mesh.vertices) + 1) + e_sorted[:, 1].astype(np.int64)
-    order = np.argsort(keys)
-    ks = keys[order]
-    fs = f_ids[order]
-    same = ks[:-1] == ks[1:]
-    r1 = face_to_reg[fs[:-1][same]]
-    r2 = face_to_reg[fs[1:][same]]
-    diff = (r1 != r2) & (r1 >= 0) & (r2 >= 0)
+    # Reuse precomputed mesh.face_adjacency directly (O(K) instead of O(3M log 3M) edge sort)
+    if len(mesh.face_adjacency) > 0:
+        r1 = face_to_reg[mesh.face_adjacency[:, 0]]
+        r2 = face_to_reg[mesh.face_adjacency[:, 1]]
+        diff = (r1 != r2) & (r1 >= 0) & (r2 >= 0)
+    else:
+        f = mesh.faces
+        edges = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+        e_sorted = np.sort(edges, axis=1)
+        f_ids = np.tile(np.arange(len(f), dtype=np.int32), 3)
+        keys = e_sorted[:, 0].astype(np.int64) * (len(mesh.vertices) + 1) + e_sorted[:, 1].astype(np.int64)
+        order = np.argsort(keys)
+        ks = keys[order]
+        fs = f_ids[order]
+        same = ks[:-1] == ks[1:]
+        r1 = face_to_reg[fs[:-1][same]]
+        r2 = face_to_reg[fs[1:][same]]
+        diff = (r1 != r2) & (r1 >= 0) & (r2 >= 0)
+
+    # Deduplicate cross-region pairs before Union-Find
+    if np.any(diff):
+        a_arr = r1[diff]
+        b_arr = r2[diff]
+        lo = np.minimum(a_arr, b_arr).astype(np.int64)
+        hi = np.maximum(a_arr, b_arr).astype(np.int64)
+        max_rid = max(int(hi.max()) + 1, 1)
+        pair_keys = np.unique(lo * max_rid + hi)
+        pair_a = (pair_keys // max_rid).tolist()
+        pair_b = (pair_keys % max_rid).tolist()
+    else:
+        pair_a, pair_b = [], []
 
     # Union-Find over adjacent coplanar PLANE regions
     parent: dict[int, int] = {r.region_id: r.region_id for r in regions}
@@ -611,7 +713,7 @@ def merge_coplanar_regions(
         return x
 
     cos_thr = float(np.cos(np.deg2rad(angle_tol_deg)))
-    for a, b in zip(r1[diff].tolist(), r2[diff].tolist()):
+    for a, b in zip(pair_a, pair_b):
         ra, rb = find(a), find(b)
         if ra == rb:
             continue
@@ -684,11 +786,14 @@ def merge_coplanar_regions(
         new_regions.append(nr)
         new_fits[new_id] = nf
 
-    # Rebuild accurate neighbor_ids on merged FaceRegion objects
-    for f0, f1 in mesh.face_adjacency:
-        l0, l1 = int(new_face_labels[f0]), int(new_face_labels[f1])
-        if l0 != l1 and l0 >= 0 and l1 >= 0:
-            new_regions[l0].neighbor_ids.add(l1)
-            new_regions[l1].neighbor_ids.add(l0)
+    # Rebuild accurate neighbor_ids on merged FaceRegion objects (vectorized cross-region filter)
+    if len(mesh.face_adjacency) > 0:
+        l0 = new_face_labels[mesh.face_adjacency[:, 0]]
+        l1 = new_face_labels[mesh.face_adjacency[:, 1]]
+        d_mask = (l0 != l1) & (l0 >= 0) & (l1 >= 0)
+        if np.any(d_mask):
+            for a, b in zip(l0[d_mask].tolist(), l1[d_mask].tolist()):
+                new_regions[a].neighbor_ids.add(b)
+                new_regions[b].neighbor_ids.add(a)
 
     return new_regions, new_fits

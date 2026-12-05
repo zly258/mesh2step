@@ -112,6 +112,13 @@ def _build_solid_from_regions(
         volume_properties(solid, vol_props)
         return solid, bool(BRepCheck_Analyzer(solid).IsValid()), True, float(abs(vol_props.Mass())), warnings
 
+    # Fast path for solid intersecting cylinder unions (T-junction, Y-junction, cross-pipe)
+    if len(active_regions) <= 40:
+        ic_res = _try_build_intersecting_cylinder_solid(active_regions, fits, mesh, refined_verts)
+        if ic_res is not None:
+            ic_shape, ic_valid, ic_solid, ic_vol = ic_res
+            return ic_shape, ic_valid, ic_solid, ic_vol, warnings
+
     is_large_asm = len(active_regions) > 150
     # Phase 3 (v3.0): Pre-build mesh-level prototype instancing for large assemblies!
     inst_groups = None
@@ -727,6 +734,172 @@ def _snap_vertices_for_fillet_strip(
         )
     return snapped, new_regions
 
+
+
+def _try_build_intersecting_cylinder_solid(
+    active_regions: list[FaceRegion],
+    fits: dict[int, PrimitiveFit],
+    mesh: MeshData,
+    refined_verts: np.ndarray,
+):
+    """Exact analytic Boolean union for bodies made of 2..6 non-coaxial cylinders + end-cap planes."""
+    if len(active_regions) < 3 or len(active_regions) > 40:
+        return None
+    cyl_regs = [r for r in active_regions if fits[r.region_id].ptype == PrimitiveType.CYLINDER]
+    pln_regs = [r for r in active_regions if fits[r.region_id].ptype == PrimitiveType.PLANE]
+    if len(cyl_regs) + len(pln_regs) != len(active_regions) or len(cyl_regs) < 2:
+        return None
+
+    total_area = sum(r.area for r in active_regions)
+    cyl_area = sum(r.area for r in cyl_regs)
+    if total_area <= 1e-6 or cyl_area / total_area < 0.55:
+        return None
+
+    # Group coaxial same-radius cylinder regions into distinct branches
+    branches: list[dict] = []
+    for r in cyl_regs:
+        fp = fits[r.region_id].params
+        if "origin" not in fp or "axis" not in fp or "radius" not in fp:
+            return None
+        ax = np.asarray(fp["axis"], dtype=np.float64)
+        ax_n = float(np.linalg.norm(ax))
+        if ax_n < 1e-12:
+            return None
+        ax = ax / ax_n
+        org = np.asarray(fp["origin"], dtype=np.float64)
+        rad = float(fp["radius"])
+        if rad <= 1e-4:
+            return None
+
+        # Canonicalize axis sign
+        for c in ax:
+            if abs(c) > 1e-4:
+                if c < 0:
+                    ax = -ax
+                break
+
+        merged = False
+        for b in branches:
+            if abs(float(np.dot(ax, b["axis"]))) > 0.995 and abs(rad - b["radius"]) <= max(0.15, 0.02 * rad):
+                diff = org - b["origin"]
+                perp = float(np.linalg.norm(diff - float(np.dot(diff, b["axis"])) * b["axis"]))
+                if perp <= max(0.25, 0.03 * rad):
+                    b["regions"].append(r)
+                    merged = True
+                    break
+        if not merged:
+            branches.append({"axis": ax, "origin": org, "radius": rad, "regions": [r]})
+
+    # Require at least 2 non-coaxial cylinder branches (<= 6)
+    if len(branches) < 2 or len(branches) > 6:
+        return None
+    has_non_coaxial = any(
+        abs(float(np.dot(branches[i]["axis"], branches[j]["axis"]))) < 0.98
+        for i in range(len(branches))
+        for j in range(i + 1, len(branches))
+    )
+    if not has_non_coaxial:
+        return None
+
+    # Verify major planar regions are perpendicular end-caps to one of the cylinder branches
+    for pr in pln_regs:
+        if pr.area / total_area < 0.015:
+            continue
+        pn = np.asarray(fits[pr.region_id].params.get("normal", [0, 0, 1]), dtype=np.float64)
+        pn_len = float(np.linalg.norm(pn))
+        if pn_len < 1e-12:
+            continue
+        pn = pn / pn_len
+        if not any(abs(float(np.dot(pn, b["axis"]))) > 0.96 for b in branches):
+            return None
+
+    # Build each branch cylinder solid over its exact vertex axial span (extended slightly inward if needed)
+    from ..core.occ_compat import BACKEND
+    if BACKEND == "pythonocc-core":
+        from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
+        from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+        from OCC.Core.TopAbs import TopAbs_SOLID
+        from OCC.Core.TopExp import TopExp_Explorer
+    else:
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+        from OCP.TopAbs import TopAbs_SOLID
+        from OCP.TopExp import TopExp_Explorer
+
+    branch_solids = []
+    for b in branches:
+        vids = np.unique(np.concatenate([mesh.faces[r.face_indices].ravel() for r in b["regions"]]))
+        pts = refined_verts[vids]
+        ax = b["axis"]
+        org = b["origin"]
+        t_vals = (pts - org) @ ax
+        t_min, t_max = float(t_vals.min()), float(t_vals.max())
+        # Check which ends have a planar end-cap; extend any non-capped interior junction end
+        # inward to the closest-approach point on another branch's axis to avoid tangent fuse degeneracy.
+        has_min_cap = False
+        has_max_cap = False
+        for pr in pln_regs:
+            if pr.area / total_area < 0.015:
+                continue
+            pn = np.asarray(fits[pr.region_id].params.get("normal", [0, 0, 1]), dtype=np.float64)
+            pn_n = float(np.linalg.norm(pn))
+            if pn_n > 1e-12 and abs(float(np.dot(pn / pn_n, ax))) > 0.96:
+                po = np.asarray(fits[pr.region_id].params.get("origin", [0, 0, 0]), dtype=np.float64)
+                tp = float(np.dot(po - org, ax))
+                if abs(tp - t_min) <= max(0.5, 0.05 * b["radius"]):
+                    has_min_cap = True
+                if abs(tp - t_max) <= max(0.5, 0.05 * b["radius"]):
+                    has_max_cap = True
+        for ob in branches:
+            if ob is b:
+                continue
+            o_ax = ob["axis"]
+            if abs(float(np.dot(ax, o_ax))) >= 0.98:
+                continue
+            # Closest point parameter t along `b`'s axis to `ob`'s axis
+            w0 = org - ob["origin"]
+            a_dot = float(np.dot(ax, o_ax))
+            denom = 1.0 - a_dot * a_dot
+            if denom > 1e-6:
+                t_cross = float((a_dot * np.dot(o_ax, w0) - np.dot(ax, w0)) / denom)
+                if not has_min_cap and t_cross < t_min:
+                    t_min = t_cross
+                if not has_max_cap and t_cross > t_max:
+                    t_max = t_cross
+        length = t_max - t_min
+        if length <= 1e-4:
+            return None
+        p_start = org + t_min * ax
+        mk = BRepPrimAPI_MakeCylinder(gp_Ax2(_to_pnt(p_start), _to_dir(ax)), b["radius"], length)
+        mk.Build()
+        if not mk.IsDone():
+            return None
+        branch_solids.append(mk.Solid())
+
+    fused = branch_solids[0]
+    for s in branch_solids[1:]:
+        op = BRepAlgoAPI_Fuse(fused, s)
+        op.Build()
+        if not op.IsDone():
+            return None
+        fused = op.Shape()
+
+    if not BRepCheck_Analyzer(fused).IsValid():
+        return None
+    exp_s = TopExp_Explorer(fused, TopAbs_SOLID)
+    if not exp_s.More():
+        return None
+
+    # Verify surface area matches mesh within 8% (guards against hollow pipes / missing cutouts)
+    gp_a = GProp_GProps()
+    surface_properties(fused, gp_a)
+    f_area = abs(float(gp_a.Mass()))
+    if abs(f_area - total_area) / total_area > 0.08:
+        return None
+
+    gp_v = GProp_GProps()
+    volume_properties(fused, gp_v)
+    return fused, True, True, float(abs(gp_v.Mass()))
 
 def reconstruct_brep(
     mesh: MeshData,

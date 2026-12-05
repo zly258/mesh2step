@@ -13,7 +13,7 @@ from .core.types import (
     ReconstructionReport,
 )
 
-__version__ = "3.5.0"
+__version__ = "3.6.0"
 
 __all__ = [
     "__version__",

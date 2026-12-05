@@ -13,26 +13,21 @@ from ..safe_worker import safe_reconstruct_assembly_to_step
 from ..core.occ_compat import BACKEND
 from ..session import ReverseEngineeringSession
 from ..core.types import PipelineConfig, PrimitiveType
-from ..core.presets import PRESET_LABELS, UI_PRESET_LABELS, get_preset_config
 from .batch_dialog import BatchConvertDialog
 from .fluent_theme import configure_fluent_app, fixed_button
 from .fluent_widgets import (
-    AccordionGroup,
-    CollapsibleCard,
     ColorSwatch,
-    FluentSpinner,
     FluentTreeWidget,
     LoadingOverlay,
     LogConsoleWidget,
     PropertyGridWidget,
-    StatusPill,
     auto_fit_combo,
     auto_fit_spinbox,
     field_label,
     restore_window_state,
     save_window_state,
 )
-from .qt_compat import QtCore, QtGui, QtWidgets, Signal, Slot
+from .qt_compat import QtCore, QtGui, QtWidgets, Slot
 from .. import __version__ as MESH2STEP_VERSION
 from .viewport_3d import PRIMITIVE_COLORS, MeshViewport3D
 from .vtk_viewport import create_viewport_3d
@@ -89,6 +84,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pending_done_cb: Callable[[Any], None] | None = None
         self._cancel_event = threading.Event()
         self._busy = False
+        self._closing = False
         self._default_state: QtCore.QByteArray | None = None
         self._settings = QtCore.QSettings("Mesh2STEP", "Mesh2STEP")
         self._hidden_regions: set[int] = set()
@@ -99,6 +95,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._init_menu_bar()
         self._init_tool_bar()
         self._init_status_bar()
+        self._sync_workflow_buttons()
         self._default_state = self.saveState()
         restore_window_state(self)
         for _d in (self.dock_tree, self.dock_inspector, self.dock_log):
@@ -138,12 +135,54 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, "loading_overlay", None) is not None and self.loading_overlay.isVisible():
             self.loading_overlay.setGeometry(self.viewport.rect())
 
+    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        if self._busy or not event.mimeData().hasUrls():
+            return
+        supported = {".stl", ".obj", ".ply", ".off", ".fbx", ".stp", ".step"}
+        for url in event.mimeData().urls():
+            if url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in supported:
+                event.acceptProposedAction()
+                return
+
+    def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        if self._busy:
+            self.log_console.log("当前任务正在执行，请等待完成或取消后再拖入文件。", "WARN")
+            return
+        supported = {".stl", ".obj", ".ply", ".off", ".fbx", ".stp", ".step"}
+        for url in event.mimeData().urls():
+            if not url.isLocalFile():
+                continue
+            p = Path(url.toLocalFile())
+            suf = p.suffix.lower()
+            if p.is_file() and suf in supported:
+                if suf in (".stp", ".step"):
+                    self._save_last_dir(str(p), "paths/last_export_dir")
+                    self.load_step_comparison_file(p)
+                else:
+                    self.load_mesh_file(p)
+                event.acceptProposedAction()
+                return
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self._closing = True
         self._cancel_event.set()
+        self._pending_done_cb = None
+        if self._active_worker is not None:
+            for sig in (
+                self._active_worker.progress_changed,
+                self._active_worker.finished_ok,
+                self._active_worker.failed,
+            ):
+                try:
+                    sig.disconnect()
+                except Exception:
+                    pass
+            self._active_worker = None
         if self._active_thread is not None:
             try:
-                self._active_thread.quit()
-                self._active_thread.wait(3000)
+                if self._active_thread.isRunning():
+                    self._active_thread.quit()
+                    self._active_thread.wait(5000)
             except Exception:
                 pass
             self._active_thread = None
@@ -233,20 +272,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # 文件(&F)
         m_file = mb.addMenu("文件(&F)")
-        act_open = m_file.addAction("打开网格...", self._on_open_mesh_dialog)
-        act_open.setShortcut("Ctrl+O")
+        self._act_open = m_file.addAction("打开网格...", self._on_open_mesh_dialog)
+        self._act_open.setShortcut("Ctrl+O")
         self._menu_recent = m_file.addMenu("最近打开")
         self._menu_recent.aboutToShow.connect(self._rebuild_recent_menu)
         self._rebuild_recent_menu()
         m_file.addSeparator()
-        act_exp = m_file.addAction("导出 STP...", self._on_export_step_dialog)
-        act_exp.setShortcut("Ctrl+S")
-        m_file.addAction("导出装配体 STP...", self._on_export_assembly_dialog)
-        m_file.addAction("导出中间网格 (STL/OBJ)...", self._on_export_intermediate_mesh_dialog)
-        act_batch = m_file.addAction("批量自动转换...", self._on_open_batch_dialog)
-        act_batch.setShortcut("Ctrl+B")
-        act_cmp = m_file.addAction("打开 STEP 对比...", self._on_open_step_compare_dialog)
-        act_cmp.setShortcut("Ctrl+Shift+O")
+        self._act_export = m_file.addAction("导出 STP...", self._on_export_step_dialog)
+        self._act_export.setShortcut("Ctrl+S")
+        self._act_export_assembly = m_file.addAction("导出装配体 STP...", self._on_export_assembly_dialog)
+        self._act_export_mesh = m_file.addAction("导出中间网格 (STL/OBJ)...", self._on_export_intermediate_mesh_dialog)
+        self._act_batch = m_file.addAction("批量自动转换...", self._on_open_batch_dialog)
+        self._act_batch.setShortcut("Ctrl+B")
+        self._act_compare = m_file.addAction("打开 STEP 对比...", self._on_open_step_compare_dialog)
+        self._act_compare.setShortcut("Ctrl+Shift+O")
         m_file.addSeparator()
         act_exit = m_file.addAction("退出", self.close)
         act_exit.setShortcut("Ctrl+Q")
@@ -284,8 +323,8 @@ class MainWindow(QtWidgets.QMainWindow):
         act_show_all.setShortcut("Shift+A")
         # 工具(&T) — 仅保留实用入口
         m_tool = mb.addMenu("工具(&T)")
-        act_one = m_tool.addAction("一键重建", self._on_one_click_convert)
-        act_one.setShortcut("F5")
+        self._act_one_click = m_tool.addAction("一键重建", self._on_one_click_convert)
+        self._act_one_click.setShortcut("F5")
 
         # 窗口(&W) — 停靠面板开关与布局重置 (Classic CAD Workbench Rule 0)
         m_win = mb.addMenu("窗口(&W)")
@@ -376,7 +415,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ("俯视图 (5)", "top"),
             ("仰视图 (6)", "bottom"),
         ]:
-            view_menu.addAction(lbl, lambda k=key: self._set_standard_view(k))
+            view_menu.addAction(lbl, lambda _c=False, k=key: self._set_standard_view(k))
         self.btn_views.setMenu(view_menu)
         tb.addWidget(self.btn_views)
 
@@ -472,6 +511,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     reset_camera=not has_orig,
                 )
             self._step_compare_group.setVisible(True)
+            self.chk_cmp_free_edges.blockSignals(True)
+            self.chk_cmp_free_edges.setChecked(False)
+            self.chk_cmp_free_edges.blockSignals(False)
             idx = self.cmb_cmp_mode.findData(default_mode)
             if idx >= 0:
                 self.cmb_cmp_mode.blockSignals(True)
@@ -546,10 +588,13 @@ class MainWindow(QtWidgets.QMainWindow):
             saved = export_step_compare_html(self._step_compare, self.session.mesh, out_path)
             self.log_console.log(f"已导出对比质检报告：{saved}", "OK")
         except Exception as exc:
-            self.log_console.log(f"导出对比报告失败：{exc}", "ERROR")
+            self.log_console.log(f"导出对比报告失败：{exc}", "ERR")
 
     def _on_clear_step_compare(self) -> None:
         self._step_compare = None
+        self.chk_cmp_free_edges.blockSignals(True)
+        self.chk_cmp_free_edges.setChecked(False)
+        self.chk_cmp_free_edges.blockSignals(False)
         self._step_compare_group.setVisible(False)
         if hasattr(self.viewport, "clear_step_comparison"):
             self.viewport.clear_step_comparison()
@@ -649,8 +694,8 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
     def _on_hover_deviation(self, msg: str) -> None:
-        if not self._busy:
-            self.status_label.setText(msg if msg else "就绪")
+        if not self._busy and hasattr(self, "hover_label"):
+            self.hover_label.setText(msg)
 
     def _set_standard_view(self, view_key: str) -> None:
         if hasattr(self.viewport, "set_standard_view"):
@@ -734,6 +779,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spin_sew.setSingleStep(0.01)
         self.spin_sew.setValue(self.session.cfg.sewing_tolerance_mm)
         self.spin_sew.setSuffix(" mm")
+        auto_fit_spinbox(self.spin_sharp)
+        auto_fit_spinbox(self.spin_rms)
+        auto_fit_spinbox(self.spin_sew)
 
         form.addRow("尖锐角", self.spin_sharp)
         form.addRow("拟合阈值", self.spin_rms)
@@ -830,6 +878,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.progress_bar.setRange(0, 0)
             self.status_pct.setText("...")
             self.status_label.setText(status_text or "正在处理...")
+            self.btn_cancel_task.setEnabled(True)
             self.btn_cancel_task.setVisible(True)
             if self.loading_overlay is not None:
                 self.loading_overlay.show_loading(status_text or "正在处理...")
@@ -869,10 +918,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_cancel_task(self) -> None:
         self._cancel_event.set()
+        self.btn_cancel_task.setEnabled(False)
         self.status_label.setText("正在取消...")
 
     @Slot(int, str)
     def _on_worker_progress(self, pct: int, msg: str) -> None:
+        if self._closing:
+            return
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(int(pct))
         self.status_pct.setText(f"{int(pct)}%")
@@ -887,6 +939,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._active_worker = None
         cb = self._pending_done_cb
         self._pending_done_cb = None
+        if self._closing:
+            return
         self._set_busy(False, "就绪")
         if cb is not None:
             try:
@@ -902,6 +956,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._active_thread = None
         self._active_worker = None
         self._pending_done_cb = None
+        if self._closing:
+            return
         self._set_busy(False, "执行失败")
         self.log_console.log(err, "ERR")
 
@@ -1054,16 +1110,29 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.load_mesh_file(path)
 
     def _sync_workflow_buttons(self) -> None:
+        idle = not self._busy
         has_mesh = self.session.mesh is not None
+        has_input = bool(self.session.input_path)
         has_shape = self.session.has_rebuilt_result()
-        if hasattr(self, "btn_rebuild"):
-            self.btn_rebuild.setEnabled(has_mesh and not self._busy)
-        if hasattr(self, "btn_export"):
-            self.btn_export.setEnabled(has_shape and not self._busy)
-        if hasattr(self, "btn_panel_rebuild"):
-            self.btn_panel_rebuild.setEnabled(has_mesh and not self._busy)
-        if hasattr(self, "btn_panel_export"):
-            self.btn_panel_export.setEnabled(has_shape and not self._busy)
+        for attr, state in (
+            ("btn_open", idle),
+            ("btn_rebuild", has_mesh and idle),
+            ("btn_export", has_shape and idle),
+            ("btn_batch", idle),
+            ("btn_compare_stp", idle),
+            ("btn_panel_rebuild", has_mesh and idle),
+            ("btn_panel_export", has_shape and idle),
+            ("_act_open", idle),
+            ("_act_export", has_shape and idle),
+            ("_act_export_assembly", has_input and idle),
+            ("_act_export_mesh", has_mesh and idle),
+            ("_act_batch", idle),
+            ("_act_compare", idle),
+            ("_act_one_click", has_mesh and idle),
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(state)
 
     def _on_one_click_convert(self) -> None:
         """One-click workflow: run segmentation + primitive fitting + OCCT B-Rep rebuild in one pass."""
@@ -1155,7 +1224,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._run_async("正在重建解析实体...", _work, _done)
 
     def _on_export_step_dialog(self) -> None:
-        if self.session.mesh is None:
+        if not self.session.has_rebuilt_result():
+            self.log_console.log("请先执行“一键重建”后再导出 STEP。", "WARN")
             return
         stem = f"{Path(self.session.input_path).stem}.stp" if self.session.input_path else "reconstructed.stp"
         base_dir = self._get_last_dir("paths/last_export_dir")
@@ -1214,11 +1284,14 @@ class MainWindow(QtWidgets.QMainWindow):
         if not path:
             return
         self._save_last_dir(path, "paths/last_export_dir")
-        import trimesh
+        try:
+            import trimesh
 
-        m = trimesh.Trimesh(vertices=self.session.mesh.vertices, faces=self.session.mesh.faces, process=False)
-        m.export(path)
-        self.log_console.log(f"已导出中间网格：{path}", "OK")
+            m = trimesh.Trimesh(vertices=self.session.mesh.vertices, faces=self.session.mesh.faces, process=False)
+            m.export(path)
+            self.log_console.log(f"已导出中间网格：{path}", "OK")
+        except Exception as exc:
+            self.log_console.log(f"导出中间网格失败：{exc}", "ERR")
 
     def _on_open_batch_dialog(self) -> None:
         BatchConvertDialog(self._collect_cfg(), self).exec()
@@ -1288,14 +1361,16 @@ class MainWindow(QtWidgets.QMainWindow):
         # Left: Mesh2STEP own application icon (logo.png)
         if _logo_p.is_file():
             lbl_ico = QtWidgets.QLabel(dlg)
-            lbl_ico.setPixmap(
-                QtGui.QPixmap(str(_logo_p)).scaled(
-                    56,
-                    56,
-                    QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-                    QtCore.Qt.TransformationMode.SmoothTransformation,
-                )
+            dpr = max(1.0, float(dlg.devicePixelRatioF()))
+            px = int(round(56 * dpr))
+            pix = QtGui.QPixmap(str(_logo_p)).scaled(
+                px,
+                px,
+                QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                QtCore.Qt.TransformationMode.SmoothTransformation,
             )
+            pix.setDevicePixelRatio(dpr)
+            lbl_ico.setPixmap(pix)
             lbl_ico.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignHCenter)
             body_row.addWidget(lbl_ico, 0, QtCore.Qt.AlignmentFlag.AlignTop)
 
@@ -1369,6 +1444,7 @@ class MainWindow(QtWidgets.QMainWindow):
             PrimitiveType.CONE,
             PrimitiveType.SPHERE,
             PrimitiveType.TORUS,
+            PrimitiveType.FILLET,
             PrimitiveType.FREEFORM,
             None,
         ]
@@ -1380,6 +1456,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         bold_font = QtGui.QFont(self.region_tree.font())
         bold_font.setBold(True)
+        muted_brush = self.region_tree.palette().brush(
+            QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.Text
+        )
         auto_expand_all = len(self.session.regions) <= 45
         first_expanded = False
 
@@ -1391,10 +1470,10 @@ class MainWindow(QtWidgets.QMainWindow):
             total_faces = sum(len(r.face_indices) for r in regs)
             parent = QtWidgets.QTreeWidgetItem([f"{cat_label} ({len(regs)})", f"{total_faces} 面"])
             parent.setFont(0, bold_font)
-            parent.setForeground(1, QtGui.QColor("#64748B"))
+            parent.setForeground(1, muted_brush)
             parent.setData(0, QtCore.Qt.ItemDataRole.UserRole, None)
             parent.setData(0, QtCore.Qt.ItemDataRole.UserRole + 1, [r.region_id for r in regs])
-            parent.setSizeHint(0, QtCore.QSize(0, 26))
+            parent.setSizeHint(0, QtCore.QSize(0, max(24, self.region_tree.fontMetrics().height() + 8)))
             self.region_tree.addTopLevelItem(parent)
 
             for reg in regs:
@@ -1404,7 +1483,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 rms_str = f"{fit.rms_error:.4f}" if fit else "-"
                 child = QtWidgets.QTreeWidgetItem([f"R{reg.region_id} · {cat_label}{tag}{hid_tag}", rms_str])
                 if hid_tag:
-                    child.setForeground(0, QtGui.QColor("#94A3B8"))
+                    child.setForeground(0, muted_brush)
                 child.setToolTip(0, f"区域 R{reg.region_id} | {cat_label} | {len(reg.face_indices)} 个三角面 | RMS={rms_str} mm")
                 child.setData(0, QtCore.Qt.ItemDataRole.UserRole, reg.region_id)
                 child.setSizeHint(0, QtCore.QSize(0, 24))
@@ -1586,7 +1665,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if key.startswith("radius:"):
             rid = int(key.split(":")[1])
             self.session.update_region_radius(rid, value)
-            self.log_console.log(f"区域 R{rid} 半径锁定为 {value:.4f} mm，点击“重建实体”生效。", "INFO")
+            self.log_console.log(f"区域 R{rid} 半径锁定为 {value:.4f} mm，点击“一键重建”生效。", "INFO")
 
     def _refresh_property_grid(self) -> None:
         self.prop_tree.clear()
@@ -1598,7 +1677,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.prop_tree.add_text_row(g_cmp, "实体 / 曲面", f"{cmp_r.num_solids} 实体 / {cmp_r.num_faces} 面")
             self.prop_tree.add_pill_row(
                 g_cmp, "拓扑校验", "合法 B-Rep" if cmp_r.is_valid else "存在告警",
-                "success" if cmp_r.is_valid else "warn",
+                "success" if cmp_r.is_valid else "warning",
             )
             if cmp_r.rms_mm is not None:
                 self.prop_tree.add_text_row(g_cmp, "RMS 偏差", f"{cmp_r.rms_mm:.4f} mm")
@@ -1618,23 +1697,24 @@ class MainWindow(QtWidgets.QMainWindow):
         sel = self._selected_region_ids()
         if len(sel) == 1 and sel[0] in self.session.fits:
             rid = sel[0]
-            reg = next(r for r in self.session.regions if r.region_id == rid)
-            fit = self.session.fits[rid]
-            g_reg = self.prop_tree.add_category(f"区域 R{rid} 参数")
-            self.prop_tree.add_text_row(g_reg, "基元类型", _PTYPE_LABELS.get(fit.ptype, fit.ptype.value))
-            self.prop_tree.add_text_row(g_reg, "面片 / 面积", f"{len(reg.face_indices)} / {reg.area:.2f} mm²")
-            self.prop_tree.add_text_row(g_reg, "拟合 RMS", f"{fit.rms_error:.5f} mm")
-            if "radius" in fit.params:
-                self.prop_tree.add_float_row(g_reg, f"radius:{rid}", "拟合半径", float(fit.params["radius"]))
-            elif "minor_radius" in fit.params:
-                self.prop_tree.add_float_row(g_reg, f"radius:{rid}", "管径 r", float(fit.params["minor_radius"]))
-                self.prop_tree.add_text_row(g_reg, "主半径 R", f"{fit.params['major_radius']:.4f} mm")
-            if "normal" in fit.params:
-                n = fit.params["normal"]
-                self.prop_tree.add_text_row(g_reg, "法向", f"({n[0]:.3f}, {n[1]:.3f}, {n[2]:.3f})")
-            if "axis" in fit.params:
-                a = fit.params["axis"]
-                self.prop_tree.add_text_row(g_reg, "轴向", f"({a[0]:.3f}, {a[1]:.3f}, {a[2]:.3f})")
+            reg = next((r for r in self.session.regions if r.region_id == rid), None)
+            if reg is not None:
+                fit = self.session.fits[rid]
+                g_reg = self.prop_tree.add_category(f"区域 R{rid} 参数")
+                self.prop_tree.add_text_row(g_reg, "基元类型", _PTYPE_LABELS.get(fit.ptype, fit.ptype.value))
+                self.prop_tree.add_text_row(g_reg, "面片 / 面积", f"{len(reg.face_indices)} / {reg.area:.2f} mm²")
+                self.prop_tree.add_text_row(g_reg, "拟合 RMS", f"{fit.rms_error:.5f} mm")
+                if "radius" in fit.params:
+                    self.prop_tree.add_float_row(g_reg, f"radius:{rid}", "拟合半径", float(fit.params["radius"]))
+                elif "minor_radius" in fit.params:
+                    self.prop_tree.add_float_row(g_reg, f"radius:{rid}", "管径 r", float(fit.params["minor_radius"]))
+                    self.prop_tree.add_text_row(g_reg, "主半径 R", f"{fit.params['major_radius']:.4f} mm")
+                if "normal" in fit.params:
+                    n = fit.params["normal"]
+                    self.prop_tree.add_text_row(g_reg, "法向", f"({n[0]:.3f}, {n[1]:.3f}, {n[2]:.3f})")
+                if "axis" in fit.params:
+                    a = fit.params["axis"]
+                    self.prop_tree.add_text_row(g_reg, "轴向", f"({a[0]:.3f}, {a[1]:.3f}, {a[2]:.3f})")
 
         if self.session.brep_info:
             bi = self.session.brep_info

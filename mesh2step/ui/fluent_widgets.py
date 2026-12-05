@@ -1,6 +1,8 @@
-"""Clean, zero-QSS native Qt Fusion widget library (PySide6 & PyQt6 dual-compatible)."""
+"""Clean, zero-QSS native OS Qt widget library (PySide6 & PyQt6 dual-compatible)."""
 
 from __future__ import annotations
+
+import html
 
 from .qt_compat import QtCore, QtGui, QtWidgets, Signal
 
@@ -27,7 +29,9 @@ def auto_fit_spinbox(spin: QtWidgets.QAbstractSpinBox, extra_px: int = 38) -> No
 
 def field_label(text: str, width: int = 72, required: bool = False) -> QtWidgets.QLabel:
     lbl = QtWidgets.QLabel(f"{text} *" if required else text)
-    lbl.setFixedWidth(width)
+    fm = lbl.fontMetrics()
+    need_w = fm.horizontalAdvance(lbl.text()) + 6
+    lbl.setMinimumWidth(max(width, need_w))
     lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
     return lbl
 
@@ -43,8 +47,9 @@ class ColorSwatch(QtWidgets.QWidget):
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        border = self.palette().color(QtGui.QPalette.ColorRole.Mid)
         p.setBrush(self._color)
-        p.setPen(QtGui.QPen(QtGui.QColor("#94A3B8"), 1.0))
+        p.setPen(QtGui.QPen(border, 1.0))
         p.drawRoundedRect(QtCore.QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0), 2.0, 2.0)
         p.end()
 
@@ -56,14 +61,15 @@ class StatusPill(QtWidgets.QLabel):
         "success": ("#DCFCE7", "#166534", "#86EFAC"),
         "info": ("#E6EFF8", "#1E293B", "#B6CBE2"),
         "warning": ("#FEF3C7", "#92400E", "#FCD34D"),
-        "neutral": ("#ECEFF4", "#475569", "#CBD5E1"),
+        "warn": ("#FEF3C7", "#92400E", "#FCD34D"),
     }
 
     def __init__(self, text: str, tone: str = "neutral", parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(text, parent)
-        self._bg = QtGui.QColor("#ECEFF4")
-        self._fg = QtGui.QColor("#475569")
-        self._bd = QtGui.QColor("#CBD5E1")
+        self._tone = tone
+        self._bg: QtGui.QColor | None = None
+        self._fg: QtGui.QColor | None = None
+        self._bd: QtGui.QColor | None = None
         self.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
         self.setContentsMargins(7, 1, 7, 1)
@@ -75,27 +81,40 @@ class StatusPill(QtWidgets.QLabel):
     def set_tone(self, tone: str, text: str | None = None) -> None:
         if text is not None:
             self.setText(text)
-        bg, fg, bd = self._STYLES.get(tone, self._STYLES["neutral"])
-        self._bg = QtGui.QColor(bg)
-        self._fg = QtGui.QColor(fg)
-        self._bd = QtGui.QColor(bd)
+        self._tone = tone
+        style = self._STYLES.get(tone)
         pal = self.palette()
-        pal.setColor(QtGui.QPalette.ColorRole.WindowText, self._fg)
+        if style is not None:
+            bg, fg, bd = style
+            self._bg = QtGui.QColor(bg)
+            self._fg = QtGui.QColor(fg)
+            self._bd = QtGui.QColor(bd)
+            pal.setColor(QtGui.QPalette.ColorRole.WindowText, self._fg)
+        else:
+            self._bg = None
+            self._fg = None
+            self._bd = None
+            pal.setColor(
+                QtGui.QPalette.ColorRole.WindowText,
+                self.style().standardPalette().color(QtGui.QPalette.ColorRole.WindowText),
+            )
         self.setPalette(pal)
         self.update()
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        p.setBrush(self._bg)
-        p.setPen(QtGui.QPen(self._bd, 1.0))
+        bg = self._bg if self._bg is not None else self.palette().color(QtGui.QPalette.ColorRole.Button)
+        bd = self._bd if self._bd is not None else self.palette().color(QtGui.QPalette.ColorRole.Mid)
+        p.setBrush(bg)
+        p.setPen(QtGui.QPen(bd, 1.0))
         p.drawRoundedRect(QtCore.QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0), 3.0, 3.0)
         p.end()
         super().paintEvent(event)
 
 
 class FluentTreeWidget(QtWidgets.QTreeWidget):
-    """Native Fusion QTreeWidget with clean alternating rows."""
+    """Native OS QTreeWidget with clean flat rows."""
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -105,7 +124,7 @@ class FluentTreeWidget(QtWidgets.QTreeWidget):
 
 
 class CollapsibleCard(QtWidgets.QFrame):
-    """Collapsible section using native Qt Fusion QToolButton arrow (zero QSS)."""
+    """Collapsible section using native Qt QToolButton arrow (zero QSS)."""
 
     toggled = Signal(bool)
 
@@ -175,7 +194,7 @@ class AccordionGroup(QtCore.QObject):
 
 
 class PropertyGridWidget(FluentTreeWidget):
-    """Categorized 2-column PropertyGrid with inline float editing (native Fusion)."""
+    """Categorized 2-column PropertyGrid with inline float editing (native OS palette)."""
 
     float_edited = Signal(str, float)
 
@@ -185,18 +204,26 @@ class PropertyGridWidget(FluentTreeWidget):
         self.setHeaderLabels(["属性", "数值"])
         hdr = self.header()
         hdr.setStretchLastSection(True)
+        hdr.setMinimumSectionSize(72)
         hdr.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Interactive)
         self.setColumnWidth(0, 118)
+
+    def _base_row_height(self) -> int:
+        return max(24, self.fontMetrics().height() + 8)
 
     def add_category(self, title: str) -> QtWidgets.QTreeWidgetItem:
         grp = QtWidgets.QTreeWidgetItem([title, ""])
         f = grp.font(0)
         f.setBold(True)
         grp.setFont(0, f)
-        grp.setBackground(0, QtGui.QColor("#E5E7EB"))
-        grp.setBackground(1, QtGui.QColor("#E5E7EB"))
-        grp.setForeground(0, QtGui.QColor("#1F2937"))
-        grp.setSizeHint(0, QtCore.QSize(0, 24))
+        pal = self.palette()
+        bg_brush = pal.brush(QtGui.QPalette.ColorRole.Window)
+        fg_brush = pal.brush(QtGui.QPalette.ColorRole.WindowText)
+        grp.setBackground(0, bg_brush)
+        grp.setBackground(1, bg_brush)
+        grp.setForeground(0, fg_brush)
+        grp.setFlags(grp.flags() & ~QtCore.Qt.ItemFlag.ItemIsSelectable)
+        grp.setSizeHint(0, QtCore.QSize(0, self._base_row_height()))
         self.addTopLevelItem(grp)
         grp.setFirstColumnSpanned(True)
         grp.setExpanded(True)
@@ -204,19 +231,21 @@ class PropertyGridWidget(FluentTreeWidget):
 
     def add_text_row(self, parent: QtWidgets.QTreeWidgetItem, label: str, value: str) -> QtWidgets.QTreeWidgetItem:
         item = QtWidgets.QTreeWidgetItem([label, value])
-        item.setSizeHint(0, QtCore.QSize(0, 24))
+        item.setSizeHint(0, QtCore.QSize(0, self._base_row_height()))
         parent.addChild(item)
         return item
 
     def add_pill_row(self, parent: QtWidgets.QTreeWidgetItem, label: str, text: str, tone: str) -> QtWidgets.QTreeWidgetItem:
         item = QtWidgets.QTreeWidgetItem([label, ""])
-        item.setSizeHint(0, QtCore.QSize(0, 28))
         parent.addChild(item)
         wrap = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(wrap)
         lay.setContentsMargins(2, 2, 2, 2)
-        lay.addWidget(StatusPill(text, tone))
+        pill = StatusPill(text, tone)
+        lay.addWidget(pill)
         lay.addStretch(1)
+        row_h = max(self._base_row_height() + 2, pill.sizeHint().height() + 6)
+        item.setSizeHint(0, QtCore.QSize(0, row_h))
         self.setItemWidget(item, 1, wrap)
         return item
 
@@ -230,9 +259,8 @@ class PropertyGridWidget(FluentTreeWidget):
         min_val: float = 0.05,
         max_val: float = 10000.0,
     ) -> QtWidgets.QTreeWidgetItem:
-        """Inline editable float row using native Fusion QDoubleSpinBox."""
+        """Inline editable float row using native QDoubleSpinBox."""
         item = QtWidgets.QTreeWidgetItem([label, ""])
-        item.setSizeHint(0, QtCore.QSize(0, 30))
         parent.addChild(item)
         spin = QtWidgets.QDoubleSpinBox()
         spin.setRange(min_val, max_val)
@@ -240,15 +268,18 @@ class PropertyGridWidget(FluentTreeWidget):
         spin.setSingleStep(0.5)
         spin.setSuffix(suffix)
         spin.setValue(float(value))
-        spin.setMinimumWidth(112)
+        spin.setKeyboardTracking(False)
+        auto_fit_spinbox(spin)
         spin.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
+        row_h = max(self._base_row_height() + 4, spin.sizeHint().height() + 4)
+        item.setSizeHint(0, QtCore.QSize(0, row_h))
         spin.editingFinished.connect(lambda k=key, s=spin: self.float_edited.emit(k, float(s.value())))
         self.setItemWidget(item, 1, spin)
         return item
 
 
 class LogConsoleWidget(QtWidgets.QPlainTextEdit):
-    """Compact level-colored log console (native OS default font & size)."""
+    """Compact level-colored log console (native OS default font, size, and text palette)."""
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -257,18 +288,20 @@ class LogConsoleWidget(QtWidgets.QPlainTextEdit):
         self.setMinimumHeight(88)
 
     def log(self, msg: str, level: str = "INFO") -> None:
-        colors = {"INFO": "#1F2937", "OK": "#166534", "WARN": "#92400E", "ERR": "#B91C1C"}
-        c = colors.get(level, "#1F2937")
-        safe = msg.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        self.appendHtml(f'<span style="color:{c};">[{level}] {safe}</span>')
+        norm = "ERR" if level == "ERROR" else level
+        default_fg = self.palette().color(QtGui.QPalette.ColorRole.Text).name()
+        colors = {"INFO": default_fg, "OK": "#166534", "WARN": "#92400E", "ERR": "#B91C1C"}
+        c = colors.get(norm, default_fg)
+        safe = html.escape(str(msg)).replace("\n", "<br>")
+        self.appendHtml(f'<span style="color:{c};">[{html.escape(norm)}] {safe}</span>')
 
 
 class FluentSpinner(QtWidgets.QWidget):
-    """Smooth 60-FPS animated circular progress ring."""
+    """Smooth 60-FPS animated circular progress ring (native palette accent by default)."""
 
-    def __init__(self, diameter: int = 24, color: str = "#2563EB", parent: QtWidgets.QWidget | None = None) -> None:
+    def __init__(self, diameter: int = 24, color: str | None = None, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self._color = QtGui.QColor(color)
+        self._color = QtGui.QColor(color) if color else None
         self._angle = 0
         self.setFixedSize(diameter, diameter)
         self._timer = QtCore.QTimer(self)
@@ -291,9 +324,11 @@ class FluentSpinner(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         pen_w = 2.4
         r = QtCore.QRectF(pen_w, pen_w, self.width() - 2 * pen_w, self.height() - 2 * pen_w)
-        p.setPen(QtGui.QPen(QtGui.QColor("#D1D5DB"), pen_w, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
+        track_col = self.palette().color(QtGui.QPalette.ColorRole.Mid)
+        accent_col = self._color if self._color is not None else self.palette().color(QtGui.QPalette.ColorRole.Highlight)
+        p.setPen(QtGui.QPen(track_col, pen_w, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
         p.drawEllipse(r)
-        p.setPen(QtGui.QPen(self._color, pen_w, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
+        p.setPen(QtGui.QPen(accent_col, pen_w, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.RoundCap))
         p.drawArc(r, int(-self._angle * 16), 250 * 16)
         p.end()
 
@@ -313,7 +348,7 @@ class LoadingOverlay(QtWidgets.QWidget):
         c_lay = QtWidgets.QHBoxLayout(card)
         c_lay.setContentsMargins(16, 10, 18, 10)
         c_lay.setSpacing(10)
-        self.spinner = FluentSpinner(20, "#2563EB", card)
+        self.spinner = FluentSpinner(20, None, card)
         self.label = QtWidgets.QLabel("正在处理...")
         c_lay.addWidget(self.spinner)
         c_lay.addWidget(self.label)
@@ -333,7 +368,9 @@ class LoadingOverlay(QtWidgets.QWidget):
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         p = QtGui.QPainter(self)
-        p.setBrush(QtGui.QColor(226, 230, 236, 170))
+        scrim = QtGui.QColor(self.palette().color(QtGui.QPalette.ColorRole.Window))
+        scrim.setAlpha(175)
+        p.setBrush(scrim)
         p.setPen(QtCore.Qt.PenStyle.NoPen)
         p.drawRect(self.rect())
         p.end()

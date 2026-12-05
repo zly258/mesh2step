@@ -1,4 +1,4 @@
-"""Qt Fusion GUI batch auto-conversion dialog (input folder -> output folder, Mesh -> STEP AP214)."""
+"""Native Qt GUI batch auto-conversion dialog (input folder -> output folder, Mesh -> STEP AP214)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,36 @@ from .fluent_widgets import field_label
 from .qt_compat import QtCore, QtGui, QtWidgets, Signal, Slot
 
 SUPPORTED_EXTS = {".stl", ".obj", ".ply", ".off", ".fbx"}
+
+
+def _dedup_dst_paths(srcs: list[Path], out_root: Path, input_root: Path | None) -> list[tuple[Path, Path]]:
+    """Map source meshes to unique output .stp paths without silent stem collisions."""
+    items: list[tuple[Path, Path]] = []
+    used: set[str] = set()
+    for src in srcs:
+        if input_root is not None:
+            try:
+                rel = src.relative_to(input_root)
+                cand = out_root / rel.with_suffix(".stp")
+            except ValueError:
+                cand = out_root / f"{src.stem}.stp"
+        else:
+            cand = out_root / f"{src.stem}.stp"
+
+        key = os.path.normcase(str(cand))
+        if key in used:
+            idx = 2
+            while True:
+                alt = cand.with_name(f"{cand.stem}_{idx}{cand.suffix}")
+                alt_key = os.path.normcase(str(alt))
+                if alt_key not in used:
+                    cand = alt
+                    key = alt_key
+                    break
+                idx += 1
+        used.add(key)
+        items.append((src, cand))
+    return items
 
 
 class _BatchWorker(QtCore.QObject):
@@ -34,7 +64,7 @@ class _BatchWorker(QtCore.QObject):
         cancel_event: threading.Event | None = None,
     ) -> None:
         super().__init__()
-        self._items = items
+        self._items = list(items)
         self._cfg = cfg
         self._out_root = out_root
         self._skip_existing = skip_existing
@@ -157,9 +187,11 @@ class BatchConvertDialog(QtWidgets.QDialog):
         self._base_cfg = copy.deepcopy(cfg)
         self._items: list[tuple[Path, Path]] = []
         self._input_root: Path | None = None
+        self._auto_out_dir: str = ""
         self._thread: QtCore.QThread | None = None
         self._worker: _BatchWorker | None = None
         self._running = False
+        self._closing = False
         self._cancel_event = threading.Event()
         self._build_ui()
 
@@ -208,7 +240,7 @@ class BatchConvertDialog(QtWidgets.QDialog):
         default_workers = min(2, max(1, (os.cpu_count() or 2) // 2))
         self.spin_workers.setValue(default_workers)
         self.spin_workers.setToolTip("同时运行的独立转换子进程数（1-4，每个文件进程隔离，互不影响）")
-        self.spin_workers.setFixedWidth(56)
+        self.spin_workers.setMinimumWidth(64)
 
         opt_row.addWidget(self.chk_recursive)
         opt_row.addWidget(self.chk_skip)
@@ -242,6 +274,7 @@ class BatchConvertDialog(QtWidgets.QDialog):
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.cellDoubleClicked.connect(self._on_table_double_clicked)
         root.addWidget(self.table, 1)
 
         self.progress_bar = QtWidgets.QProgressBar()
@@ -252,7 +285,7 @@ class BatchConvertDialog(QtWidgets.QDialog):
 
         bot = QtWidgets.QHBoxLayout()
         bot.setSpacing(8)
-        self.lbl_summary = QtWidgets.QLabel("请选择输入目录与输出目录，或直接拖入文件夹/网格文件开始批量转换。")
+        self.lbl_summary = QtWidgets.QLabel("请选择输入目录与输出目录，或直接拖入文件夹/网格文件开始批量转换（双击行可打开所在目录）。")
         self.btn_clear = fixed_button("清空列表", 84)
         self.btn_clear.clicked.connect(self._on_clear)
         self.btn_start = fixed_button("开始批量转换", 116)
@@ -269,8 +302,13 @@ class BatchConvertDialog(QtWidgets.QDialog):
         bot.addWidget(self.btn_close)
         root.addLayout(bot)
 
+    def scan_directory(self, folder: str | Path) -> int:
+        """Scan a directory for supported mesh files and return the queued file count."""
+        self._load_folder(Path(folder))
+        return len(self._items)
+
     def dragEnterEvent(self, event) -> None:
-        if event.mimeData().hasUrls():
+        if not self._running and event.mimeData().hasUrls():
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
@@ -299,23 +337,23 @@ class BatchConvertDialog(QtWidgets.QDialog):
         if self._running:
             return
         txt = self.ed_out.text().strip()
-        if not txt or not self._items:
+        if not txt:
+            return
+        self._auto_out_dir = ""
+        if not self._items:
             return
         out_root = Path(txt)
-        if self._input_root is not None:
-            self._items = [
-                (src, out_root / src.relative_to(self._input_root).with_suffix(".stp"))
-                for src, _ in self._items
-            ]
-        else:
-            self._items = [(src, out_root / f"{src.stem}.stp") for src, _ in self._items]
+        self._items = _dedup_dst_paths([src for src, _ in self._items], out_root, self._input_root)
+        self._refresh_item_tooltips()
 
     def _rescan_if_dir(self) -> None:
         if self._input_root is not None and self._input_root.is_dir() and not self._running:
             self._load_folder(self._input_root)
 
     def _on_browse_in(self) -> None:
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择包含网格文件的输入目录")
+        start = self.ed_in.text().strip()
+        start_dir = start if (start and Path(start).is_dir()) else ""
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择包含网格文件的输入目录", start_dir)
         if d:
             self._load_folder(Path(d))
 
@@ -329,36 +367,54 @@ class BatchConvertDialog(QtWidgets.QDialog):
     def _load_folder(self, folder: Path) -> None:
         self._input_root = folder
         self.ed_in.setText(str(folder))
-        if not self.ed_out.text().strip():
-            self.ed_out.setText(str(folder / "step_out"))
+        cur_out = self.ed_out.text().strip()
+        if not cur_out or cur_out == self._auto_out_dir:
+            self._auto_out_dir = str(folder / "step_out")
+            self.ed_out.setText(self._auto_out_dir)
         out_root = Path(self.ed_out.text().strip())
-        it = folder.rglob("*") if self.chk_recursive.isChecked() else folder.iterdir()
-        found = sorted(p for p in it if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
-        self._items = []
-        for src in found:
-            rel = src.relative_to(folder)
-            dst = out_root / rel.with_suffix(".stp")
-            self._items.append((src, dst))
+        try:
+            it = folder.rglob("*") if self.chk_recursive.isChecked() else folder.iterdir()
+            found = sorted(p for p in it if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
+        except OSError as exc:
+            self._items = []
+            self._populate_table()
+            self.lbl_summary.setText(f"扫描目录失败：{exc}")
+            return
+        self._items = _dedup_dst_paths(found, out_root, folder)
         self._populate_table()
 
     def _add_explicit_files(self, files: list[Path]) -> None:
         existing = {src.resolve() for src, _ in self._items}
         if not self.ed_out.text().strip() and files:
-            self.ed_out.setText(str(files[0].parent / "step_out"))
+            self._auto_out_dir = str(files[0].parent / "step_out")
+            self.ed_out.setText(self._auto_out_dir)
         out_root = Path(self.ed_out.text().strip())
+        srcs = [src for src, _ in self._items]
         for src in files:
             if src.suffix.lower() in SUPPORTED_EXTS and src.resolve() not in existing:
-                self._items.append((src, out_root / f"{src.stem}.stp"))
+                srcs.append(src)
                 existing.add(src.resolve())
         self._input_root = None
+        self._items = _dedup_dst_paths(srcs, out_root, None)
         self.ed_in.setText(f"已手动添加 {len(self._items)} 个网格文件")
         self._populate_table()
 
+    def _refresh_item_tooltips(self) -> None:
+        for r, (src, dst) in enumerate(self._items):
+            it = self.table.item(r, 0)
+            if it is not None:
+                it.setToolTip(f"源文件: {src}\n输出文件: {dst}")
+
     def _populate_table(self) -> None:
         self.table.setRowCount(len(self._items))
-        for r, (src, _dst) in enumerate(self._items):
-            disp = str(src.relative_to(self._input_root)) if self._input_root else src.name
-            self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(disp))
+        for r, (src, dst) in enumerate(self._items):
+            try:
+                disp = str(src.relative_to(self._input_root)) if self._input_root else src.name
+            except ValueError:
+                disp = src.name
+            item0 = QtWidgets.QTableWidgetItem(disp)
+            item0.setToolTip(f"源文件: {src}\n输出文件: {dst}")
+            self.table.setItem(r, 0, item0)
             self.table.setItem(r, 1, QtWidgets.QTableWidgetItem("待转换"))
             self.table.setItem(r, 2, QtWidgets.QTableWidgetItem("-"))
             self.table.setItem(r, 3, QtWidgets.QTableWidgetItem("-"))
@@ -368,21 +424,41 @@ class BatchConvertDialog(QtWidgets.QDialog):
         self.lbl_summary.setText(f"队列就绪：共 {len(self._items)} 个网格文件。")
 
     def _on_browse_out(self) -> None:
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出 STEP 目录")
+        start = self.ed_out.text().strip()
+        start_dir = start if (start and Path(start).is_dir()) else ""
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出 STEP 目录", start_dir)
         if d:
+            self._auto_out_dir = ""
             self.ed_out.setText(d)
             if self._input_root is not None and self._input_root.is_dir():
                 self._load_folder(self._input_root)
             else:
                 out_root = Path(d)
-                self._items = [(src, out_root / f"{src.stem}.stp") for src, _ in self._items]
+                self._items = _dedup_dst_paths([src for src, _ in self._items], out_root, None)
+                self._refresh_item_tooltips()
 
     def _on_open_out_dir(self) -> None:
         out_txt = self.ed_out.text().strip()
-        if out_txt:
-            out_p = Path(out_txt)
+        if not out_txt:
+            QtWidgets.QMessageBox.information(self, "提示", "请先指定输出 STEP 目录。")
+            return
+        out_p = Path(out_txt)
+        try:
             out_p.mkdir(parents=True, exist_ok=True)
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(out_p)))
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, "打开目录失败", f"无法创建或访问输出目录：\n{exc}")
+            return
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(out_p)))
+
+    def _on_table_double_clicked(self, row: int, _col: int) -> None:
+        if not (0 <= row < len(self._items)):
+            return
+        src, dst = self._items[row]
+        target_dir = dst.parent if dst.is_file() else (dst.parent if dst.parent.is_dir() else src.parent)
+        if target_dir.is_dir():
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(target_dir)))
+        else:
+            self.lbl_summary.setText(f"目录尚未创建：{target_dir}")
 
     def _on_clear(self) -> None:
         if self._running:
@@ -414,10 +490,12 @@ class BatchConvertDialog(QtWidgets.QDialog):
     def _on_start(self) -> None:
         if self._running:
             return
-        # If user pasted an input folder without pressing Enter, scan it now
+        # If user pasted a new input folder without pressing Enter, scan it now
         in_txt = self.ed_in.text().strip()
-        if not self._items and in_txt and Path(in_txt).is_dir():
-            self._load_folder(Path(in_txt))
+        if in_txt and Path(in_txt).is_dir():
+            p_in = Path(in_txt)
+            if not self._items or self._input_root is None or p_in.resolve() != self._input_root.resolve():
+                self._load_folder(p_in)
         if not self._items:
             QtWidgets.QMessageBox.warning(self, "提示", "输入目录中未找到支持的网格文件 (.stl/.obj/.ply/.off/.fbx)。")
             return
@@ -427,13 +505,14 @@ class BatchConvertDialog(QtWidgets.QDialog):
             QtWidgets.QMessageBox.warning(self, "提示", "请先指定输出 STEP 目录。")
             return
         out_root = Path(out_txt)
-        if self._input_root is not None:
-            self._items = [
-                (src, out_root / src.relative_to(self._input_root).with_suffix(".stp"))
-                for src, _ in self._items
-            ]
-        else:
-            self._items = [(src, out_root / f"{src.stem}.stp") for src, _ in self._items]
+        try:
+            out_root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, "输出目录无效", f"无法创建输出目录：\n{exc}")
+            return
+
+        self._items = _dedup_dst_paths([src for src, _ in self._items], out_root, self._input_root)
+        self._refresh_item_tooltips()
 
         self._running = True
         self._cancel_event.clear()
@@ -444,8 +523,8 @@ class BatchConvertDialog(QtWidgets.QDialog):
         self.lbl_summary.setText(f"正在批量转换 {len(self._items)} 个文件（并发数: {workers}）...")
 
         cfg = self._build_run_cfg()
-        self._thread = QtCore.QThread(self)
-        self._worker = _BatchWorker(
+        thread = QtCore.QThread(self)
+        worker = _BatchWorker(
             self._items,
             cfg,
             out_root=out_root,
@@ -453,13 +532,17 @@ class BatchConvertDialog(QtWidgets.QDialog):
             max_workers=workers,
             cancel_event=self._cancel_event,
         )
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.row_updated.connect(self._on_row_updated)
-        self._worker.progress_updated.connect(self._on_progress_updated)
-        self._worker.finished_all.connect(self._on_finished_all)
-        self._worker.finished_all.connect(self._thread.quit)
-        self._thread.start()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.row_updated.connect(self._on_row_updated, QtCore.Qt.ConnectionType.QueuedConnection)
+        worker.progress_updated.connect(self._on_progress_updated, QtCore.Qt.ConnectionType.QueuedConnection)
+        worker.finished_all.connect(self._on_finished_all, QtCore.Qt.ConnectionType.QueuedConnection)
+        worker.finished_all.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        self._thread = thread
+        self._worker = worker
+        thread.start()
 
     def _on_stop(self) -> None:
         if self._running:
@@ -469,6 +552,8 @@ class BatchConvertDialog(QtWidgets.QDialog):
 
     @Slot(int, str, str, str, str)
     def _on_row_updated(self, row: int, status: str, rms: str, topo: str, elapsed: str) -> None:
+        if self._closing or not (0 <= row < self.table.rowCount()):
+            return
         status_item = QtWidgets.QTableWidgetItem(status)
         if status == "通过":
             status_item.setForeground(QtGui.QColor("#15803d"))
@@ -477,26 +562,43 @@ class BatchConvertDialog(QtWidgets.QDialog):
         elif status.startswith("失败"):
             status_item.setForeground(QtGui.QColor("#b91c1c"))
         elif status in ("已跳过", "已取消"):
-            status_item.setForeground(QtGui.QColor("#6b7280"))
+            status_item.setForeground(
+                self.table.palette().color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.Text)
+            )
 
         self.table.setItem(row, 1, status_item)
         self.table.setItem(row, 2, QtWidgets.QTableWidgetItem(rms))
         self.table.setItem(row, 3, QtWidgets.QTableWidgetItem(topo))
         self.table.setItem(row, 4, QtWidgets.QTableWidgetItem(elapsed))
-        self.table.scrollToItem(self.table.item(row, 0))
+        item0 = self.table.item(row, 0)
+        if item0 is not None:
+            self.table.scrollToItem(item0)
 
     @Slot(int, int, str)
     def _on_progress_updated(self, done: int, total: int, msg: str) -> None:
+        if self._closing:
+            return
         self.progress_bar.setValue(done)
         self.lbl_summary.setText(msg)
 
     @Slot(int, int, int, int)
     def _on_finished_all(self, passed: int, skipped: int, failed: int, total: int) -> None:
+        if self._thread is not None:
+            try:
+                self._thread.quit()
+                self._thread.wait(2000)
+            except Exception:
+                pass
+            self._thread = None
+        self._worker = None
         self._running = False
+        if self._closing:
+            return
         self._set_controls_enabled(True)
         if self._cancel_event.is_set():
+            cancelled = max(0, total - passed - skipped - failed)
             self.lbl_summary.setText(
-                f"批量转换已停止：通过 {passed} · 跳过 {skipped} · 失败 {failed} · 总计 {total}。"
+                f"批量转换已停止：通过 {passed} · 跳过 {skipped} · 失败 {failed} · 取消 {cancelled} · 总计 {total}。"
             )
         else:
             self.lbl_summary.setText(
@@ -504,9 +606,22 @@ class BatchConvertDialog(QtWidgets.QDialog):
             )
 
     def closeEvent(self, event) -> None:
-        if self._running:
-            self._cancel_event.set()
-            if self._thread is not None and self._thread.isRunning():
-                self._thread.quit()
-                self._thread.wait(3000)
+        self._closing = True
+        self._cancel_event.set()
+        if self._worker is not None:
+            for sig in (self._worker.row_updated, self._worker.progress_updated, self._worker.finished_all):
+                try:
+                    sig.disconnect()
+                except Exception:
+                    pass
+        if self._thread is not None:
+            try:
+                if self._thread.isRunning():
+                    self._thread.quit()
+                    self._thread.wait(5000)
+            except Exception:
+                pass
+            self._thread = None
+        self._worker = None
+        self._running = False
         super().closeEvent(event)

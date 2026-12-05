@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import os
 import time
 
 import numpy as np
 
-from ..core.types import MeshData, PrimitiveFit, PrimitiveType
+from ..core.types import MeshData, PrimitiveFit
 from .qt_compat import QT_BINDING, QtCore, QtWidgets, Signal
 from .viewport_3d import (
     MeshViewport3D,
@@ -28,7 +29,7 @@ try:
     from vtkmodules.vtkCommonCore import VTK_UNSIGNED_CHAR, vtkPoints
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPlane, vtkPolyData
     from vtkmodules.vtkFiltersCore import vtkClipPolyData, vtkFeatureEdges, vtkPolyDataNormals
-    from vtkmodules.vtkFiltersSources import vtkLineSource, vtkSphereSource
+    from vtkmodules.vtkFiltersSources import vtkLineSource
     from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
     from vtkmodules.vtkRenderingCore import (
         vtkActor,
@@ -62,6 +63,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self.setMinimumSize(420, 320)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
+        self._cleaned_up: bool = False
         self._mesh: MeshData | None = None
         self._face_labels: np.ndarray | None = None
         self._fits: dict[int, PrimitiveFit] = {}
@@ -87,7 +89,11 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._step_normals = None
         self._step_clipper = None
         self._step_mapper = None
-        self._step_compare_mode: str = 'overlay'
+        self._step_fe_filter = None
+        self._step_edge_clipper = None
+        self._step_edge_mapper = None
+        self._step_bounds: tuple[np.ndarray, np.ndarray] | None = None
+        self._step_compare_mode: str = "overlay"
         self._step_opacity: float = 0.50
         self._free_edge_actor = None
         self._press_xy: tuple[int, int] | None = None
@@ -141,12 +147,14 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         # Hardware cell picker for instant click-to-select even on 500k faces
         self._picker = vtkCellPicker()
         self._picker.SetTolerance(0.002)
-        self.interactor.AddObserver("LeftButtonPressEvent", self._on_vtk_left_press)
-        self.interactor.AddObserver("LeftButtonReleaseEvent", self._on_vtk_left_release)
-        self.interactor.AddObserver("MouseMoveEvent", self._on_vtk_mouse_move)
-        self.interactor.AddObserver("KeyPressEvent", self._on_vtk_key_press)
+        self._interactor_observer_ids: list[int] = [
+            int(self.interactor.AddObserver("LeftButtonPressEvent", self._on_vtk_left_press)),
+            int(self.interactor.AddObserver("LeftButtonReleaseEvent", self._on_vtk_left_release)),
+            int(self.interactor.AddObserver("MouseMoveEvent", self._on_vtk_mouse_move)),
+            int(self.interactor.AddObserver("KeyPressEvent", self._on_vtk_key_press)),
+        ]
 
-        # Lightweight 3D XYZ orientation triad in bottom-left overlay renderer
+        # Lightweight 3D XYZ orientation triad in bottom-left Layer-1 overlay renderer
         # (avoids heavy widget/annotation/volume rendering DLLs)
         self.ren_win.SetNumberOfLayers(2)
         self.renderer.SetLayer(0)
@@ -154,6 +162,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._axes_renderer.SetLayer(1)
         self._axes_renderer.SetViewport(0.0, 0.0, 0.16, 0.22)
         self._axes_renderer.InteractiveOff()
+        self._axes_renderer.PreserveColorBufferOn()
         self._axes_actors: list = []
         for end_pt, rgb in (
             ((1.0, 0.0, 0.0), (0.86, 0.22, 0.20)),  # X red
@@ -169,37 +178,58 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
             ac.SetMapper(mp)
             ac.GetProperty().SetColor(*rgb)
             ac.GetProperty().SetLineWidth(3.0)
+            ac.PickableOff()
             self._axes_renderer.AddActor(ac)
             self._axes_actors.append((ln, mp, ac))
-        self._axes_renderer.GetActiveCamera().ParallelProjectionOn()
-        self._axes_renderer.GetActiveCamera().SetParallelScale(1.45)
+        ax_cam = self._axes_renderer.GetActiveCamera()
+        ax_cam.ParallelProjectionOn()
+        ax_cam.SetParallelScale(1.45)
+        ax_cam.SetClippingRange(0.5, 10.0)
         self.ren_win.AddRenderer(self._axes_renderer)
         self._axes_widget = None
 
         # Default to CAD orthographic (parallel) projection
         main_cam = self.renderer.GetActiveCamera()
         main_cam.ParallelProjectionOn()
-        main_cam.AddObserver("ModifiedEvent", self._sync_axes_camera)
+        self._cam_observer_id: int | None = int(
+            main_cam.AddObserver("ModifiedEvent", self._sync_axes_camera)
+        )
         self._sync_axes_camera()
         self.interactor.Initialize()
 
+    def _safe_render(self) -> None:
+        if self._cleaned_up or getattr(self, "ren_win", None) is None:
+            return
+        self.ren_win.Render()
 
     def _sync_axes_camera(self, _obj=None, _ev=None) -> None:
-        """Sync bottom-left XYZ triad orientation with the main CAD camera."""
-        if getattr(self, "_axes_renderer", None) is None:
+        """Sync bottom-left Layer-1 XYZ triad orientation with the main CAD camera."""
+        if self._cleaned_up or getattr(self, "_axes_renderer", None) is None or getattr(self, "renderer", None) is None:
             return
         main_cam = self.renderer.GetActiveCamera()
         ax_cam = self._axes_renderer.GetActiveCamera()
-        pos = np.array(main_cam.GetPosition(), dtype=float)
-        fp = np.array(main_cam.GetFocalPoint(), dtype=float)
+        if main_cam is None or ax_cam is None:
+            return
+        pos = np.array(main_cam.GetPosition(), dtype=np.float64)
+        fp = np.array(main_cam.GetFocalPoint(), dtype=np.float64)
         v = pos - fp
         n = float(np.linalg.norm(v))
-        if n > 1e-12:
-            v = v / n * 4.0
-            ax_cam.SetPosition(float(v[0]), float(v[1]), float(v[2]))
+        if n <= 1e-12:
+            return
+        v_hat = v / n
+        up = np.array(main_cam.GetViewUp(), dtype=np.float64)
+        up_norm = float(np.linalg.norm(up))
+        # Guard against transient collinear view-dir / view-up during sequential camera setters
+        if up_norm <= 1e-12 or float(np.linalg.norm(np.cross(v_hat, up / up_norm))) <= 1e-5:
+            return
+        v_scaled = v_hat * 4.0
         ax_cam.SetFocalPoint(0.0, 0.0, 0.0)
-        ax_cam.SetViewUp(*main_cam.GetViewUp())
+        ax_cam.SetPosition(float(v_scaled[0]), float(v_scaled[1]), float(v_scaled[2]))
+        ax_cam.SetViewUp(float(up[0]), float(up[1]), float(up[2]))
+        ax_cam.OrthogonalizeViewUp()
+        ax_cam.ParallelProjectionOn()
         ax_cam.SetParallelScale(1.45)
+        ax_cam.SetClippingRange(0.5, 10.0)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -248,7 +278,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         return np.clip(rgb_f, 0, 255).astype(np.uint8)
 
     def _apply_colors_and_style(self) -> None:
-        if self._polydata is None or self._mesh_actor is None or self._mesh is None:
+        if self._cleaned_up or self._polydata is None or self._mesh_actor is None or self._mesh is None:
             return
         rgb_u8 = self._build_cell_colors_u8()
         if self._visible_face_ids is not None:
@@ -266,13 +296,28 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         else:
             prop.EdgeVisibilityOff()
             prop.SetOpacity(1.0)
-        self.ren_win.Render()
+        self._safe_render()
+
+    def _get_scene_bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
+        mins: list[np.ndarray] = []
+        maxs: list[np.ndarray] = []
+        if self._mesh is not None and len(self._mesh.vertices) > 0:
+            mins.append(self._mesh.vertices.min(axis=0))
+            maxs.append(self._mesh.vertices.max(axis=0))
+        if self._step_bounds is not None:
+            mins.append(self._step_bounds[0])
+            maxs.append(self._step_bounds[1])
+        if not mins:
+            return None
+        bmin = np.minimum.reduce(mins)
+        bmax = np.maximum.reduce(maxs)
+        return bmin, bmax
 
     def _update_clip_plane_geometry(self) -> None:
-        if self._mesh is None or len(self._mesh.vertices) == 0:
+        bounds = self._get_scene_bounds()
+        if bounds is None:
             return
-        bmin = self._mesh.vertices.min(axis=0)
-        bmax = self._mesh.vertices.max(axis=0)
+        bmin, bmax = bounds
         ax = self._section_axis
         origin = 0.5 * (bmin + bmax)
         origin[ax] = bmin[ax] + self._section_ratio * (bmax[ax] - bmin[ax])
@@ -294,21 +339,39 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._section_ratio = float(np.clip(ratio, 0.0, 1.0))
         self._section_flip = bool(flip)
 
-        if self._mesh_mapper is None or self._edge_mapper is None:
+        if self._cleaned_up:
+            return
+
+        has_any_pipeline = (
+            self._mesh_mapper is not None
+            or self._edge_mapper is not None
+            or self._step_mapper is not None
+            or self._step_edge_mapper is not None
+        )
+        if not has_any_pipeline:
             return
 
         if self._section_enabled:
             self._update_clip_plane_geometry()
-            if self._mesh_clipper is not None:
+            if self._mesh_mapper is not None and self._mesh_clipper is not None:
                 self._mesh_mapper.SetInputConnection(self._mesh_clipper.GetOutputPort())
-            if self._edge_clipper is not None:
+            if self._edge_mapper is not None and self._edge_clipper is not None:
                 self._edge_mapper.SetInputConnection(self._edge_clipper.GetOutputPort())
+            if self._step_mapper is not None and self._step_clipper is not None:
+                self._step_mapper.SetInputConnection(self._step_clipper.GetOutputPort())
+            if self._step_edge_mapper is not None and self._step_edge_clipper is not None:
+                self._step_edge_mapper.SetInputConnection(self._step_edge_clipper.GetOutputPort())
         else:
-            if self._normals_filter is not None:
+            if self._mesh_mapper is not None and self._normals_filter is not None:
                 self._mesh_mapper.SetInputConnection(self._normals_filter.GetOutputPort())
-            if self._fe_filter is not None:
+            if self._edge_mapper is not None and self._fe_filter is not None:
                 self._edge_mapper.SetInputConnection(self._fe_filter.GetOutputPort())
-        self.ren_win.Render()
+            if self._step_mapper is not None and self._step_normals is not None:
+                self._step_mapper.SetInputConnection(self._step_normals.GetOutputPort())
+            if self._step_edge_mapper is not None and self._step_fe_filter is not None:
+                self._step_edge_mapper.SetInputConnection(self._step_fe_filter.GetOutputPort())
+        self._sync_axes_camera()
+        self._safe_render()
 
     def _clear_measure_actor(self) -> None:
         if self._measure_actor is not None:
@@ -332,7 +395,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._measure_line_source = src
         self._measure_actor = actor
         self.renderer.AddActor(actor)
-        self.ren_win.Render()
+        self._safe_render()
 
     def set_measure_mode(self, mode: str | None) -> None:
         norm_mode = mode if mode in ("distance", "diameter") else None
@@ -346,8 +409,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         )
         self.setCursor(cursor)
         self.vtk_widget.setCursor(cursor)
-        self.ren_win.Render()
-
+        self._safe_render()
 
     def set_scene(
         self,
@@ -357,9 +419,14 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         vertex_errors: np.ndarray | None = None,
         reset_camera: bool = False,
     ) -> None:
+        if self._cleaned_up:
+            return
         if self._cloud_actor is not None:
             self.renderer.RemoveActor(self._cloud_actor)
             self._cloud_actor = None
+        if reset_camera:
+            self._measure_pts.clear()
+            self._clear_measure_actor()
         self._mesh = mesh
         self._face_labels = face_labels
         self._fits = fits
@@ -380,7 +447,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._edge_mapper = None
 
         if mesh is None or len(mesh.faces) == 0:
-            self.ren_win.Render()
+            self._safe_render()
             return
 
         # Build vtkPolyData with zero-copy NumPy arrays (100% of all triangles, zero decimation!)
@@ -400,11 +467,8 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
             faces_to_draw = mesh.faces
 
         m = len(faces_to_draw)
-        conn = np.empty((m, 4), dtype=np.int64)
-        conn[:, 0] = 3
-        conn[:, 1:] = faces_to_draw
         vtk_cells = vtkCellArray()
-        vtk_cells.SetCells(m, numpy_to_vtkIdTypeArray(np.ascontiguousarray(conn.ravel()), deep=True))
+        vtk_cells.SetData(3, numpy_to_vtkIdTypeArray(np.ascontiguousarray(faces_to_draw.ravel(), dtype=np.int64), deep=True))
 
         poly = vtkPolyData()
         poly.SetPoints(vtk_pts)
@@ -499,7 +563,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._flash_timer.start()
 
     def _on_flash_tick(self) -> None:
-        if not self._selected_regions or self._polydata is None:
+        if self._cleaned_up or not self._selected_regions or self._polydata is None:
             self._flash_timer.stop()
             self._flash_phase = 0.0
             return
@@ -510,7 +574,6 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
             self._apply_colors_and_style()
             return
         # Smooth 3-cycle cosine pulse (1 -> 0 -> 1 -> 0 -> 1 -> 0)
-        import math
         self._flash_phase = 0.5 * (1.0 + math.cos(self._flash_step * math.pi * 3.0 / (self._flash_total_steps * 0.5)))
         self._apply_colors_and_style()
 
@@ -527,13 +590,16 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
 
     def set_parallel_projection(self, enabled: bool) -> None:
         self._parallel_projection = bool(enabled)
+        if self._cleaned_up:
+            return
         cam = self.renderer.GetActiveCamera()
         if self._parallel_projection:
             cam.ParallelProjectionOn()
         else:
             cam.ParallelProjectionOff()
         self.renderer.ResetCameraClippingRange()
-        self.ren_win.Render()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def is_parallel_projection(self) -> bool:
         return self._parallel_projection
@@ -562,7 +628,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
 
     def focus_regions(self, region_ids: set[int]) -> None:
         """Center and zoom VTK camera onto the 3D bounding box of the selected region(s)."""
-        if not region_ids or self._mesh is None or self._face_labels is None:
+        if self._cleaned_up or not region_ids or self._mesh is None or self._face_labels is None:
             return
         sel_mask = np.isin(self._face_labels, list(region_ids))
         if not np.any(sel_mask):
@@ -592,10 +658,13 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
             cam.SetFocalPoint(float(center[0]), float(center[1]), float(center[2]))
             cam.SetPosition(float(new_pos[0]), float(new_pos[1]), float(new_pos[2]))
         self.renderer.ResetCameraClippingRange()
-        self.ren_win.Render()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def set_standard_view(self, view_name: str) -> None:
         """Snap camera to a standard CAD orthographic plane (front/back/left/right/top/bottom/iso)."""
+        if self._cleaned_up:
+            return
         presets = {
             "front":  ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
             "back":   ((0.0,  1.0, 0.0), (0.0, 0.0, 1.0)),
@@ -610,17 +679,21 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         cam.SetFocalPoint(0.0, 0.0, 0.0)
         cam.SetPosition(*pos)
         cam.SetViewUp(*up)
+        cam.OrthogonalizeViewUp()
         if self._parallel_projection:
             cam.ParallelProjectionOn()
         self.renderer.ResetCamera()
         self.renderer.ResetCameraClippingRange()
-        self.ren_win.Render()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def reset_view(self) -> None:
         self.set_standard_view("iso")
 
     def _resolve_picked_face_id(self, cid: int) -> int | None:
         if cid < 0:
+            return None
+        if self._picker.GetActor() is not self._mesh_actor:
             return None
         ds = self._picker.GetDataSet()
         if ds is not None:
@@ -632,17 +705,25 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         return cid
 
     def _on_vtk_left_press(self, obj, _evt) -> None:
+        if self._cleaned_up:
+            return
         self._press_xy = self.interactor.GetEventPosition()
 
     def _on_vtk_left_release(self, obj, _evt) -> None:
-        if self._press_xy is None or self._mesh_actor is None:
+        if self._cleaned_up or self._press_xy is None:
+            self._press_xy = None
+            return
+        press_xy = self._press_xy
+        self._press_xy = None
+        if self._mesh_actor is None:
             return
         x, y = self.interactor.GetEventPosition()
-        if abs(x - self._press_xy[0]) + abs(y - self._press_xy[1]) <= 4:
+        if abs(x - press_xy[0]) + abs(y - press_xy[1]) <= 4:
             self._picker.Pick(x, y, 0, self.renderer)
             cid = int(self._picker.GetCellId())
+            picked_mesh = cid >= 0 and self._picker.GetActor() is self._mesh_actor
             if self._measure_mode == "distance":
-                if cid >= 0:
+                if picked_mesh:
                     pt = np.array(self._picker.GetPickPosition(), dtype=np.float64)
                     self._measure_pts.append(pt)
                     if len(self._measure_pts) == 2:
@@ -656,7 +737,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
                             f"测距: {dist:.2f} mm (ΔX={dx:.2f}, ΔY={dy:.2f}, ΔZ={dz:.2f})"
                         )
             elif self._measure_mode == "diameter":
-                if cid >= 0 and self._face_labels is not None:
+                if picked_mesh and self._face_labels is not None:
                     real_fid = self._resolve_picked_face_id(cid)
                     if real_fid is not None and 0 <= real_fid < len(self._face_labels):
                         rid = int(self._face_labels[real_fid])
@@ -666,16 +747,15 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
                         )
             elif self._face_labels is not None:
                 ctrl = bool(self.interactor.GetControlKey())
-                if cid >= 0:
+                if picked_mesh:
                     real_fid = self._resolve_picked_face_id(cid)
                     if real_fid is not None and 0 <= real_fid < len(self._face_labels):
                         self.region_clicked.emit(int(self._face_labels[real_fid]), ctrl)
                 elif not ctrl:
                     self.region_clicked.emit(-1, False)
-        self._press_xy = None
 
     def _on_vtk_mouse_move(self, obj, _evt) -> None:
-        if self._press_xy is not None:
+        if self._cleaned_up or self._press_xy is not None:
             return
         if (
             self._display_mode != self.MODE_HEATMAP
@@ -691,7 +771,7 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         x, y = self.interactor.GetEventPosition()
         self._picker.Pick(x, y, 0, self.renderer)
         cid = int(self._picker.GetCellId())
-        if cid >= 0:
+        if cid >= 0 and self._picker.GetActor() is self._mesh_actor:
             real_fid = self._resolve_picked_face_id(cid)
             if real_fid is not None and 0 <= real_fid < len(self._mesh.faces):
                 err = float(self._vertex_errors[self._mesh.faces[real_fid]].mean())
@@ -703,6 +783,8 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
             self.hover_deviation.emit("")
 
     def _on_vtk_key_press(self, obj, _evt) -> None:
+        if self._cleaned_up:
+            return
         sym = (self.interactor.GetKeySym() or "").lower()
         if sym == "escape" and self._measure_mode is not None:
             self.set_measure_mode(None)
@@ -712,27 +794,25 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         if self._free_edge_actor is not None:
             self.renderer.RemoveActor(self._free_edge_actor)
             self._free_edge_actor = None
-            self.ren_win.Render()
+            self._safe_render()
 
     def set_free_edges(self, segments: np.ndarray | None) -> None:
         """Highlight unsewed/open free boundary edge segments as bold red lines in VTK."""
+        if self._cleaned_up:
+            return
         if self._free_edge_actor is not None:
             self.renderer.RemoveActor(self._free_edge_actor)
             self._free_edge_actor = None
         if segments is None or len(segments) == 0:
-            self.ren_win.Render()
+            self._safe_render()
             return
         k = len(segments)
         pts = np.ascontiguousarray(segments.reshape(-1, 3), dtype=np.float32)
         vtk_pts = vtkPoints()
         vtk_pts.SetData(numpy_to_vtk(pts, deep=True))
 
-        conn = np.empty((k, 3), dtype=np.int64)
-        conn[:, 0] = 2
-        conn[:, 1] = np.arange(0, 2 * k, 2, dtype=np.int64)
-        conn[:, 2] = np.arange(1, 2 * k, 2, dtype=np.int64)
         vtk_lines = vtkCellArray()
-        vtk_lines.SetCells(k, numpy_to_vtkIdTypeArray(np.ascontiguousarray(conn.ravel()), deep=True))
+        vtk_lines.SetData(2, numpy_to_vtkIdTypeArray(np.arange(0, 2 * k, dtype=np.int64), deep=True))
 
         poly = vtkPolyData()
         poly.SetPoints(vtk_pts)
@@ -745,12 +825,16 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         actor.SetMapper(mapper)
         actor.GetProperty().SetColor(0.95, 0.12, 0.12)
         actor.GetProperty().SetLineWidth(3.0)
+        actor.PickableOff()
         self._free_edge_actor = actor
         self.renderer.AddActor(actor)
-        self.ren_win.Render()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def clear_step_comparison(self) -> None:
         """Remove any loaded STEP comparison overlay actor and restore original mesh visibility."""
+        if self._cleaned_up:
+            return
         for attr in ("_step_actor", "_step_edge_actor", "_free_edge_actor"):
             act = getattr(self, attr, None)
             if act is not None:
@@ -759,12 +843,19 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         self._step_normals = None
         self._step_clipper = None
         self._step_mapper = None
+        self._step_fe_filter = None
+        self._step_edge_clipper = None
+        self._step_edge_mapper = None
+        self._step_bounds = None
         if self._mesh_actor is not None:
             self._mesh_actor.SetVisibility(True)
-            self._mesh_actor.GetProperty().SetOpacity(1.0)
+            self._mesh_actor.GetProperty().SetOpacity(0.88 if self._display_mode == self.MODE_WIREFRAME else 1.0)
         if self._edge_actor is not None:
             self._edge_actor.SetVisibility(True)
-        self.ren_win.Render()
+        if self._section_enabled:
+            self._update_clip_plane_geometry()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def set_step_comparison(
         self,
@@ -775,26 +866,32 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         reset_camera: bool = False,
     ) -> None:
         """Overlay a tessellated STEP model in VTK for visual comparison with the original mesh."""
+        if self._cleaned_up:
+            return
         for attr in ("_step_actor", "_step_edge_actor"):
             act = getattr(self, attr, None)
             if act is not None:
                 self.renderer.RemoveActor(act)
                 setattr(self, attr, None)
+        self._step_normals = None
+        self._step_clipper = None
+        self._step_mapper = None
+        self._step_fe_filter = None
+        self._step_edge_clipper = None
+        self._step_edge_mapper = None
+        self._step_bounds = None
 
         if stp_verts is None or len(stp_verts) == 0 or stp_faces is None or len(stp_faces) == 0:
-            self.ren_win.Render()
+            self._safe_render()
             return
 
         pts_arr = np.ascontiguousarray(stp_verts, dtype=np.float32)
+        self._step_bounds = (pts_arr.min(axis=0).astype(np.float64), pts_arr.max(axis=0).astype(np.float64))
         vtk_pts = vtkPoints()
         vtk_pts.SetData(numpy_to_vtk(pts_arr, deep=True))
 
-        m = len(stp_faces)
-        conn = np.empty((m, 4), dtype=np.int64)
-        conn[:, 0] = 3
-        conn[:, 1:] = stp_faces
         vtk_cells = vtkCellArray()
-        vtk_cells.SetCells(m, numpy_to_vtkIdTypeArray(np.ascontiguousarray(conn.ravel()), deep=True))
+        vtk_cells.SetData(3, numpy_to_vtkIdTypeArray(np.ascontiguousarray(stp_faces.ravel(), dtype=np.int64), deep=True))
 
         poly = vtkPolyData()
         poly.SetPoints(vtk_pts)
@@ -826,10 +923,11 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         prop.SetSpecular(0.35)
         prop.SetSpecularPower(28.0)
         prop.SetOpacity(float(opacity))
+        actor.PickableOff()
         self._step_actor = actor
         self.renderer.AddActor(actor)
 
-        # Feature edges on the STEP model so CAD edges stand out clearly
+        # Feature edges on the STEP model so CAD edges stand out clearly (also clipped by section plane)
         fe = vtkFeatureEdges()
         fe.SetInputData(poly)
         fe.BoundaryEdgesOn()
@@ -837,15 +935,28 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
         fe.ManifoldEdgesOff()
         fe.NonManifoldEdgesOff()
         fe.SetFeatureAngle(28.0)
+        self._step_fe_filter = fe
+
+        fe_clipper = vtkClipPolyData()
+        fe_clipper.SetInputConnection(fe.GetOutputPort())
+        fe_clipper.SetClipFunction(self._clip_plane)
+        self._step_edge_clipper = fe_clipper
+
         fe_mapper = vtkPolyDataMapper()
-        fe_mapper.SetInputConnection(fe.GetOutputPort())
+        fe_mapper.SetInputConnection(fe_clipper.GetOutputPort() if self._section_enabled else fe.GetOutputPort())
         fe_mapper.ScalarVisibilityOff()
+        self._step_edge_mapper = fe_mapper
+
         fe_actor = vtkActor()
         fe_actor.SetMapper(fe_mapper)
         fe_actor.GetProperty().SetColor(0.03, 0.35, 0.55)
         fe_actor.GetProperty().SetLineWidth(1.5)
+        fe_actor.PickableOff()
         self._step_edge_actor = fe_actor
         self.renderer.AddActor(fe_actor)
+
+        if self._section_enabled:
+            self._update_clip_plane_geometry()
 
         self._step_opacity = float(opacity)
         self.set_step_compare_mode(mode)
@@ -854,6 +965,8 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
 
     def set_step_compare_mode(self, mode: str) -> None:
         """Switch STEP comparison view: 'overlay' | 'heatmap' | 'step_only' | 'mesh_only'."""
+        if self._cleaned_up:
+            return
         self._step_compare_mode = str(mode)
         has_mesh = self._mesh_actor is not None
         has_step = self._step_actor is not None
@@ -898,24 +1011,57 @@ class VtkMeshViewport3D(QtWidgets.QWidget):
                 self._step_actor.SetVisibility(False)
             if self._step_edge_actor is not None:
                 self._step_edge_actor.SetVisibility(False)
-        self.ren_win.Render()
+        self._sync_axes_camera()
+        self._safe_render()
 
     def set_step_overlay_opacity(self, opacity: float) -> None:
         self._step_opacity = float(max(0.05, min(1.0, opacity)))
-        if self._step_actor is not None and self._step_compare_mode == "overlay":
+        if not self._cleaned_up and self._step_actor is not None and self._step_compare_mode == "overlay":
             self._step_actor.GetProperty().SetOpacity(self._step_opacity)
-            self.ren_win.Render()
+            self._safe_render()
 
     def cleanup(self) -> None:
-        """Safely finalize VTK OpenGL context & timers before window teardown (prevents exit crash)."""
+        """Idempotently remove VTK observers, actors, renderers, timers, and finalize OpenGL context."""
+        if self._cleaned_up:
+            return
+        self._cleaned_up = True
         try:
             if hasattr(self, "_flash_timer") and self._flash_timer is not None:
                 self._flash_timer.stop()
         except Exception:
             pass
         try:
+            if getattr(self, "_cam_observer_id", None) is not None and getattr(self, "renderer", None) is not None:
+                cam = self.renderer.GetActiveCamera()
+                if cam is not None:
+                    cam.RemoveObserver(self._cam_observer_id)
+                self._cam_observer_id = None
+        except Exception:
+            pass
+        try:
+            if getattr(self, "interactor", None) is not None:
+                for obs_id in getattr(self, "_interactor_observer_ids", ()):
+                    self.interactor.RemoveObserver(obs_id)
+                self._interactor_observer_ids = []
+        except Exception:
+            pass
+        try:
             if hasattr(self, "_axes_widget") and self._axes_widget is not None:
                 self._axes_widget.SetEnabled(0)
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_axes_renderer", None) is not None:
+                self._axes_renderer.RemoveAllViewProps()
+                if getattr(self, "ren_win", None) is not None:
+                    self.ren_win.RemoveRenderer(self._axes_renderer)
+                self._axes_renderer = None
+                self._axes_actors = []
+        except Exception:
+            pass
+        try:
+            if getattr(self, "renderer", None) is not None:
+                self.renderer.RemoveAllViewProps()
         except Exception:
             pass
         try:
