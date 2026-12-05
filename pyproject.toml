@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mesh2step"
+version = "3.5.0"
+license = {text = "GPL-3.0-or-later"}
+authors = [{name = "zly258 (zhangly1403)", email = "zhangly1403@qq.com"}]
+description = "Offline 3D triangle mesh (STL/OBJ/PLY/OFF/FBX) to editable STEP AP214 reverse engineering engine & Qt Fusion workbench."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "trimesh>=4.0",
+    "onnxruntime>=1.16",
+    "vtk>=9.2",
+]
+
+[project.optional-dependencies]
+ocp = ["cadquery-ocp>=7.7.2,<8.1"]
+ui = ["PySide6>=6.5"]
+train = ["onnx>=1.16", "ml_dtypes>=0.4.0"]
+qa = ["matplotlib>=3.7"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+mesh2step = "mesh2step.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["mesh2step*"]
+
+[tool.setuptools.package-data]
+"mesh2step.ai" = ["models/*.onnx"]
+"mesh2step.ui" = ["logo.png"]
+
+[tool.pytest.ini_options]
+markers = [
+    "industrial_benchmark: long-running industrial assembly benchmarks",
+]

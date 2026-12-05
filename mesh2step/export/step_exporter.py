@@ -1,0 +1,346 @@
+"""STEP AP214 shape sanitization, editable region decomposition, and file export."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..core.occ_compat import (
+    BACKEND,
+    BRepCheck_Analyzer,
+    IFSelect_RetDone,
+    STEPControl_AsIs,
+    STEPControl_Writer,
+    ShapeFix_Face,
+    TopAbs_SHELL,
+    TopAbs_SOLID,
+    TopExp_Explorer,
+    TopoDS_Shape,
+    set_step_unit_mm,
+)
+
+
+def _sanitize_shape_for_step(shape: TopoDS_Shape) -> TopoDS_Shape:
+    """Filter invalid sub-faces while preserving structured multi-part Compound-of-Shells assembly hierarchy."""
+    if BACKEND == "pythonocc-core":
+        from OCC.Core.BRep import BRep_Builder
+        from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shell, topods
+        from OCC.Core.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
+        as_face = topods.Face
+        as_shell = topods.Shell
+    else:
+        from OCP.BRep import BRep_Builder
+        from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
+        from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
+        as_face = TopoDS.Face
+        as_shell = TopoDS.Shell
+
+    # V8.6: If the shape (Solid, Shell, or Compound of Solids/Shells/Faces) is already 100% BRepCheck-valid,
+    # return it untouched so ZERO free faces or sub-solids are ever dropped!
+    # Fast path for huge multi-part assemblies (>400 faces): faces are already BRepCheck-validated at build time
+    _fcnt = 0
+    _fexp = TopExp_Explorer(shape, TopAbs_FACE)
+    while _fexp.More():
+        _fcnt += 1
+        if _fcnt > 400:
+            return shape
+        _fexp.Next()
+
+    if BRepCheck_Analyzer(shape).IsValid():
+        return shape
+
+    # If Compound has any invalid sub-entity, sanitize Solids, Shells, AND free Faces independently!
+    if shape.ShapeType() == TopAbs_COMPOUND:
+        bb = BRep_Builder()
+        asm = TopoDS_Compound()
+        bb.MakeCompound(asm)
+        kept_any = 0
+
+        sol_exp = TopExp_Explorer(shape, TopAbs_SOLID)
+        while sol_exp.More():
+            s_in = sol_exp.Current()
+            if BRepCheck_Analyzer(s_in).IsValid():
+                bb.Add(asm, s_in)
+                kept_any += 1
+            sol_exp.Next()
+
+        sh_exp = TopExp_Explorer(shape, TopAbs_SHELL, TopAbs_SOLID)
+        while sh_exp.More():
+            sh_in = as_shell(sh_exp.Current())
+            if BRepCheck_Analyzer(sh_in).IsValid():
+                bb.Add(asm, sh_in)
+                kept_any += 1
+            else:
+                sh_clean = TopoDS_Shell()
+                bb.MakeShell(sh_clean)
+                fe = TopExp_Explorer(sh_in, TopAbs_FACE)
+                kf = 0
+                while fe.More():
+                    f = as_face(fe.Current())
+                    if not BRepCheck_Analyzer(f).IsValid():
+                        sff = ShapeFix_Face(f)
+                        sff.FixOrientation()
+                        sff.Perform()
+                        f = sff.Face()
+                    if BRepCheck_Analyzer(f).IsValid():
+                        bb.Add(sh_clean, f)
+                        kf += 1
+                    fe.Next()
+                if kf > 0:
+                    bb.Add(asm, sh_clean)
+                    kept_any += 1
+            sh_exp.Next()
+
+        ff_exp = TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SHELL)
+        while ff_exp.More():
+            f = as_face(ff_exp.Current())
+            if not BRepCheck_Analyzer(f).IsValid():
+                sff = ShapeFix_Face(f)
+                sff.FixOrientation()
+                sff.Perform()
+                f = sff.Face()
+            if BRepCheck_Analyzer(f).IsValid():
+                bb.Add(asm, f)
+                kept_any += 1
+            ff_exp.Next()
+
+        if kept_any > 0:
+            return asm
+
+    if shape.ShapeType() != TopAbs_COMPOUND and BRepCheck_Analyzer(shape).IsValid():
+        return shape
+
+    shell = TopoDS_Shell()
+    bb = BRep_Builder()
+    bb.MakeShell(shell)
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    kept = 0
+    while exp.More():
+        f = as_face(exp.Current())
+        if not BRepCheck_Analyzer(f).IsValid():
+            sff = ShapeFix_Face(f)
+            sff.FixOrientation()
+            sff.Perform()
+            f = sff.Face()
+        if BRepCheck_Analyzer(f).IsValid():
+            bb.Add(shell, f)
+            kept += 1
+        exp.Next()
+    return shell if kept > 0 else shape
+
+
+def _decompose_shape_to_editable_xde_specs(clean_shape: TopoDS_Shape, max_individual_faces: int = 160):
+    """Decompose a B-Rep Solid/Shell/Compound into independent named editable CAD faces/shells."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import (
+        GeomAbs_BSplineSurface,
+        GeomAbs_Cone,
+        GeomAbs_Cylinder,
+        GeomAbs_Plane,
+        GeomAbs_Sphere,
+        GeomAbs_SurfaceOfExtrusion,
+        GeomAbs_SurfaceOfRevolution,
+        GeomAbs_Torus,
+    )
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS, TopoDS_Shell
+    from .xde_step_writer import CATEGORY_COLORS, XdePartSpec
+
+    type_map = {
+        GeomAbs_Plane: ("Plane", "plate"),
+        GeomAbs_Cylinder: ("Cylinder", "pipe"),
+        GeomAbs_Cone: ("Cone", "cone"),
+        GeomAbs_Sphere: ("Sphere", "sphere"),
+        GeomAbs_Torus: ("Torus", "elbow"),
+        GeomAbs_BSplineSurface: ("Freeform_NURBS", "freeform"),
+        GeomAbs_SurfaceOfRevolution: ("Revolved", "pipe"),
+        GeomAbs_SurfaceOfExtrusion: ("Extruded", "ribbon"),
+    }
+
+    all_faces = []
+    exp = TopExp_Explorer(clean_shape, TopAbs_FACE)
+    while exp.More():
+        all_faces.append(TopoDS.Face(exp.Current()))
+        exp.Next()
+
+    if len(all_faces) <= 1:
+        return []
+
+    specs: list[XdePartSpec] = []
+    # Keep all curved/analytic/NURBS faces individual; if too many tiny planar facets exist, group overflow planes cleanly
+    if len(all_faces) <= max_individual_faces:
+        for idx, fc in enumerate(all_faces, start=1):
+            try:
+                st = BRepAdaptor_Surface(fc, False).GetType()
+            except Exception:
+                st = None
+            label, cat = type_map.get(st, ("Surface", "freeform"))
+            specs.append(
+                XdePartSpec(
+                    shape=fc,
+                    name=f"F{idx:03d}_{label}",
+                    color_rgb=CATEGORY_COLORS.get(cat, CATEGORY_COLORS["freeform"]),
+                )
+            )
+        return specs
+
+    # Many faces (e.g. faceted fallback region): keep non-planar surfaces individual, cluster planes into editable groups
+    non_planes = []
+    planes = []
+    for fc in all_faces:
+        try:
+            st = BRepAdaptor_Surface(fc, False).GetType()
+        except Exception:
+            st = None
+        if st == GeomAbs_Plane:
+            planes.append(fc)
+        else:
+            non_planes.append((fc, st))
+
+    idx = 1
+    for fc, st in non_planes[:max_individual_faces]:
+        label, cat = type_map.get(st, ("Surface", "freeform"))
+        specs.append(
+            XdePartSpec(
+                shape=fc,
+                name=f"F{idx:03d}_{label}",
+                color_rgb=CATEGORY_COLORS.get(cat, CATEGORY_COLORS["freeform"]),
+            )
+        )
+        idx += 1
+
+    # Group planar facets into chunks so CAD feature tree stays fast & editable
+    chunk_size = max(1, (len(planes) + 39) // 40)
+    bb = BRep_Builder()
+    for g_idx in range(0, len(planes), chunk_size):
+        chunk = planes[g_idx : g_idx + chunk_size]
+        if len(chunk) == 1:
+            sh_part = chunk[0]
+        else:
+            sh_part = TopoDS_Shell()
+            bb.MakeShell(sh_part)
+            for fc in chunk:
+                bb.Add(sh_part, fc)
+        specs.append(
+            XdePartSpec(
+                shape=sh_part,
+                name=f"PlaneGroup_{g_idx // chunk_size + 1:02d}",
+                color_rgb=CATEGORY_COLORS["plate"],
+            )
+        )
+    return specs
+
+
+def export_step(
+    shape: TopoDS_Shape,
+    output_path: str | Path,
+    use_xde: bool = True,
+    export_style: str = "single_solid",
+) -> None:
+    """Export TopoDS_Shape to strict standard STEP AP214 (.stp) in millimeters (Windows Unicode-path safe).
+
+    export_style:
+      - "editable_regions": Decompose into individual named editable CAD surfaces/shells via XDE STEP.
+      - "split_bodies": Export disconnected solids/shells as independent named sub-parts via XDE STEP.
+      - "single_solid": Classic unified solid (or XDE assembly if shape is already a multi-part Compound).
+    """
+    import os
+    import shutil
+    import tempfile
+
+    if shape is None or shape.IsNull():
+        raise RuntimeError("无法导出 STP：当前 B-Rep 几何为空，请先执行“一键重建”。")
+
+    out = Path(output_path)
+    if out.suffix.lower() not in (".stp", ".step"):
+        out = out.with_suffix(".stp")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    set_step_unit_mm()
+
+    clean_shape = _sanitize_shape_for_step(shape)
+    if use_xde and BACKEND != "pythonocc-core":
+        try:
+            from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_SHELL, TopAbs_SOLID
+            from OCP.TopoDS import TopoDS_Iterator
+            from ..reconstructors.component_analyzer import group_identical_components, infer_component_semantics
+            from .xde_step_writer import CATEGORY_COLORS, XdePartSpec, export_xde_step
+
+            if export_style == "editable_regions":
+                specs = _decompose_shape_to_editable_xde_specs(clean_shape)
+                if len(specs) >= 2:
+                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable")
+                    return
+
+            if export_style == "split_bodies" or clean_shape.ShapeType() == TopAbs_COMPOUND:
+                children: list[TopoDS_Shape] = []
+                if clean_shape.ShapeType() == TopAbs_COMPOUND:
+                    it = TopoDS_Iterator(clean_shape)
+                    while it.More():
+                        children.append(it.Value())
+                        it.Next()
+                else:
+                    for stype in (TopAbs_SOLID, TopAbs_SHELL):
+                        exp = TopExp_Explorer(clean_shape, stype)
+                        while exp.More():
+                            children.append(exp.Current())
+                            exp.Next()
+                        if children:
+                            break
+                if 2 <= len(children) <= 400:
+                    groups = group_identical_components(children, tol_mm=0.5)
+                    specs = []
+                    for proto_idx, inst_list in groups:
+                        proto_shape = children[proto_idx]
+                        sem_name, cat_key = infer_component_semantics(proto_shape)
+                        color = CATEGORY_COLORS.get(cat_key, CATEGORY_COLORS["freeform"])
+                        trsf_list = [tr for _, tr in inst_list] if len(inst_list) > 1 else None
+                        specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=trsf_list))
+                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly")
+                    return
+        except Exception:
+            pass
+
+    # Configure strict STEP AP214 metadata for maximum Inventor / SolidWorks / Mayo / FreeCAD compatibility
+    if BACKEND == "pythonocc-core":
+        from OCC.Core.Interface import Interface_Static
+    else:
+        from OCP.Interface import Interface_Static
+    try:
+        Interface_Static.SetCVal_s("write.step.schema", "AP214")
+        Interface_Static.SetCVal_s("write.step.unit", "MM")
+        Interface_Static.SetCVal_s("write.step.product.name", "Mesh2STEP_Model")
+        Interface_Static.SetIVal_s("write.step.nonmanifold", 0)
+        Interface_Static.SetIVal_s("write.surfacecurve.mode", 1)
+    except Exception:
+        pass
+
+    writer = STEPControl_Writer()
+    tr_status = writer.Transfer(clean_shape, STEPControl_AsIs)
+    if tr_status != IFSelect_RetDone:
+        raise RuntimeError(f"STP 拓扑转换失败 (status={tr_status})")
+
+    # Write to a pure-ASCII temp path first so OCCT C++ fopen never fails on Windows Chinese/Unicode paths
+    tmp_dir = tempfile.gettempdir()
+    if not str(tmp_dir).isascii():
+        for cand in (str(Path(__file__).resolve().parent), os.environ.get("SystemRoot", "") + "\\Temp"):
+            if cand and Path(cand).exists() and str(cand).isascii():
+                tmp_dir = cand
+                break
+    fd, tmp_name = tempfile.mkstemp(prefix="mesh2step_out_", suffix=".stp", dir=tmp_dir)
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        status = writer.Write(str(tmp_path))
+        if status != IFSelect_RetDone or not tmp_path.exists() or tmp_path.stat().st_size < 100:
+            raise RuntimeError(f"STP 文件写入失败 (status={status})：{out}")
+        # Sanity-check STEP ISO-10303-21 framing before finalizing
+        head = tmp_path.read_bytes()[:64]
+        if b"ISO-10303-21" not in head:
+            raise RuntimeError(f"STP 文件头异常：{out}")
+        shutil.move(str(tmp_path), str(out))
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass

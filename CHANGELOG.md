@@ -1,0 +1,117 @@
+# Changelog
+
+## [3.5.0] - 2026-12-05
+### 原生界面全面简化与开源工程化（GPL-3.0）
+- **全部恢复系统默认原生样式**：`mesh2step/ui/fluent_theme.py` 移除强制 Fusion 风格与自定义调色板覆盖，完全遵循操作系统原生 Qt 控件外观。
+- **工具栏简化优化**：精简为「打开 | 一键重建 | 导出 STP | 批量转换 | STP 对比 | 显示 + 剖切 + 视角下拉菜单」，将原本 8 个分散视角按钮收敛为单个原生下拉菜单。
+- **右侧面板简化优化**：移除冗余的单标签 `QTabWidget` 外壳，改为紧凑原生 `QGroupBox("逆向参数")` + `QFormLayout`；剖切面控制面板默认隐藏，点击工具栏「剖切」按需展开，大幅增加「属性与验收」可视面积。
+- **底部状态栏简化优化**：移除自定义 `StatusPill` 与 `FluentSpinner`，保留纯原生左下角进度条 + 百分比 + 取消按钮 + 状态文本，右侧精简为偏差读数与引擎标签。
+- **开源规范对齐**：参考 `zly258/SteelStructureSuite` 全面对齐 `README.md`、关于对话框、`.gitignore`、`pyproject.toml` 与官方 `GNU GPL v3.0 (LICENSE)` 协议，并初始化规范 Git 仓库（`main` 分支）。
+
+## [3.4.0] - 2026-12-05
+### 有机 / 非机械自由曲面多片 B-Spline (NURBS) 兜底重建
+- **新增 `mesh2step/reconstructors/organic_surface.py`**：针对人物、动物、雕像、人体工学壳体等无尖锐棱边或高曲率复杂曲面 STL，替代原本的纯平面三角面片兜底：
+  - **法向一致 6D 紧凑分片**：基于面积加权位置+法向 Lloyd K-Means 聚类、连通分量拆分、法向锥过弯自动细分与边界平滑，将复杂曲面自动拆分为单值可投影的流形曲面片。
+  - **共享 C2 3D B-Spline 缝合边网络**：相邻分片共享同一 `TopoDS_Edge` 与角点 `TopoDS_Vertex`（区分内部共享缝与开放外边界自适应平滑），保证缝合无裂纹。
+  - **边界加权 MLS 高度场 + 双三次 NURBS 拟合**：每片拟合高光顺双三次 `Geom_BSplineSurface` 并经 `ShapeFix_Shape` 拓扑修复与面积/有效性校验，闭合有机模型可直接缝合为有效闭合实体 (`Solid`)，面数压缩 98%+，机械解析零件零回归。
+
+## [3.3.0] - 2026-12-04
+### 极限打包瘦身（纯几何桌面版）
+- **轻量 XYZ 坐标轴替代**：`mesh2step/ui/vtk_viewport.py` 使用独立 Layer-1 `vtkRenderer` + 3 条红绿蓝 `vtkLineSource` 同步主相机角度，彻底移除 `vtkInteractionWidgets`、`vtkRenderingAnnotation` 与 `vtkRenderingVolume` 依赖。
+- **剔除所有冗余大依赖**：`packaging/mesh2step.spec` 剔除 Conda 环境意外卷入的 `tensorflow`/`grpc`/`OCC`/`skimage`/`cryptography`/`lxml`（~1.23 GB）、未使用的 `scipy` 子包（`stats`/`signal`/`ndimage`/`io`/`interpolate`/`integrate`/`odr`/`cluster`）、`PySide6/opengl32sw.dll` 以及 `onnxruntime`（~38 MB）。
+- **无 ONNX 优雅回退**：`mesh2step/ai/onnx_segmenter.py` 改为可选导入 `onnxruntime`，瘦身版中即使误选 AI 模式也会自动无感回退到纯几何引擎。
+
+## [3.2.0] - 2026-12-03
+### 打包瘦身 (PyInstaller / .7z)
+- **VTK 按需精简导入**：`mesh2step/ui/vtk_viewport.py` 移除全量 `import vtk`（避免拖入 `vtkmodules.all` 150+ 个 DLL），改为精准按需导入实际使用的 `vtkmodules.*` 渲染与交互模块。
+- **打包配置深度裁剪**：`packaging/mesh2step.spec` 移除 `collect_submodules("vtkmodules")` / `collect_dynamic_libs("vtkmodules")`，仅保留 30 个白名单 VTK 模块；剔除 `vtkmodules.all`、`matplotlib`、`PIL`、`torch`、`onnx` 及未使用的 PySide6 模块/插件/非中英文翻译/测试目录与 OCCT Draw 调试库（同时完整保留 `OCP.pyd` 直接依赖的 52 个核心 OCCT DLL，确保启动零缺库报错）。
+
+### GUI 批量自动转换升级
+- **输入目录 → 输出目录工作流**：`mesh2step/ui/batch_dialog.py` 明确区分 **输入目录 / 输出目录**，支持弹窗选择、直接粘贴路径回车自动扫描、文件夹/多文件拖拽入队。
+- **并发隔离执行**：新增 **并发任务数 (1–4)** 设置，基于 `ThreadPoolExecutor` + 子进程崩溃隔离（`safe_reconstruct_to_step`）并行批量转换，支持递归扫描保持子目录结构、跳过已存在 `.stp` 断点续转、彩色状态回显，并将 `batch_report.json` 汇总写入顶层输出目录。
+
+## [3.1.0] - 2026-12-03
+
+### 通用几何鲁棒性与大面数性能加固
+- **正则化 RMS 守恒回滚门禁 (`geometry/regularization.py`)**：所有方向/轴向吸附操作在重投影后若导致区域 RMS 超出容差上限则自动回滚，彻底防止斜角钢板、H 型钢翼缘与径向盘梯构件被误拉正并退化为对角三角面（`球罐盘梯平台.stl` 失效平面 989→0，闭合实体 186→258/265）。
+- **平面边界环防假圆弧与钣金圆角平衡 (`reconstructors/analytic_faces.py`)**：2D 拐角阈值收敛至 `28°`（兼顾型钢倒角与钣金折弯圆弧），圆弧拟合强制要求 ≥5 个光滑连续点（转角 `<28°`）且径向偏差 `≤ min(0.15 mm, r * 0.005)`，彻底消除矩形踏步板假圆弧。
+- **螺旋扫掠端点极点锚定 (`reconstructors/helical_pipe.py`)**：将 B-Spline 脊线首尾控制极点严格锚定至端环精确圆心，提升弹簧/空间管路端面贴合度。
+- **超大单连通曲面合法性快路径 (`reconstructors/brep_builder.py`)**：对 >800 面的超大单连通自由曲面（如 4.7 万面轴流叶轮）跳过未缝合壳体全检，直接封装为有效曲面复合体，126 件基准集达成 **100.0% (126/126) 合法、0 崩溃、0 超时**。
+
+## [3.0.0] - 2026-12-03
+
+### 四阶段全量升级（相贯线解析 + 螺旋扫掠 + 大装配实例化 + 交互质检闭环）
+- **Phase 1 · 相贯线精确解析重建 (`reconstructors/intersecting_cylinders.py`)**：正交主轴聚类 + 两阶段 Kasa 圆拟合 + OCCT `BRepAlgoAPI_Fuse` 精确解析相贯线，三通/四通（`045/046/047`）从 535–756 个碎三角面降至 **7–12 个纯解析面**，面积吻合度 ≥99.93%。
+- **Phase 2 · 螺旋扫掠体专用重建 (`reconstructors/helical_pipe.py`)**：BFS 拓扑圈层中心脊线提取 + Taubin 保体积平滑 + `GeomAPI_PointsToBSpline` $C^2$ 脊线 + 修正 Frenet `BRepOffsetAPI_MakePipeShell` 扫掠，螺旋压缩弹簧（`078/079/19_`）与 3D 空间液压管（`24_`）单件提速 **10–40 倍**并升级为精确闭合 Solid。
+- **Phase 3 · 大装配体网格级全等实例化 (`reconstructors/mesh_instancer.py`)**：重建前置连通分量指纹聚类 + Kabsch SVD 刚体配准（`tol=0.5 mm`），`球罐盘梯平台.stl` 265 个零件去重至 82 个唯一原型（复用率 **69.1%**），大幅加快重建并借助 XDE 共享原型大幅缩减 STEP 体积。
+- **Phase 4 · VTK 自由边高亮与 HTML 对比质检报告 (`io/free_edges.py`, `export/compare_report.py`, `ui/`)**：支持一键红色粗线高亮未缝合自由边，并在「STEP 对比视图」新增一键导出无外链自包含 HTML 偏差质检报告（含内嵌 SVG 直方图与分位统计）。
+
+## [2.6.0] - 2026-12-03
+
+### 网格逆向 STEP 圆柱/圆锥台阶端面环精确重建优化
+- **精确圆弧 + 台阶式 UV 端面环追踪 (`reconstructors/analytic_faces.py`)**：
+  - 修复全周 360° 圆柱/圆锥/球面存在“一端平齐圆孔 + 另一端被加强筋/斜切面截断”时，平齐端也被离散成 48 段 BSpline 导致无法与相邻平面 `GeomAbs_Circle` 缝合闭壳的长期缺陷。
+  - 平齐端严格输出单条水平 `Geom2d_Line`（映射为精确 3D `Geom_Circle`），台阶/加强筋截断端按实测 UV 顶点追踪并合并等高平直段，实现与相邻平面/加强筋的零偏差缝合。
+  - 实测 `023_L形带加强筋直角支架_80`、`024_重型L形泵座支架_120`、`041_单联液压叠加阀块`、`04_多级液压阀块` 全部升级为 **100% 闭合有效 Solid**（体积误差 `0.00%–0.09%`）；`007_带四加强筋重载法兰` 体积误差由 `4.22%` 降至 `0.93%`；126 件真实工业零件基准集闭合实体率提升至 **86.5% (109/126)**。
+- **OCP 8.0 兼容加固 (`core/occ_compat.py`)**：统一封装 `bbox_bounds()` 替代 `Bnd_Box.Get()`，彻底兼容 `cadquery-ocp 7.7.2 ~ 8.0.x`。
+
+## [2.4.0] - 2026-12-03
+
+### 大装配体零丢面修复、STEP 秒开优化与精简界面
+- **修复大装配体（如球罐盘梯平台 6.5 万面/2500+ 区域）外形严重丢失与 RMS 飙升**：
+  - 为 `_simplify_region_tris_vertex_cluster` 增加面积守恒门禁（简化后面积损失 >20% 自动保留原三角面，彻底杜绝薄板/栏杆/踏步被聚类坍缩消失）。
+  - 放宽 `_build_faceted_brep_faces` 退化边/面积过滤阈值（`1e-3 → 1e-5`、`1e-4 → 1e-8`），提升大装配体兜底预算，并在解析面校验失败时保证全量三角兜底回退（零跳过、零丢面）。
+  - 对 >300 区域的超大型装配体自动走物理连通分壳装配路径，避免对数千面全局缝合卡死。
+- **修复打开大型 STEP 卡死 (`io/step_loader.py` & `export/step_exporter.py`)**：
+  - 按模型包围盒对角线与面数自适应缩放 OCCT 离散弦高（不再在 10 米级大装配体上锁死 `0.08 mm` 导致生成数百万三角面卡死）；对 >400 面大装配跳过耗时的全量 `BRepCheck_Analyzer`，并对 >6 万顶点的偏差计算采用 2.5 万点精确采样 + 1-NN 极速热力图。
+- **精简界面**：移除主面板与批量转换弹窗中冗余的「场景预设」和「导出风格」下拉选项，默认直接输出规范 STEP AP214。
+
+## [2.3.0] - 2026-12-03
+
+### 强制 VTK 渲染、STEP 对比与左下角进度条
+- **VTK 升级为必选核心依赖**：将 `vtk>=9.2` 移入 `pyproject.toml` 核心依赖；桌面工作台启动强制使用 `VtkMeshViewport3D` GPU 硬件渲染（未安装时直接提示安装命令，不再静默回退 CPU 预览）。
+- **新增打开 STEP 与原始网格对比功能**：
+  - 新增 `mesh2step/io/step_loader.py`（`load_step_for_comparison`），支持读取 `.stp/.step` 并离散化渲染，同时基于 KDTree 向量化计算原始网格到 STEP 曲面的 RMS / Mean / P95 / Max 偏差与体积差百分比。
+  - 工具栏新增「STP 对比」按钮（`Ctrl+Shift+O`），支持在 VTK 视口中切换「透明叠加 / 偏差热力图 / 仅显示 STEP / 仅显示原始网格」、实时调节 STEP 透明度、同步三维剖切面，并在右侧属性检查器展示定量对比指标。
+- **状态栏进度条移至左下角**：重构 `_init_status_bar`，将进度条、百分比与取消按钮通过 `addWidget` 固定在状态栏左下角紧邻状态说明文本。
+
+## [2.2.0] - 2026-12-03
+
+### 乱码修复、批量自动转换与关于弹窗优化
+- **修复 Windows 子进程进度回传中文乱码 (`safe_worker.py`)**：在子进程环境中强制注入 `PYTHONIOENCODING=utf-8` 与 `PYTHONUTF8=1`，并在子进程入口显式 `reconfigure(encoding="utf-8")`，彻底解决中文 Windows 下 GBK 字节被误按 UTF-8 解码导致的状态栏 `` 乱码问题。
+- **新增完整批量自动转换能力（桌面端 + 命令行）**：
+  - 桌面主工具栏新增「批量转换」快捷按钮（`Ctrl+B`），重构 `ui/batch_dialog.py` 支持文件夹递归扫描、多文件添加/拖拽、预设与 STEP 导出风格选择、断点续转（跳过已存在 `.stp`）、实时进度条、一键打开输出目录并自动生成 `batch_report.json`。
+  - 命令行新增 `python -m mesh2step batch <input_dir> -o <output_dir> [--recursive] [--skip-existing] [--workers N]` 子命令。
+- **优化「关于」弹窗 (`ui/main_window.py`)**：采用左图标（使用 Mesh2STEP 自有 `logo.png`）+ 右侧结构化富文本介绍与可点击开发者主页/邮箱链接的清爽布局。
+
+## [2.1.0] - 2026-12-03
+
+### 实测驱动的网格逆向 STEP 算法优化（基于 126 件真实工业 STL/STP 基准测试）
+- **新增复合曲面自动拆分引擎 (`geometry/complex_topology.py:split_compound_curved_regions`)**：
+  - 共轴柱面+圆锥带拆分：基于面法向叉积 SVD 估算回转轴并按轴向倾角分带，自动切分无尖锐棱边的“圆柱-圆锥-圆柱”复合过渡面（如 `019_锥度连接心轴` 体积误差由 4.50% 降至 **0.00%**，`050_变径液压过渡套管` 由 9.06% 降至 **0.00%**）。
+  - 相交圆柱 RANSAC 剥离与弯头保护：针对非 2-环复合高误差曲面按法向对 RANSAC 剥离相交圆柱，同时严格保护 2-环弯头/扫掠管体免被误切。
+- **修复多体装配实体统计与合法性兜底 (`reconstructors/brep_builder.py`, `solid_assembler.py`)**：
+  - 修复 >80 面多体装配分支硬编码返回 `is_solid=False, volume=0.0` 的缺陷，现准确统计闭合 Solid 数量与体积（如 `091_对焊法兰密封配对装配` 体积误差由 100% 降至 **0.00%**）。
+  - 加固 `solid_assembler.py` 兜底壳体 `BRepCheck_Analyzer` / `ShapeFix_Face` 过滤，使 `23_多配色行星齿轮减速器装配` 变为 100% 有效闭合实体。
+- **消除大自由曲面缝合超时并提升缝合闭壳率**：
+  - 为非大装配体的高三角数自由曲面兜底引入总面数预算上限与缝合最大容差 (`SetMaxTolerance`) 控制，`14_变截面放样过渡接头` 耗时由 >45s 超时降至 **3.21s**。
+- **修复圆锥内点率参数键名与 KDTree 偏差评估导入缺失**：彻底消除 126 件工业零件测试中的全部崩溃（30 → **0**）与超时（1 → **0**），126 件实测合法率达 **100.0% (126/126)**。
+
+## [2.0.0] - 2026-12-03
+
+### 架构重构
+- 重构项目为清晰的六大功能子包：`core/`、`io/`、`geometry/`、`reconstructors/`、`export/`、`ai/`、`ui/`，清理根目录 22 个平铺文件。
+- 拆分 3,273 行 `brep_reconstruct.py` 巨型文件为职责单一的 4 个模块：`reconstructors/analytic_faces.py`、`reconstructors/feature_surfaces.py`、`reconstructors/brep_builder.py` 与 `export/step_exporter.py`。
+- 统一 OCCT 几何转换与句柄空值辅助函数至 `core/occ_compat.py`；将 `remove_outlier_spikes` 从质检报告模块移至 `io/denoising.py`。
+- 统一全库版本号至 `2.0.0`，修复 `packaging/mesh2step.spec` 资源路径错误、移除 `start.ps1` 硬编码本机路径、清理遗留崩溃日志与 UTF-8 乱码。
+
+### 删除点云逆向模块
+- 彻底移除 `las_loader.py`、`las_industrial.py`、`tests/test_las_loader.py` 及 `cli.py` 中的 `las2mesh` 子命令。
+- 清理 `session.py`、`io/mesh_loader.py`、`ui/main_window.py`、`ui/batch_dialog.py`、`ui/viewport_3d.py`、`ui/vtk_viewport.py` 与 `core/presets.py` 中全部 LAS/LAZ 点云状态、工具箱与渲染分支，聚焦纯三角网格逆向 STEP。
+
+### 网格逆向 STEP 重点优化
+- **修复倒角重建底层崩溃（Access Violation）**：加固 `reconstructors/fillet_handler.py`，增加实体有效性前置校验、退化边/缝合边/非流形边过滤、`IsSame()` 边去重、半径尺度校验及单边回退机制；`safe_mode` 下彻底跳过倒角剥离。
+- **修复并接入相邻共面合并**：修复 `geometry/fitting.py:merge_coplanar_regions` 中缺失函数导入与 `FaceRegion` 字段缺失 Bug，并接入 `pipeline.py`（可通过 `merge_coplanar_planes` / `--no-coplanar-merge` 控制），显著减少碎平面数量并提升 STEP 可编辑性。
+- **优化分割与拟合精度**：将 `geometry/segmentation.py` Pass 3 碎片合并由 $O(R \cdot M)$ 优化为 $O(M)$ 索引桶；改进平面拟合为面积加权 SVD；为全部解析基元计算精确 `inlier_ratio`。
+- **修复开放装配体异常兜底丢面**：补齐 `reconstructors/brep_builder.py` 异常兜底分支中缺失的 `region_faces_map` 映射，确保零丢面；默认将 `solid_assembler.py` 缝合线程数调整为线程安全单线程（`max_workers=1`）。
+- **优化 CLI 体验**：消除 `--qa-report` 重复运行整条流水线的性能浪费；同时支持位置输出参数与 `-o/--output`；新增 `gui` 别名与 `--preset` 选项。

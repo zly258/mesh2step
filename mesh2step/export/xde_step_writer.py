@@ -1,0 +1,200 @@
+"""XDE-based STEP AP214 assembly writer with names, colors, and shared-prototype instancing."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from OCP.gp import gp_Trsf
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.Interface import Interface_Static
+from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB
+from OCP.STEPCAFControl import STEPCAFControl_Writer
+from OCP.STEPControl import STEPControl_AsIs
+from OCP.TCollection import TCollection_ExtendedString
+from OCP.TDataStd import TDataStd_Name
+from OCP.TDocStd import TDocStd_Document
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Shape
+from OCP.XCAFApp import XCAFApp_Application
+from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_DocumentTool
+
+
+CATEGORY_COLORS: dict[str, tuple[float, float, float]] = {
+    "sphere": (0.36, 0.62, 0.85),
+    "pipe": (0.42, 0.72, 0.58),
+    "elbow": (0.88, 0.62, 0.34),
+    "cone": (0.76, 0.48, 0.68),
+    "plate": (0.68, 0.73, 0.78),
+    "ribbon": (0.54, 0.68, 0.82),
+    "freeform": (0.82, 0.76, 0.48),
+    "solid": (0.52, 0.58, 0.66),
+}
+
+
+@dataclass(slots=True)
+class XdePartSpec:
+    """Specification for a part prototype and its assembly instances in an XDE document."""
+
+    shape: TopoDS_Shape
+    name: str
+    color_rgb: tuple[float, float, float]
+    instances: list[gp_Trsf] | None = None
+
+
+def _get_xcaf_application():
+    """Return the singleton XCAFApp_Application with fallback for older bindings."""
+    try:
+        return XCAFApp_Application.GetApplication_s()
+    except AttributeError:
+        return XCAFApp_Application.GetApplication()
+
+
+def _create_xcaf_document(app):
+    """Create and register an MDTV-XCAF TDocStd_Document in the application."""
+    fmt = TCollection_ExtendedString("MDTV-XCAF")
+    doc = TDocStd_Document(fmt)
+    try:
+        res = app.NewDocument(fmt, doc)
+        if isinstance(res, tuple) and len(res) > 0 and res[0] is not None:
+            doc = res[0]
+    except Exception:
+        app.InitDocument(doc)
+    return doc
+
+
+def _set_label_name(label, name: str) -> None:
+    """Attach a UTF-8 TDataStd_Name attribute to an XCAF label."""
+    ext_name = TCollection_ExtendedString(name, True)
+    try:
+        TDataStd_Name.Set_s(label, ext_name)
+    except AttributeError:
+        TDataStd_Name.Set(label, ext_name)
+
+
+def _clamp_rgb(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    r, g, b = rgb
+    return (
+        max(0.0, min(1.0, float(r))),
+        max(0.0, min(1.0, float(g))),
+        max(0.0, min(1.0, float(b))),
+    )
+
+
+def _find_ascii_temp_dir() -> str:
+    """Find an ASCII-safe temporary directory so OCCT C++ fopen never fails on Unicode paths."""
+    tmp_dir = tempfile.gettempdir()
+    if str(tmp_dir).isascii():
+        return tmp_dir
+    for cand in (
+        str(Path(__file__).resolve().parent),
+        os.path.join(os.environ.get("SystemRoot", ""), "Temp") if os.environ.get("SystemRoot") else "",
+        "/tmp",
+    ):
+        if cand and Path(cand).exists() and str(cand).isascii():
+            return cand
+    return tmp_dir
+
+
+def export_xde_step(
+    parts: list[XdePartSpec],
+    output_path: str | Path,
+    assembly_name: str = "Mesh2STEP_Assembly",
+) -> Path:
+    """Export XDE assembly with part names, RGB colors, and shared-prototype instances to STEP AP214."""
+    if not parts:
+        raise ValueError("Cannot export XDE STEP: parts list is empty.")
+    for idx, part in enumerate(parts):
+        if part.shape is None or part.shape.IsNull():
+            raise ValueError(f"Cannot export XDE STEP: part[{idx}] ({part.name!r}) has a null shape.")
+
+    out = Path(output_path)
+    if out.suffix.lower() not in (".stp", ".step"):
+        out = out.with_suffix(".stp")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    # Configure STEP AP214 metadata & millimeter units
+    Interface_Static.SetCVal_s("write.step.schema", "AP214")
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    try:
+        Interface_Static.SetCVal_s("write.step.product.name", assembly_name)
+        Interface_Static.SetIVal_s("write.step.nonmanifold", 0)
+        Interface_Static.SetIVal_s("write.surfacecurve.mode", 1)
+    except Exception:
+        pass
+
+    app = _get_xcaf_application()
+    doc = _create_xcaf_document(app)
+
+    try:
+        try:
+            shape_tool = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+            color_tool = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+        except AttributeError:
+            shape_tool = XCAFDoc_DocumentTool.ShapeTool(doc.Main())
+            color_tool = XCAFDoc_DocumentTool.ColorTool(doc.Main())
+
+        asm_label = shape_tool.NewShape()
+        _set_label_name(asm_label, assembly_name)
+
+        for part in parts:
+            proto_label = shape_tool.AddShape(part.shape, False)
+            _set_label_name(proto_label, part.name)
+
+            r, g, b = _clamp_rgb(part.color_rgb)
+            color = Quantity_Color(r, g, b, Quantity_TOC_RGB)
+            color_tool.SetColor(proto_label, color, XCAFDoc_ColorGen)
+
+            trsf_list = part.instances if part.instances is not None else [gp_Trsf()]
+            if not trsf_list:
+                trsf_list = [gp_Trsf()]
+
+            multi = len(trsf_list) > 1
+            for inst_idx, trsf in enumerate(trsf_list, start=1):
+                loc = TopLoc_Location(trsf)
+                comp_label = shape_tool.AddComponent(asm_label, proto_label, loc)
+                inst_name = f"{part.name}_{inst_idx}" if multi else part.name
+                _set_label_name(comp_label, inst_name)
+
+        shape_tool.UpdateAssemblies()
+
+        writer = STEPCAFControl_Writer()
+        writer.SetNameMode(True)
+        writer.SetColorMode(True)
+
+        tr_ok = writer.Transfer(doc, STEPControl_AsIs)
+        if not tr_ok:
+            raise RuntimeError(f"STEPCAFControl_Writer.Transfer failed for assembly {assembly_name!r}")
+
+        tmp_dir = _find_ascii_temp_dir()
+        fd, tmp_name = tempfile.mkstemp(prefix="mesh2step_xde_", suffix=".stp", dir=tmp_dir)
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+
+        try:
+            wr_status = writer.Write(str(tmp_path))
+            if wr_status != IFSelect_RetDone or not tmp_path.exists() or tmp_path.stat().st_size < 100:
+                raise RuntimeError(f"STEPCAFControl_Writer.Write failed (status={wr_status}): {out}")
+            head = tmp_path.read_bytes()[:64]
+            if b"ISO-10303-21" not in head:
+                raise RuntimeError(f"Invalid STEP header (missing ISO-10303-21): {out}")
+            shutil.move(str(tmp_path), str(out))
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+    finally:
+        try:
+            app.Close(doc)
+        except Exception:
+            try:
+                doc.Close()
+            except Exception:
+                pass
+
+    return out
