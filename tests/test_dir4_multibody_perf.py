@@ -244,7 +244,7 @@ def test_fbx_bridge_format_dispatch_and_missing_backend_error(
     # 4. FBX with no backend installed -> clear actionable FBXBackendNotFoundError
     dummy_fbx = tmp_path / "scan_part.fbx"
     dummy_fbx.write_bytes(b"Kaydara FBX Binary  \x00")
-    monkeypatch.setattr("mesh2step.multi_body.detect_fbx_backend", lambda: None)
+    monkeypatch.setattr("mesh2step.io.mesh_loader.detect_fbx_backend", lambda: None)
     with pytest.raises(FBXBackendNotFoundError) as exc_info:
         load_mesh_with_fbx_bridge(dummy_fbx)
     msg = str(exc_info.value)
@@ -260,8 +260,8 @@ def test_fbx_bridge_format_dispatch_and_missing_backend_error(
         called_with.append(path)
         return base_box.copy()
 
-    monkeypatch.setattr("mesh2step.multi_body.detect_fbx_backend", lambda: "assimp")
-    monkeypatch.setattr("mesh2step.multi_body._load_fbx_via_assimp_cli", _fake_assimp_loader)
+    monkeypatch.setattr("mesh2step.io.mesh_loader.detect_fbx_backend", lambda: "assimp")
+    monkeypatch.setattr("mesh2step.io.mesh_loader._load_fbx_via_assimp_cli", _fake_assimp_loader)
     bridged = load_mesh_with_fbx_bridge(dummy_fbx)
     assert isinstance(bridged, trimesh.Trimesh)
     assert len(bridged.faces) == len(base_box.faces)

@@ -40,6 +40,7 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     if args.no_coplanar_merge:
         cfg.merge_coplanar_planes = False
     cfg.step_export_style = args.step_style
+    cfg.step_schema = getattr(args, "step_schema", "AP214")
     cfg.segmentation_backend = args.backend
 
     out_path = _resolve_output_path(args)
@@ -162,6 +163,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     if args.preset:
         apply_preset_to_config(cfg, args.preset)
     cfg.step_export_style = args.step_style
+    cfg.step_schema = getattr(args, "step_schema", "AP214")
     if args.denoise:
         cfg.enable_denoising = True
 
@@ -238,6 +240,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="single_solid",
         help="STEP export style: editable_regions | split_bodies | single_solid",
     )
+    p_conv.add_argument(
+        "--step-schema",
+        choices=["AP214", "AP203", "AP242"],
+        default="AP214",
+        help="STEP schema protocol: AP214 (default) | AP203 | AP242",
+    )
     p_conv.add_argument("--backend", choices=("traditional", "ai"), default="traditional", help="Segmentation backend")
     p_conv.add_argument("--assembly", action="store_true", help="Auto-split disconnected multi-body mesh into STEP assembly")
     p_conv.add_argument("--qa-report", default=None, help="Export self-contained HTML QA inspection report")
@@ -274,6 +282,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["editable_regions", "split_bodies", "single_solid"],
         default="editable_regions",
         help="STEP export style",
+    )
+    p_batch.add_argument(
+        "--step-schema",
+        choices=["AP214", "AP203", "AP242"],
+        default="AP214",
+        help="STEP schema protocol: AP214 | AP203 | AP242",
     )
     p_batch.add_argument("--denoise", action="store_true", help="Enable bilateral denoising")
     p_batch.add_argument("--skip-existing", action="store_true", help="Skip files whose output .stp already exists")

@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.7.0] - 2026-12-16
+### P0 崩溃缺陷修复、有机面 8x 提速、多体实例化与格式扩展
+- **修复 6 处运行时缺陷**：
+  - `mesh2step/ui/main_window.py`：补齐缺失的 `Signal` 导入（修复桌面端 import 期 `NameError`）；解耦旧 `viewport_3d.py` 依赖，拆分公共色板至 `ui/viewport_common.py`。
+  - `mesh2step/io/mesh_loader.py`：补齐 `importlib.util` 导入（修复 `.fbx` 加载崩溃）与 `SUPPORTED_MESH_EXTS` 引用错误。
+  - `mesh2step/io/denoising.py`：补齐顶层 `collections.defaultdict` 导入（修复 `remove_outlier_spikes` 噪点清理崩溃）。
+  - `mesh2step/session.py`：修正 `compute_error_heatmap` 对 `fast_brep_deviation_kdtree` 的旧导入路径。
+  - `mesh2step/export/qa_report.py`：恢复 `matplotlib` 延迟导入并新增零外部依赖标准库 PNG 图表兜底，精简打包版亦可正常导出含图表的 HTML 质检报告。
+- **有机曲面评估提速 ~8x 与局部二次 MLS 升级 (`analytic_faces.py` / `organic_surface.py`)**：
+  - `evaluate_brep_deviation` 对含 B-Spline 或 >18 面的模型自动切换向量化 KDTree 偏差计算，闭合有机模型端到端耗时由 **4.36s 降至 ~0.53s（提速 8.2x）**。
+  - `_fit_mls_height_grid` 对片区内部查询升级为带 Tikhonov 正则化的 2 阶局部二次 MLS（6 参数），边界外推保留单调一阶线性 MLS。
+- **多体装配体原型实例化与单件故障隔离 (`reconstructors/multi_body.py`)**：
+  - `split_and_reconstruct_assembly` 接入 `mesh_instancer` 刚体全等去重（相同零件只重建一次，实例通过 `BRepBuilderAPI_Transform` 复用）及单件异常 `safe_mode` 隔离兜底，返回 `unique_prototypes` 与 `reuse_ratio`。
+- **生态格式与 STEP 协议扩展 (`mesh_loader.py` / `step_exporter.py` / `xde_step_writer.py` / `cli.py`)**：
+  - 新增 **`.glb` / `.gltf`** 直接加载与零依赖原生 **`.3mf`**（ZIP+XML，支持单位自动换算至 mm 与组件变换）加载。
+  - 全链路新增可选 **`step_schema`**（`AP214` / `AP203` / `AP242`，CLI 支持 `--step-schema`）。
+- **验收套件加固 (`scripts/verify_all.py` & `tests/test_v37_upgrades.py`)**：
+  - `verify_all.py` 新增离屏真实 `MainWindow` 实例化、去噪、热力图与 QA 报告端到端冒烟项（15/15），彻底堵死 AST 静态检查盲区。
+
 ## [3.6.0] - 2026-12-05
 ### 算法精度、速度与稳定性全面打磨
 - **有机曲面多片 NURBS 升级 (`organic_surface.py` / `freeform.py`)**：消除跨分片 `ShapeFix_Shape` 共享边污染，开放有机壳体由 125 面（`valid=False`）升级为 22 面 100% 纯双三次 B-Spline（`valid=True`，RMS 0.2395 mm）；闭合人物/动物模型提速 ~35–40% 且保持 100% 纯 B-Spline 闭合实体；加固非流形、带孔、高噪点及 `NaN/Inf` 容错。

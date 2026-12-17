@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -14,9 +16,137 @@ from ..core.types import MeshData, PipelineConfig
 from .denoising import bilateral_denoise_mesh, fill_mesh_holes, remove_outlier_spikes
 from .fbx_loader import load_fbx_native
 
-SUPPORTED_DIRECT_FORMATS: frozenset[str] = frozenset({".stl", ".obj", ".ply", ".off"})
+SUPPORTED_DIRECT_FORMATS: frozenset[str] = frozenset({".stl", ".obj", ".ply", ".off", ".glb", ".gltf"})
+SUPPORTED_3MF_FORMATS: frozenset[str] = frozenset({".3mf"})
 SUPPORTED_BRIDGE_FORMATS: frozenset[str] = frozenset({".fbx"})
-SUPPORTED_MESH_EXTS: frozenset[str] = SUPPORTED_DIRECT_FORMATS | SUPPORTED_BRIDGE_FORMATS
+SUPPORTED_MESH_EXTS: frozenset[str] = SUPPORTED_DIRECT_FORMATS | SUPPORTED_3MF_FORMATS | SUPPORTED_BRIDGE_FORMATS
+SUPPORTED_FORMATS: frozenset[str] = SUPPORTED_MESH_EXTS  # backward-compatible alias
+
+
+_3MF_UNIT_TO_MM: dict[str, float] = {
+    "micron": 0.001,
+    "millimeter": 1.0,
+    "centimeter": 10.0,
+    "inch": 25.4,
+    "foot": 304.8,
+    "meter": 1000.0,
+}
+
+
+def _parse_3mf_transform(attr: str | None) -> np.ndarray:
+    """Parse a 3MF 12-float affine matrix string into a 4x4 row-vector transform."""
+    mat = np.eye(4, dtype=np.float64)
+    if not attr:
+        return mat
+    vals = [float(x) for x in attr.strip().split()]
+    if len(vals) != 12:
+        return mat
+    # 3MF stores m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32 (row-vector v @ M[:3,:3] + M[3,:3])
+    mat[0, :3] = vals[0:3]
+    mat[1, :3] = vals[3:6]
+    mat[2, :3] = vals[6:9]
+    mat[3, :3] = vals[9:12]
+    return mat
+
+
+def _load_3mf_native(path: Path) -> trimesh.Trimesh:
+    """Zero-dependency native 3MF (ZIP + XML) loader with unit scaling and component transforms."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    with zipfile.ZipFile(path, "r") as zf:
+        model_names = [
+            n for n in zf.namelist()
+            if n.lower().endswith(".model") and not n.startswith("__MACOSX/")
+        ]
+        if not model_names:
+            raise ValueError(f"3MF archive '{path.name}' contains no .model XML entries.")
+        # Prefer standard 3D/3dmodel.model first
+        model_names.sort(key=lambda n: (0 if n.lower() == "3d/3dmodel.model" else 1, n))
+
+        all_meshes: list[trimesh.Trimesh] = []
+        for mname in model_names:
+            root = ET.fromstring(zf.read(mname))
+            unit = (root.attrib.get("unit") or "millimeter").strip().lower()
+            scale = _3MF_UNIT_TO_MM.get(unit, 1.0)
+
+            def _local(tag: str) -> str:
+                return tag.rsplit("}", 1)[-1].lower()
+
+            obj_meshes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+            obj_components: dict[str, list[tuple[str, np.ndarray]]] = {}
+            build_items: list[tuple[str, np.ndarray]] = []
+
+            for elem in root.iter():
+                lt = _local(elem.tag)
+                if lt == "object":
+                    oid = elem.attrib.get("id", "")
+                    if not oid:
+                        continue
+                    verts_list: list[list[float]] = []
+                    faces_list: list[list[int]] = []
+                    comps_list: list[tuple[str, np.ndarray]] = []
+                    for child in elem:
+                        clt = _local(child.tag)
+                        if clt == "mesh":
+                            for mchild in child:
+                                mlt = _local(mchild.tag)
+                                if mlt == "vertices":
+                                    for v in mchild:
+                                        if _local(v.tag) == "vertex":
+                                            verts_list.append([
+                                                float(v.attrib["x"]),
+                                                float(v.attrib["y"]),
+                                                float(v.attrib["z"]),
+                                            ])
+                                elif mlt == "triangles":
+                                    for t in mchild:
+                                        if _local(t.tag) == "triangle":
+                                            faces_list.append([
+                                                int(t.attrib["v1"]),
+                                                int(t.attrib["v2"]),
+                                                int(t.attrib["v3"]),
+                                            ])
+                        elif clt == "components":
+                            for comp in child:
+                                if _local(comp.tag) == "component":
+                                    cid = comp.attrib.get("objectid", "")
+                                    if cid:
+                                        comps_list.append((cid, _parse_3mf_transform(comp.attrib.get("transform"))))
+                    if verts_list and faces_list:
+                        obj_meshes[oid] = (
+                            np.asarray(verts_list, dtype=np.float64),
+                            np.asarray(faces_list, dtype=np.int64),
+                        )
+                    if comps_list:
+                        obj_components[oid] = comps_list
+                elif lt == "build":
+                    for item in elem:
+                        if _local(item.tag) == "item":
+                            oid = item.attrib.get("objectid", "")
+                            if oid:
+                                build_items.append((oid, _parse_3mf_transform(item.attrib.get("transform"))))
+
+            def _emit_object(oid: str, xform: np.ndarray, depth: int = 0) -> None:
+                if depth > 16:
+                    return
+                if oid in obj_meshes:
+                    v_arr, f_arr = obj_meshes[oid]
+                    v_tr = (v_arr @ xform[:3, :3] + xform[3, :3]) * scale
+                    all_meshes.append(trimesh.Trimesh(vertices=v_tr, faces=f_arr, process=False))
+                for cid, cxform in obj_components.get(oid, ()):
+                    _emit_object(cid, cxform @ xform, depth + 1)
+
+            if build_items:
+                for oid, xform in build_items:
+                    _emit_object(oid, xform)
+            else:
+                for oid in obj_meshes:
+                    _emit_object(oid, np.eye(4, dtype=np.float64))
+
+        if not all_meshes:
+            raise ValueError(f"3MF file '{path.name}' contains no triangle geometry.")
+        return all_meshes[0] if len(all_meshes) == 1 else trimesh.util.concatenate(all_meshes)
 
 
 class FBXBackendNotFoundError(RuntimeError):
@@ -146,6 +276,9 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
         loaded = trimesh.load(str(file_path), force="mesh", process=False)
         return _coerce_to_trimesh(loaded, str(file_path))
 
+    if ext in SUPPORTED_3MF_FORMATS:
+        return _load_3mf_native(file_path)
+
     if ext in SUPPORTED_BRIDGE_FORMATS:
         backend = detect_fbx_backend()
         if backend == "pyassimp":
@@ -171,7 +304,7 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
             "Alternatively, export the model as .stl, .obj, .ply, .off, .glb, or .gltf."
         )
 
-    supported_str = ", ".join(sorted(SUPPORTED_FORMATS))
+    supported_str = ", ".join(sorted(SUPPORTED_MESH_EXTS))
     raise ValueError(
         f"Unsupported mesh format '{ext}' for '{file_path.name}'. "
         f"Supported formats: {supported_str}."

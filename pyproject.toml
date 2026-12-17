@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mesh2step"
-version = "3.6.0"
+version = "3.7.0"
 license = {text = "GPL-3.0-or-later"}
 authors = [{name = "zly258 (zhangly1403)", email = "zhangly1403@qq.com"}]
 description = "Offline 3D triangle mesh (STL/OBJ/PLY/OFF/FBX) to editable STEP AP214 reverse engineering engine & Qt Fusion workbench."

@@ -418,7 +418,7 @@ class ReverseEngineeringSession:
         errs = np.zeros(n_verts, dtype=np.float64)
 
         if self.shape is not None and n_verts > max_eval_verts:
-            from .io.mesh_loader import fast_brep_deviation_kdtree
+            from .reconstructors.multi_body import fast_brep_deviation_kdtree
             _, _, errs = fast_brep_deviation_kdtree(self.shape, self.mesh.vertices, linear_deflection=max(0.05, self.mesh.bbox_diag * 0.002))
             self.vertex_errors_mm = errs
             return errs

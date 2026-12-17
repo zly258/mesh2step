@@ -70,8 +70,85 @@ def _format_primitive_params(fit: PrimitiveFit) -> str:
     return " · ".join(parts) if parts else "—"
 
 
+def _encode_rgb_png(rgb: np.ndarray) -> bytes:
+    """Encode an (H, W, 3) uint8 RGB array to a standard PNG byte string using stdlib only."""
+    import struct
+    import zlib
+
+    h, w, _ = rgb.shape
+    raw = b"".join(bytes([0]) + rgb[y].tobytes() for y in range(h))
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", crc)
+
+    ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return (
+        bytes([137, 80, 78, 71, 13, 10, 26, 10])
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", zlib.compress(raw, level=6))
+        + _chunk(b"IEND", b"")
+    )
+
+
+def _render_error_chart_png_fallback(
+    errs: np.ndarray, p50: float, p95: float, p99: float, max_e: float
+) -> bytes:
+    """Zero-dependency dual-panel (histogram + CDF) PNG renderer when matplotlib is absent."""
+    W, H = 960, 360
+    img = np.full((H, W, 3), 255, dtype=np.uint8)
+    x_upper = max(0.065, p99 * 1.25, max_e * 1.05)
+
+    def _hline(y: int, x0: int, x1: int, color: tuple[int, int, int]) -> None:
+        if 0 <= y < H:
+            img[y, max(0, x0) : min(W, x1)] = color
+
+    def _vline(x: int, y0: int, y1: int, color: tuple[int, int, int]) -> None:
+        if 0 <= x < W:
+            img[max(0, y0) : min(H, y1), x] = color
+
+    # Left panel: Histogram [50..450, 35..310]
+    lx0, lx1, ly0, ly1 = 50, 450, 35, 310
+    _hline(ly1, lx0, lx1, (100, 116, 139))
+    _vline(lx0, ly0, ly1, (100, 116, 139))
+    bins = min(32, max(12, int(np.sqrt(len(errs)))))
+    counts, _ = np.histogram(errs, bins=bins, range=(0.0, x_upper))
+    max_c = max(1, int(counts.max()))
+    bar_w = max(2, (lx1 - lx0) // bins)
+    for i, c in enumerate(counts):
+        bh = int((ly1 - ly0 - 8) * (float(c) / max_c))
+        bx0 = lx0 + 1 + i * bar_w
+        bx1 = min(lx1, bx0 + max(1, bar_w - 2))
+        if bh > 0:
+            img[ly1 - bh : ly1, bx0:bx1] = (37, 99, 235)
+    for thresh, col in ((0.02, (5, 150, 105)), (0.05, (220, 38, 38))):
+        tx = lx0 + int((thresh / x_upper) * (lx1 - lx0))
+        if lx0 < tx < lx1:
+            for y in range(ly0, ly1, 6):
+                _vline(tx, y, min(ly1, y + 3), col)
+
+    # Right panel: CDF [520..920, 35..310]
+    rx0, rx1, ry0, ry1 = 520, 920, 35, 310
+    _hline(ry1, rx0, rx1, (100, 116, 139))
+    _vline(rx0, ry0, ry1, (100, 116, 139))
+    sorted_e = np.sort(errs)
+    n_pts = len(sorted_e)
+    for px in range(rx0, rx1):
+        val = ((px - rx0) / max(1, rx1 - rx0)) * x_upper
+        frac = float(np.searchsorted(sorted_e, val, side="right")) / max(1, n_pts)
+        py = ry1 - int(frac * (ry1 - ry0 - 6))
+        img[max(ry0, py) : ry1, px] = (219, 234, 254)
+        img[max(ry0, py - 1) : min(ry1, py + 2), px] = (29, 78, 216)
+    for q_val, q_frac, col in ((p50, 0.50, (2, 132, 199)), (p95, 0.95, (217, 119, 6)), (p99, 0.99, (220, 38, 38))):
+        qx = rx0 + int(min(1.0, q_val / x_upper) * (rx1 - rx0))
+        qy = ry1 - int(q_frac * (ry1 - ry0 - 6))
+        img[max(0, qy - 3) : min(H, qy + 4), max(0, qx - 3) : min(W, qx + 4)] = col
+
+    return _encode_rgb_png(img)
+
+
 def _render_error_chart_base64(vertex_errors_mm: np.ndarray) -> tuple[str, dict[str, float]]:
-    """Render a dual-subplot PNG (histogram + CDF with P50/P95/P99) using headless Agg backend."""
+    """Render a dual-subplot PNG (histogram + CDF with P50/P95/P99) using headless Agg or stdlib fallback."""
     errs = np.asarray(vertex_errors_mm, dtype=np.float64).ravel()
     errs = errs[np.isfinite(errs)]
     errs = np.clip(errs, 0.0, None)
@@ -82,6 +159,13 @@ def _render_error_chart_base64(vertex_errors_mm: np.ndarray) -> tuple[str, dict[
     max_e = float(np.max(errs))
     mean_e = float(np.mean(errs))
     stats = {"p50": p50, "p95": p95, "p99": p99, "max": max_e, "mean": mean_e}
+
+    try:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+    except Exception:
+        png_bytes = _render_error_chart_png_fallback(errs, p50, p95, p99, max_e)
+        return base64.b64encode(png_bytes).decode("ascii"), stats
 
     fig = Figure(figsize=(11.2, 4.3), dpi=160, facecolor="#ffffff")
     FigureCanvasAgg(fig)

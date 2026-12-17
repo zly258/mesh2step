@@ -103,6 +103,7 @@ def export_xde_step(
     parts: list[XdePartSpec],
     output_path: str | Path,
     assembly_name: str = "Mesh2STEP_Assembly",
+    step_schema: str = "AP214",
 ) -> Path:
     """Export XDE assembly with part names, RGB colors, and shared-prototype instances to STEP AP214."""
     if not parts:
@@ -117,7 +118,10 @@ def export_xde_step(
     out.parent.mkdir(parents=True, exist_ok=True)
 
     # Configure STEP AP214 metadata & millimeter units
-    Interface_Static.SetCVal_s("write.step.schema", "AP214")
+    schema = str(step_schema or "AP214").upper()
+    if schema not in ("AP214", "AP203", "AP242"):
+        schema = "AP214"
+    Interface_Static.SetCVal_s("write.step.schema", "AP242DIS" if schema == "AP242" else schema)
     Interface_Static.SetCVal_s("write.step.unit", "MM")
     try:
         Interface_Static.SetCVal_s("write.step.product.name", assembly_name)

@@ -115,7 +115,7 @@ def convert_mesh_to_step(
     fit_rms_mm = float(np.sqrt(weighted_sq_err / (total_area + 1e-12))) if total_area > 0 else 0.0
 
     shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
-    export_step(shape, output_step, export_style=cfg.step_export_style)
+    export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
 
     elapsed = time.perf_counter() - t0
     prim_counts = dict(Counter(f.ptype.value for f in fits.values()))

@@ -1100,6 +1100,73 @@ def _check_ui_ast_integrity(project_root: Path) -> CheckResult:
 # 维度 5：开源发布规范检查
 # ---------------------------------------------------------------------------
 
+def _check_runtime_ui_io_qa_smoke() -> CheckResult:
+    """4.3 真实运行时冒烟：离屏实例化 MainWindow、去噪、热力图与无依赖 QA 报告。"""
+    t0 = time.perf_counter()
+    try:
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import trimesh
+        from mesh2step.io.denoising import remove_outlier_spikes
+        from mesh2step.io.mesh_loader import detect_fbx_backend, load_mesh_with_fbx_bridge
+        from mesh2step.export.qa_report import export_qa_report_html
+        from mesh2step.pipeline import convert_mesh_to_step
+        from mesh2step.session import ReverseEngineeringSession
+        from mesh2step.ui.main_window import MainWindow
+        from mesh2step.ui.qt_compat import QtWidgets
+
+        _ = detect_fbx_backend()
+        box = trimesh.creation.box(extents=(20.0, 20.0, 20.0))
+        cleaned, _ = remove_outlier_spikes(box)
+        assert len(cleaned.faces) == len(box.faces)
+
+        with tempfile.TemporaryDirectory(prefix="mesh2step_smoke43_") as td:
+            td_p = Path(td)
+            stl_p = td_p / "box.stl"
+            glb_p = td_p / "box.glb"
+            stp_p = td_p / "box_ap242.stp"
+            qa_p = td_p / "qa.html"
+            box.export(str(stl_p))
+            box.export(str(glb_p))
+            glb_loaded = load_mesh_with_fbx_bridge(glb_p)
+            assert len(glb_loaded.faces) == len(box.faces)
+
+            from mesh2step.core.types import PipelineConfig
+            rep = convert_mesh_to_step(stl_p, stp_p, PipelineConfig(step_schema="AP242"))
+            assert rep.brep_valid and rep.is_solid
+            assert "AP242" in stp_p.read_text(encoding="utf-8", errors="ignore").upper()
+
+            sess = ReverseEngineeringSession()
+            sess.load_mesh(stl_p)
+            sess.rebuild_brep()
+            errs = sess.compute_error_heatmap(max_eval_verts=100)
+            assert len(errs) == len(sess.mesh.vertices)
+            export_qa_report_html(rep, sess.regions, sess.fits, errs, qa_p)
+            assert qa_p.is_file() and "data:image/png;base64," in qa_p.read_text(encoding="utf-8")
+
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        win = MainWindow()
+        assert hasattr(win, "btn_views")
+        win.close()
+
+        elapsed = time.perf_counter() - t0
+        return CheckResult(
+            "4. VTK 管线与 UI 完整性",
+            "4.3 离屏 UI / IO / QA / AP242 真实冒烟",
+            "PASS",
+            elapsed,
+            "MainWindow 离屏启动 + GLB + AP242 + 去噪 + 热力图 + HTML QA 全部通过",
+        )
+    except Exception as exc:
+        return CheckResult(
+            "4. VTK 管线与 UI 完整性",
+            "4.3 离屏 UI / IO / QA / AP242 真实冒烟",
+            "FAIL",
+            time.perf_counter() - t0,
+            f"异常: {type(exc).__name__}: {exc}",
+        )
+
+
 def _check_license_and_gitignore(project_root: Path) -> CheckResult:
     t0 = time.perf_counter()
     issues: list[str] = []
@@ -1388,6 +1455,7 @@ def main(argv: list[str] | None = None) -> int:
     # 维度 4：VTK 3D 渲染管线与 UI 静态完整性检查
     results.append(_check_vtk_pipeline())
     results.append(_check_ui_ast_integrity(project_root))
+    results.append(_check_runtime_ui_io_qa_smoke())
 
     # 维度 5：开源发布规范检查
     results.append(_check_license_and_gitignore(project_root))

@@ -27,9 +27,10 @@ from .fluent_widgets import (
     restore_window_state,
     save_window_state,
 )
-from .qt_compat import QtCore, QtGui, QtWidgets, Slot
+from .qt_compat import QtCore, QtGui, QtWidgets, Signal, Slot
 from .. import __version__ as MESH2STEP_VERSION
-from .viewport_3d import PRIMITIVE_COLORS, MeshViewport3D
+from .viewport_common import PRIMITIVE_COLORS
+from .viewport_3d import MeshViewport3D
 from .vtk_viewport import create_viewport_3d
 
 _PTYPE_LABELS: dict[PrimitiveType, str] = {
@@ -1100,7 +1101,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_open_mesh_dialog(self) -> None:
         start_dir = self._get_last_dir("paths/last_open_dir")
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "打开三维网格文件", start_dir, "三维网格与 STEP 文件 (*.stl *.obj *.ply *.off *.fbx *.stp *.step);;三维网格 (*.stl *.obj *.ply *.off *.fbx);;STEP 模型 (*.stp *.step);;所有文件 (*)"
+            self, "打开三维网格文件", start_dir, "三维网格与 STEP 文件 (*.stl *.obj *.ply *.off *.glb *.gltf *.3mf *.fbx *.stp *.step);;三维网格 (*.stl *.obj *.ply *.off *.glb *.gltf *.3mf *.fbx);;STEP 模型 (*.stp *.step);;所有文件 (*)"
         )
         if path:
             self._save_last_dir(path, "paths/last_open_dir")

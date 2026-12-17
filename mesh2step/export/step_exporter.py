@@ -236,6 +236,7 @@ def export_step(
     output_path: str | Path,
     use_xde: bool = True,
     export_style: str = "single_solid",
+    step_schema: str = "AP214",
 ) -> None:
     """Export TopoDS_Shape to strict standard STEP AP214 (.stp) in millimeters (Windows Unicode-path safe).
 
@@ -268,7 +269,7 @@ def export_step(
             if export_style == "editable_regions":
                 specs = _decompose_shape_to_editable_xde_specs(clean_shape)
                 if len(specs) >= 2:
-                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable")
+                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable", step_schema=step_schema)
                     return
 
             if export_style == "split_bodies" or clean_shape.ShapeType() == TopAbs_COMPOUND:
@@ -295,7 +296,7 @@ def export_step(
                         color = CATEGORY_COLORS.get(cat_key, CATEGORY_COLORS["freeform"])
                         trsf_list = [tr for _, tr in inst_list] if len(inst_list) > 1 else None
                         specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=trsf_list))
-                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly")
+                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
                     return
         except Exception:
             pass
@@ -306,7 +307,10 @@ def export_step(
     else:
         from OCP.Interface import Interface_Static
     try:
-        Interface_Static.SetCVal_s("write.step.schema", "AP214")
+        _schema = str(step_schema or "AP214").upper()
+        if _schema not in ("AP214", "AP203", "AP242"):
+            _schema = "AP214"
+        Interface_Static.SetCVal_s("write.step.schema", "AP242DIS" if _schema == "AP242" else _schema)
         Interface_Static.SetCVal_s("write.step.unit", "MM")
         Interface_Static.SetCVal_s("write.step.product.name", "Mesh2STEP_Model")
         Interface_Static.SetIVal_s("write.step.nonmanifold", 0)

@@ -1,6 +1,6 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center">面向工程制造与三维逆向的离线三角网格（STL / OBJ / PLY / OFF / FBX）转可编辑 STEP AP214 (<code>.stp</code>) 桌面工作台与几何引擎。</p>
+<p align="center">面向工程制造与三维逆向的离线三角网格（STL / OBJ / PLY / OFF / GLB / GLTF / 3MF / FBX）转可编辑 STEP AP214 (<code>.stp</code>) 桌面工作台与几何引擎。</p>
 
 <p align="center">
   <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/mesh2step?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
@@ -11,7 +11,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
 </p>
 
-**Mesh2STEP** 是一款完全离线的三维网格逆向 CAD 实体重建工具，基于 **OpenCASCADE (OCP)** 精确解析 B-Rep 内核与 **VTK** 硬件加速三维视口构建。可将三角网格（`STL / OBJ / PLY / OFF / FBX`）一键逆向重建为可在 SolidWorks、Inventor、AutoCAD、UG/NX、Creo、CATIA、FreeCAD 中直接编辑测量的 **STEP AP214 (`.stp`)** 参数化实体模型，既支持高精度工业机械零件与大型钢结构装配体，也内置多片双三次 **NURBS** 自由曲面兜底，兼容人物、动物、雕像等非机械有机曲面模型。
+**Mesh2STEP** 是一款完全离线的三维网格逆向 CAD 实体重建工具，基于 **OpenCASCADE (OCP)** 精确解析 B-Rep 内核与 **VTK** 硬件加速三维视口构建。可将三角网格（`STL / OBJ / PLY / OFF / GLB / GLTF / 3MF / FBX`）一键逆向重建为可在 SolidWorks、Inventor、AutoCAD、UG/NX、Creo、CATIA、FreeCAD 中直接编辑测量的 **STEP AP214 (`.stp`)** 参数化实体模型，既支持高精度工业机械零件与大型钢结构装配体，也内置多片双三次 **NURBS** 自由曲面兜底，兼容人物、动物、雕像等非机械有机曲面模型。
 
 ## 核心亮点
 
@@ -91,7 +91,7 @@ python -m mesh2step batch ./stl_dir ./stp_out
 项目内置 `package.ps1` 一键打包脚本（基于精简版 `packaging/mesh2step.spec`）：
 
 ```powershell
-# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.6.0_win64.7z
+# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.7.0_win64.7z
 .\package.ps1
 
 # 日常改代码快速增量打包（复用 PyInstaller 缓存 + 快速 7z 压缩）

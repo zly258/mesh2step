@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 
 import numpy as np
-import onnx
+import pytest
+
+onnx = pytest.importorskip("onnx")
 from onnx import numpy_helper
 
 from mesh2step.ai.dataset_gen import (

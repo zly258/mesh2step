@@ -612,13 +612,13 @@ def _fit_mls_height_grid(
     q_uv = np.column_stack([uu.ravel(), vv.ravel()])
     n_q = len(q_uv)
 
-    k_nb = min(14, n_pts)
+    k_nb = min(18, n_pts)
     dists, idxs = tree.query(q_uv, k=k_nb)
     if k_nb == 1:
         dists = dists[:, None]
         idxs = idxs[:, None]
 
-    h = np.maximum(dists[:, -1] * 0.55, 1e-4)
+    h = np.maximum(dists[:, -1] * 0.58, 1e-4)
     gauss = np.exp(-0.5 * (dists / h[:, None]) ** 2) * weights[idxs]
     gauss = np.maximum(gauss, 1e-9)
 
@@ -627,6 +627,7 @@ def _fit_mls_height_grid(
     du = nb_uv[:, :, 0] - q_uv[:, None, 0]
     dv = nb_uv[:, :, 1] - q_uv[:, None, 1]
 
+    # Always compute stable 1st-order local linear MLS baseline (monotonic in padded margin)
     s00 = np.sum(gauss, axis=1) + 1e-6
     s01 = np.sum(gauss * du, axis=1)
     s02 = np.sum(gauss * dv, axis=1)
@@ -638,22 +639,65 @@ def _fit_mls_height_grid(
     b1 = np.sum(gauss * du * nb_w, axis=1)
     b2 = np.sum(gauss * dv * nb_w, axis=1)
 
-    A = np.zeros((n_q, 3, 3), dtype=np.float64)
-    A[:, 0, 0] = s00
-    A[:, 0, 1] = s01
-    A[:, 0, 2] = s02
-    A[:, 1, 0] = s01
-    A[:, 1, 1] = s11
-    A[:, 1, 2] = s12
-    A[:, 2, 0] = s02
-    A[:, 2, 1] = s12
-    A[:, 2, 2] = s22
-    rhs = np.stack([b0, b1, b2], axis=1)
+    A_lin = np.zeros((n_q, 3, 3), dtype=np.float64)
+    A_lin[:, 0, 0] = s00
+    A_lin[:, 0, 1] = s01
+    A_lin[:, 0, 2] = s02
+    A_lin[:, 1, 0] = s01
+    A_lin[:, 1, 1] = s11
+    A_lin[:, 1, 2] = s12
+    A_lin[:, 2, 0] = s02
+    A_lin[:, 2, 1] = s12
+    A_lin[:, 2, 2] = s22
+    rhs_lin = np.stack([b0, b1, b2], axis=1)
 
     try:
-        sol = np.linalg.solve(A, rhs[:, :, None])[:, 0, 0]
+        sol = np.linalg.solve(A_lin, rhs_lin[:, :, None])[:, 0, 0]
     except np.linalg.LinAlgError:
         sol = b0 / s00
+
+    # Upgrade well-supported interior queries to 2nd-order quadratic MLS (preserves local curvature)
+    if k_nb >= 10:
+        uv_min = uv_pts.min(axis=0)
+        uv_max = uv_pts.max(axis=0)
+        inside = (
+            (q_uv[:, 0] >= uv_min[0]) & (q_uv[:, 0] <= uv_max[0])
+            & (q_uv[:, 1] >= uv_min[1]) & (q_uv[:, 1] <= uv_max[1])
+            & (dists[:, 0] <= h * 0.85)
+        )
+        if np.any(inside):
+            idx_in = np.flatnonzero(inside)
+            # Normalize local coordinates by bandwidth h for well-conditioned 6x6 normal equations
+            inv_h = 1.0 / np.maximum(h[idx_in], 1e-4)
+            un = du[idx_in] * inv_h[:, None]
+            vn = dv[idx_in] * inv_h[:, None]
+            g_in = gauss[idx_in]
+            w_in = nb_w[idx_in]
+            # Basis: [1, u, v, u^2, u*v, v^2]
+            P = np.stack([np.ones_like(un), un, vn, un * un, un * vn, vn * vn], axis=-1)  # (M, k, 6)
+            Pw = P * g_in[:, :, None]
+            Aq = np.einsum("mki,mkj->mij", Pw, P)
+            # Small Tikhonov damping on quadratic terms prevents ringing on flat/noisy patches
+            Aq[:, 0, 0] += 1e-6
+            Aq[:, 1, 1] += 1e-5
+            Aq[:, 2, 2] += 1e-5
+            Aq[:, 3, 3] += 1e-3
+            Aq[:, 4, 4] += 1e-3
+            Aq[:, 5, 5] += 1e-3
+            bq = np.einsum("mki,mk->mi", Pw, w_in)
+            try:
+                q_sol = np.linalg.solve(Aq, bq[:, :, None])[:, 0, 0]
+                nb_min = w_in.min(axis=1)
+                nb_max = w_in.max(axis=1)
+                nb_span = np.maximum(nb_max - nb_min, 1e-3)
+                good = (
+                    np.isfinite(q_sol)
+                    & (q_sol >= nb_min - 0.25 * nb_span)
+                    & (q_sol <= nb_max + 0.25 * nb_span)
+                )
+                sol[idx_in[good]] = q_sol[good]
+            except np.linalg.LinAlgError:
+                pass
 
     w_min, w_max = float(w_pts.min()), float(w_pts.max())
     w_span = max(w_max - w_min, 1e-3)

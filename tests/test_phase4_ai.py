@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import onnx
+import pytest
+
+onnx = pytest.importorskip("onnx")
 
 from mesh2step.ai.dataset_gen import generate_labeled_dataset
 from mesh2step.ai.onnx_segmenter import DEFAULT_ONNX_PATH, OnnxFaceSegmenter

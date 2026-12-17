@@ -279,6 +279,8 @@ def split_and_reconstruct_assembly(
     cfg: PipelineConfig | None = None,
     min_component_faces: int = 4,
     min_component_area_ratio: float = 1e-4,
+    use_instancing: bool = True,
+    instance_tol_mm: float = 0.5,
 ) -> dict[str, Any]:
     """Split a multi-body mesh into connected components, reconstruct each Solid, and export STEP Compound.
 
@@ -329,11 +331,80 @@ def split_and_reconstruct_assembly(
     compound = TopoDS_Compound()
     builder.MakeCompound(compound)
 
-    body_reports: list[dict[str, Any]] = []
+    # Optional mesh-level rigid-body prototype deduplication (reconstruct identical parts once)
+    proto_groups: list[tuple[int, list[tuple[int, np.ndarray, np.ndarray]]]] = []
+    if use_instancing and len(kept_components) >= 2:
+        try:
+            from .mesh_instancer import (
+                _ComponentRecord,
+                _align_components,
+                _compute_surface_pca,
+                _fingerprints_compatible,
+            )
+
+            records: list[_ComponentRecord] = []
+            for cid, cmesh in enumerate(kept_components):
+                md_tmp = _trimesh_to_meshdata(cmesh, cfg)
+                f_arr = np.arange(len(md_tmp.faces), dtype=np.int64)
+                verts = np.ascontiguousarray(md_tmp.vertices, dtype=np.float64)
+                if len(verts) > 2048:
+                    step = max(1, len(verts) // 2048)
+                    sample_v = np.ascontiguousarray(verts[::step][:2048], dtype=np.float64)
+                else:
+                    sample_v = verts
+                centroid, evals, evecs, area, obb = _compute_surface_pca(md_tmp, f_arr, verts)
+                records.append(
+                    _ComponentRecord(
+                        comp_id=cid,
+                        face_indices=f_arr,
+                        vertices=verts,
+                        sample_vertices=sample_v,
+                        n_verts=len(verts),
+                        n_faces=len(f_arr),
+                        area=area,
+                        sorted_obb_dims=obb,
+                        centroid=centroid,
+                        evals=evals,
+                        evecs=evecs,
+                        region_ids=[],
+                    )
+                )
+
+            assigned = [False] * len(records)
+            I3 = np.eye(3, dtype=np.float64)
+            Z3 = np.zeros(3, dtype=np.float64)
+            for i in range(len(records)):
+                if assigned[i]:
+                    continue
+                proto = records[i]
+                assigned[i] = True
+                insts: list[tuple[int, np.ndarray, np.ndarray]] = [(i, I3.copy(), Z3.copy())]
+                for j in range(i + 1, len(records)):
+                    if assigned[j]:
+                        continue
+                    cand = records[j]
+                    if not _fingerprints_compatible(proto, cand, instance_tol_mm):
+                        continue
+                    aligned = _align_components(proto, cand, instance_tol_mm)
+                    if aligned is not None:
+                        R, t, _err = aligned
+                        assigned[j] = True
+                        insts.append((j, R, t))
+                proto_groups.append((i, insts))
+        except Exception:
+            proto_groups = []
+
+    if not proto_groups:
+        I3 = np.eye(3, dtype=np.float64)
+        Z3 = np.zeros(3, dtype=np.float64)
+        proto_groups = [(i, [(i, I3.copy(), Z3.copy())]) for i in range(len(kept_components))]
+
+    body_reports_map: dict[int, dict[str, Any]] = {}
     total_volume = 0.0
 
-    for idx, comp_mesh in enumerate(kept_components):
+    for proto_idx, inst_list in proto_groups:
         tb0 = time.perf_counter()
+        comp_mesh = kept_components[proto_idx]
         mesh_data = _trimesh_to_meshdata(comp_mesh, cfg)
 
         if cfg.segmentation_backend == "ai":
@@ -368,17 +439,35 @@ def split_and_reconstruct_assembly(
                 max_fit_err = max(max_fit_err, fit.max_error)
         fit_rms_mm = float(np.sqrt(weighted_sq_err / (comp_area + 1e-12))) if comp_area > 0 else 0.0
 
-        shape, brep_info = reconstruct_brep(mesh_data, regions, fits, cfg, rag=rag)
-        builder.Add(compound, shape)
+        try:
+            proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, cfg, rag=rag)
+        except Exception as exc:
+            safe_cfg = dataclasses.replace(cfg, safe_mode=True)
+            proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, safe_cfg, rag=rag)
+            brep_info.setdefault("warnings", []).append(f"Body {proto_idx} isolated fallback: {exc}")
 
         body_elapsed = time.perf_counter() - tb0
         prim_counts = dict(Counter(f.ptype.value for f in fits.values()))
         vol = float(brep_info["volume_mm3"])
-        total_volume += vol
 
-        body_reports.append(
-            {
-                "body_index": idx,
+        for inst_idx, R_mat, t_vec in inst_list:
+            if inst_idx == proto_idx:
+                inst_shape = proto_shape
+                inst_elapsed = body_elapsed
+            else:
+                from .mesh_instancer import to_gp_trsf
+                if BACKEND == "pythonocc-core":
+                    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
+                else:
+                    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+                inst_shape = BRepBuilderAPI_Transform(proto_shape, to_gp_trsf(R_mat, t_vec), True).Shape()
+                inst_elapsed = 0.0
+            builder.Add(compound, inst_shape)
+            total_volume += vol
+            body_reports_map[inst_idx] = {
+                "body_index": inst_idx,
+                "prototype_index": proto_idx,
+                "is_reused_instance": inst_idx != proto_idx,
                 "num_vertices": len(mesh_data.vertices),
                 "num_faces_in": len(mesh_data.faces),
                 "num_regions": len(regions),
@@ -393,9 +482,10 @@ def split_and_reconstruct_assembly(
                 "fillets_rebuilt": int(brep_info.get("fillets_rebuilt", 0)),
                 "regularization_summary": reg_summary,
                 "warnings": list(brep_info.get("warnings", [])),
-                "elapsed_sec": body_elapsed,
+                "elapsed_sec": inst_elapsed,
             }
-        )
+
+    body_reports = [body_reports_map[i] for i in range(len(kept_components))]
 
     solid_exp = TopExp_Explorer(compound, TopAbs_SOLID)
     num_solids = 0
@@ -404,7 +494,7 @@ def split_and_reconstruct_assembly(
         solid_exp.Next()
 
     assembly_valid = bool(BRepCheck_Analyzer(compound).IsValid())
-    export_step(compound, output_step)
+    export_step(compound, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
     total_elapsed = time.perf_counter() - t0
 
     return {
@@ -414,6 +504,8 @@ def split_and_reconstruct_assembly(
         "raw_components": len(raw_components),
         "filtered_noise_components": filtered_noise,
         "num_bodies": len(body_reports),
+        "unique_prototypes": len(proto_groups),
+        "reuse_ratio": round(1.0 - len(proto_groups) / max(1, len(body_reports)), 4),
         "num_solids": num_solids,
         "assembly_valid": assembly_valid,
         "total_volume_mm3": total_volume,

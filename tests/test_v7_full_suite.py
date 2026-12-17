@@ -613,14 +613,12 @@ def test_area5_gui_offscreen_smoke_and_interactions(tmp_path: Path):
         for child in win.findChildren(QtCore.QObject):
             assert child.objectName() not in ("btn_ortho", "act_ortho")
 
-        # 2. All 7 pure-click standard view buttons work & keep orthographic projection
+        # 2. Standard view dropdown menu works & keeps orthographic projection
         expected_views = ("iso", "front", "back", "left", "right", "top", "bottom")
-        assert hasattr(win, "_std_view_buttons")
-        assert len(win._std_view_buttons) == 7
+        assert hasattr(win, "btn_views") and win.btn_views.menu() is not None
+        assert len(win.btn_views.menu().actions()) >= 7
         for key in expected_views:
-            btn = win._std_view_buttons[key]
-            assert not btn.isCheckable(), f"Standard view button {key} must be pure-click (not checkable)"
-            btn.click()
+            win._set_standard_view(key)
             app.processEvents()
             assert win.viewport.is_parallel_projection() is True
 
