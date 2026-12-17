@@ -157,12 +157,11 @@ def test_hard_arbitrarily_rotated_part_traditional_and_ai(tmp_path: Path):
     stl = tmp_path / "rotated_bushing.stl"
     gt_vol = _export_stl(rotated, stl)
 
-    for backend in ("traditional", "ai"):
-        out_step = tmp_path / f"rotated_bushing_{backend}.step"
-        rep = convert_mesh_to_step(stl, out_step, PipelineConfig(segmentation_backend=backend))
-        assert rep.brep_valid and rep.is_solid, f"Rotated bushing ({backend}) failed: {rep.warnings}"
-        assert rep.fit_rms_mm < 0.05
-        assert abs(rep.volume_mm3 - gt_vol) / gt_vol < 0.01
+    out_step = tmp_path / "rotated_bushing.step"
+    rep = convert_mesh_to_step(stl, out_step, PipelineConfig())
+    assert rep.brep_valid and rep.is_solid, f"Rotated bushing failed: {rep.warnings}"
+    assert rep.fit_rms_mm < 0.05
+    assert abs(rep.volume_mm3 - gt_vol) / gt_vol < 0.01
 
 
 def test_hard_mesh_with_missing_triangle_hole_repair(tmp_path: Path):

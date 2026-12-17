@@ -41,7 +41,6 @@ def _cmd_convert(args: argparse.Namespace) -> int:
         cfg.merge_coplanar_planes = False
     cfg.step_export_style = args.step_style
     cfg.step_schema = getattr(args, "step_schema", "AP214")
-    cfg.segmentation_backend = args.backend
 
     out_path = _resolve_output_path(args)
 
@@ -130,20 +129,6 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     print(f"\nBenchmark summary saved to {report_path} | All passed: {all_passed}")
     return 0 if all_passed else 1
 
-
-def _cmd_train_ai(args: argparse.Namespace) -> int:
-    from .ai.onnx_segmenter import DEFAULT_ONNX_PATH
-    from .ai.train_export_onnx import train_and_export_onnx
-
-    out_onnx = Path(args.out_onnx) if args.out_onnx else DEFAULT_ONNX_PATH
-    stats = train_and_export_onnx(
-        dataset_dir=args.out_dir,
-        out_onnx=out_onnx,
-        step_dir=args.step_dir,
-        epochs=args.epochs,
-    )
-    print(json.dumps(stats, indent=2, ensure_ascii=False))
-    return 0
 
 
 
@@ -246,7 +231,6 @@ def build_parser() -> argparse.ArgumentParser:
         default="AP214",
         help="STEP schema protocol: AP214 (default) | AP203 | AP242",
     )
-    p_conv.add_argument("--backend", choices=("traditional", "ai"), default="traditional", help="Segmentation backend")
     p_conv.add_argument("--assembly", action="store_true", help="Auto-split disconnected multi-body mesh into STEP assembly")
     p_conv.add_argument("--qa-report", default=None, help="Export self-contained HTML QA inspection report")
     p_conv.add_argument("--json", action="store_true", help="Output report as JSON")
@@ -265,12 +249,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("input", nargs="?", default=None, help="Optional initial mesh file to open")
     p_ui.set_defaults(func=_cmd_ui)
 
-    p_ai = sub.add_parser("train-ai", help="Generate labeled STEP->mesh dataset, train FacePrimNet, and export ONNX")
-    p_ai.add_argument("--step-dir", default=None, help="Optional directory of STEP files (e.g. ABC Dataset)")
-    p_ai.add_argument("--out-dir", default="ai_dataset", help="Dataset output directory")
-    p_ai.add_argument("--out-onnx", default=None, help="Output ONNX path (defaults to bundled model path)")
-    p_ai.add_argument("--epochs", type=int, default=80)
-    p_ai.set_defaults(func=_cmd_train_ai)
 
     p_batch = sub.add_parser("batch", help="Batch auto-convert a folder of triangle meshes into STEP AP214")
     p_batch.add_argument("input_dir", help="Input folder containing STL/OBJ/PLY/OFF/FBX files")

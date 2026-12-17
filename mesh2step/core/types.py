@@ -60,9 +60,6 @@ class PipelineConfig:
     step_export_style: str = "single_solid"
     step_schema: str = "AP214"  # "AP214" | "AP203" | "AP242"
 
-    # Phase 4: Offline ONNX AI Segmentation
-    segmentation_backend: str = "traditional"  # "traditional" | "ai"
-    onnx_model_path: str | None = None
 
 
 @dataclass

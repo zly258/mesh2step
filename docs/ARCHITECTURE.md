@@ -13,7 +13,7 @@ Mesh2STEP 是一款面向机械加工件、管件与工业装配体的**离线�
 | **几何分割与拟合层** | `mesh2step/geometry/` | 特征边约束区域生长 + $O(M)$ 碎片合并 (`segmentation.py`)、面积加权平面/球/柱/锥/环解析拟合与相邻共面合并 (`fitting.py`)、全局平行/正交/同轴/共面正则化 (`regularization.py`)、相切拆分与椭圆/求交边 (`complex_topology.py`) |
 | **B-Rep 重建层** | `mesh2step/reconstructors/` | 解析面构建 (`analytic_faces.py`)、放样/扫掠/直纹/拉伸特征面 (`feature_surfaces.py`)、旋转体与圆环弯头 (`revolved.py` / `torus_elbow.py`)、防崩溃倒角重建 (`fillet_handler.py`)、自由曲面兜底 (`freeform.py`)、多级缝合编排 (`brep_builder.py`)、多体拆分装配 (`multi_body.py`) |
 | **导出与质检层** | `mesh2step/export/` | B-Rep 拓扑清理、可编辑特征面拆散、单实体/分体/XDE 彩色命名 STEP 写出 (`step_exporter.py` / `xde_step_writer.py`)、自包含 HTML 误差质检报告 (`qa_report.py`) |
-| **AI 与交互交付层** | `mesh2step/ai/`, `mesh2step/ui/`, `pipeline.py`, `session.py`, `safe_worker.py`, `cli.py` | 离线 ONNX 分割推理与训练、CLI 命令行、Qt Fusion + VTK GPU/CPU 双视口工作台、三级进程隔离防闪退工作进程 |
+| **AI 与交互交付层** | `mesh2step/ui/`, `pipeline.py`, `session.py`, `safe_worker.py`, `cli.py` | 纯几何特征分割推理与训练、CLI 命令行、Qt Fusion + VTK GPU/CPU 双视口工作台、三级进程隔离防闪退工作进程 |
 
 ## 3. 端到端数据流
 
@@ -23,7 +23,7 @@ STL / OBJ / PLY / OFF / FBX
   ▼  [io.mesh_loader] 读取、去退化面、修洞、法向统一、可选去噪、尖锐边检测
 MeshData
   │
-  ▼  [geometry.segmentation / ai.onnx_segmenter] 特征边约束区域生长 + 相切拆分
+  ▼  [geometry.segmentation] 特征边约束区域生长 + 相切拆分
 FaceRegion[] + RAG
   │
   ▼  [geometry.fitting] 5 类解析基元拟合 + 法向一致性筛选 + 相邻共面平面合并

@@ -50,6 +50,7 @@ hiddenimports = [
     "mesh2step.pipeline",
     "mesh2step.cli",
     "mesh2step.ui.main_window",
+    "mesh2step.ui.viewport_common",
     "mesh2step.ui.vtk_viewport",
     "mesh2step.ui.batch_dialog",
     "scipy.optimize",

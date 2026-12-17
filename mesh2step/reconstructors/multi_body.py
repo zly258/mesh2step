@@ -407,14 +407,7 @@ def split_and_reconstruct_assembly(
         comp_mesh = kept_components[proto_idx]
         mesh_data = _trimesh_to_meshdata(comp_mesh, cfg)
 
-        if cfg.segmentation_backend == "ai":
-            from ..ai.onnx_segmenter import OnnxFaceSegmenter
-
-            regions, rag, _face_labels = OnnxFaceSegmenter(cfg.onnx_model_path).segment_mesh(
-                mesh_data, cfg
-            )
-        else:
-            regions, rag, _face_labels = segment_mesh(mesh_data, cfg)
+        regions, rag, _face_labels = segment_mesh(mesh_data, cfg)
 
         fits = {}
         for reg in regions:

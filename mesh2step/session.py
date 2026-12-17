@@ -116,11 +116,7 @@ class ReverseEngineeringSession:
         self.mesh = load_and_preprocess(path, self.cfg)
         if cancel_event and cancel_event.is_set(): raise RuntimeError('用户已取消任务')
         if progress_cb: progress_cb(20, '步骤 2/4：区域生长分割...')
-        if self.cfg.segmentation_backend == "ai":
-            from .ai.onnx_segmenter import OnnxFaceSegmenter
-            self.regions, self.rag, self.face_labels = OnnxFaceSegmenter(self.cfg.onnx_model_path).segment_mesh(self.mesh, self.cfg)
-        else:
-            self.regions, self.rag, self.face_labels = segment_mesh(self.mesh, self.cfg)
+        self.regions, self.rag, self.face_labels = segment_mesh(self.mesh, self.cfg)
         self.forced_types.clear()
         self._undo_stack.clear()
         self._redo_stack.clear()

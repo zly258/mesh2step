@@ -862,8 +862,6 @@ class MainWindow(QtWidgets.QMainWindow):
         cfg.enable_regularization = True
         cfg.enable_freeform_fallback = True
         cfg.step_export_style = "single_solid"
-        cfg.segmentation_backend = "traditional"
-        cfg.onnx_model_path = None
         return cfg
 
 

@@ -14,14 +14,12 @@ dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
     "trimesh>=4.0",
-    "onnxruntime>=1.16",
     "vtk>=9.2",
 ]
 
 [project.optional-dependencies]
 ocp = ["cadquery-ocp>=7.7.2,<8.1"]
 ui = ["PySide6>=6.5"]
-train = ["onnx>=1.16", "ml_dtypes>=0.4.0"]
 qa = ["matplotlib>=3.7"]
 dev = ["pytest>=7.0"]
 
@@ -32,7 +30,6 @@ mesh2step = "mesh2step.cli:main"
 include = ["mesh2step*"]
 
 [tool.setuptools.package-data]
-"mesh2step.ai" = ["models/*.onnx"]
 "mesh2step.ui" = ["logo.png"]
 
 [tool.pytest.ini_options]

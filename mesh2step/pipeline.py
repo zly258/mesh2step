@@ -68,11 +68,7 @@ def convert_mesh_to_step(
     t0 = time.perf_counter()
 
     mesh = load_and_preprocess(input_path, cfg)
-    if cfg.segmentation_backend == "ai":
-        from .ai.onnx_segmenter import OnnxFaceSegmenter
-        regions, rag, _face_labels = OnnxFaceSegmenter(cfg.onnx_model_path).segment_mesh(mesh, cfg)
-    else:
-        regions, rag, _face_labels = segment_mesh(mesh, cfg)
+    regions, rag, _face_labels = segment_mesh(mesh, cfg)
 
     fits = {}
     for reg in regions:
