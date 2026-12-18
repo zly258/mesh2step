@@ -44,6 +44,9 @@
 # 版本尚未打 tag 时：在当前 HEAD 打 tag 并推送后发布
 .\release.ps1 -Version 3.7.0 -CreateTag
 
+# 历史版本发布：tag 指向指定提交，且不抢占 GitHub 的 “Latest” 标记
+.\release.ps1 -Version 3.7.0 -ArchivePath dist\Mesh2STEP_v3.7.0_win64.7z -CreateTag -TagCommit c45fbf2 -NotLatest
+
 # 只预览计划动作，不改动远端
 .\release.ps1 -Version 3.8.0 -DryRun
 ```
@@ -78,11 +81,14 @@ gh release view v3.8.0 --json assets --jq '.assets[].name'
 | 步骤 | 行为 | 失败处理 |
 |---|---|---|
 | 1 | 校验 `.7z` 存在、命名合规，计算 SHA256 | 直接抛错终止 |
-| 2 | 确认远端 tag `v<version>` 存在；`-CreateTag` 时在当前 HEAD 打 tag 并推送 | tag 缺失且未加 `-CreateTag` 时终止并提示 |
-| 3 | Release 不存在则创建（标题 `Mesh2STEP v<version>`，说明含用法与 SHA256） | 终止 |
-| 4 | 上传 `.7z`（`--clobber` 覆盖同名附件） | 终止 |
+| 2 | 确认远端 tag `v<version>` 存在；`-CreateTag` 时打 tag（`-TagCommit` 指定提交，缺省 HEAD）并推送 | tag 缺失且未加 `-CreateTag` 时终止并提示 |
+| 3 | Release 不存在则创建、存在则更新（标题 `Mesh2STEP v<version>`，说明含用法与 SHA256） | 终止 |
+| 4 | 上传 `.7z`（`--clobber` 覆盖同名附件；同名且大小一致时跳过重复上传） | 终止 |
 | 5 | 删除该 Release 上**除 `.7z` 外**的全部附件（`-KeepExtraAssets` 可临时豁免，仅供调试） | 单个删除失败即终止 |
 | 6 | 复核附件列表：数量必须为 1 且为该 `.7z`，否则判定发布失败 | 抛错终止 |
+
+标记策略：新版本发布用 `-MakeLatest` 显式标记为 GitHub “Latest”；历史版本补发布必须带 `-NotLatest`
+（创建时 `--latest=false`），避免旧版本抢占 `releases/latest` 徽章。
 
 ## 5. 发布完成标准（DoD 自检清单）
 
