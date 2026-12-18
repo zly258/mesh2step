@@ -98,11 +98,27 @@ python -m mesh2step batch ./stl_dir ./stp_out
 .\package.ps1 -Fast
 ```
 
+### 发布规范（Release 附件治理）
+
+**每个 GitHub Release 只允许存在一个附件 —— 打包 EXE 的 `.7z`**（命名 `Mesh2STEP_v<version>_win64.7z`）。
+`changes.zip`、`source.zip`、`SHA256SUMS.txt` 等冗余附件一律不再上传，SHA256 改为写入 Release 说明文本。
+
+```powershell
+# 一键发布：上传 7z → 删除历史多余附件 → 复核附件数必须为 1
+.\release.ps1 -Version 3.8.0
+
+# 版本尚未打 tag 时，在当前 HEAD 打 tag 并推送后发布
+.\release.ps1 -Version 3.7.0 -CreateTag
+```
+
+完整规范、历史 Release 整改台账与发布自检清单见 [docs/RELEASE_PROCESS.md](./docs/RELEASE_PROCESS.md)。
+
 ## 文档导航
 
 | 主题 | 内容说明 | 文档链接 |
 |---|---|---|
 | 版本更新日志 | 各版本算法升级、UI 优化与打包瘦身记录 | [CHANGELOG.md](./CHANGELOG.md) |
+| 发布规范 | Release 附件治理（只保留打包 EXE 的 7z）与发布自检清单 | [docs/RELEASE_PROCESS.md](./docs/RELEASE_PROCESS.md) |
 | 开源许可证 | GNU General Public License v3.0 完整协议文本 | [LICENSE](./LICENSE) |
 | 项目依赖清单 | Python 运行时依赖说明 | [requirements.txt](./requirements.txt) |
 | PyInstaller 精简配置 | Windows 独立可执行文件按需裁剪配置 | [packaging/mesh2step.spec](./packaging/mesh2step.spec) |

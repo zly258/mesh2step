@@ -10,6 +10,10 @@
 ### Added
 - `tests/test_v38_upgrades.py` covering Unicode OCCT path roundtrips, bounded triangle simplification, vectorized faceted B-Rep fallback, and small-scale sewing guard.
 
+### Changed
+- **Release 附件规范收敛（发布流程）**：每个 GitHub Release **只保留一个附件 —— 打包 EXE 的 `.7z`**（`Mesh2STEP_v<version>_win64.7z`）；`changes.zip` / `source.zip` / `SHA256SUMS.txt` 等冗余附件一律删除，SHA256 改为写入 Release 说明文本。新增 `release.ps1`（上传 → 清理多余附件 → 复核附件数为 1）与 `docs/RELEASE_PROCESS.md`（规范正文 + 历史 Release 整改台账 + 发布自检清单）；历史版本 `v3.6.0` / `v3.7.0` / `v3.8.0` 已按规范统一为「仅 7z」附件。
+- **打包脚本健壮性 (`package.ps1`)**：保留调用方 `PYTHONPATH`、并在 PyInstaller 分析前预检 `setuptools` 发行元数据（缺失时自动回退到本地 `.tmp\pylibs`，否则给出可执行修复指引），避免精简 conda 环境因 `hook-setuptools.py` 崩溃导致打包中断。
+
 ## [3.7.0] - 2026-12-16
 ### P0 崩溃缺陷修复、有机面 8x 提速、多体实例化与格式扩展
 - **修复 6 处运行时缺陷**：

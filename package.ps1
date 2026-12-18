@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Build Mesh2STEP standalone Windows executable (.exe) via PyInstaller and package into a .7z archive.
 .EXAMPLE
@@ -82,7 +82,25 @@ print('      Icon generated:', r'$IcoFile')
 
 # 4. Run PyInstaller
 Write-Host "[4/5] Building standalone Mesh2STEP.exe via PyInstaller..." -ForegroundColor Yellow
-$env:PYTHONPATH = $ProjectRoot
+$env:PYTHONPATH = if ($env:PYTHONPATH) { "$ProjectRoot;$env:PYTHONPATH" } else { $ProjectRoot }
+
+# PyInstaller >= 6 loads hook-setuptools.py during analysis and aborts with
+# "TypeError: '<' not supported between instances of 'NoneType' and 'tuple'"
+# when the interpreter ships setuptools without its distribution metadata
+# (common in slimmed conda environments).  Recover with a workspace-scoped
+# setuptools install before handing over to PyInstaller.
+& $PythonExe -c "import importlib.metadata as m; m.version('setuptools')" 2>$null | Out-Null
+$setuptoolsReady = ($LASTEXITCODE -eq 0)
+if (-not $setuptoolsReady) {
+    $FallbackSite = Join-Path $ProjectRoot ".tmp\pylibs"
+    if (Test-Path (Join-Path $FallbackSite "setuptools")) {
+        Write-Host "      setuptools metadata missing; using local fallback $FallbackSite" -ForegroundColor DarkYellow
+        $env:PYTHONPATH = "$FallbackSite;$env:PYTHONPATH"
+    } else {
+        throw "缺少 setuptools 元数据，PyInstaller 无法加载 hook-setuptools.py。请执行：$PythonExe -m pip install setuptools"
+    }
+}
+
 $pyiArgs = @("-m", "PyInstaller", "--noconfirm")
 if (-not $SkipClean) { $pyiArgs += "--clean" }
 $pyiArgs += $SpecFile

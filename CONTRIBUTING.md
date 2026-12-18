@@ -25,3 +25,14 @@ python -m compileall -q mesh2step tests scripts
 # 2. 运行单元测试
 PYTHONPATH=. QT_QPA_PLATFORM=offscreen pytest tests/ -q
 ```
+
+## 发布规范（Release 附件治理）
+
+- **每个 GitHub Release 只保留一个附件：打包 EXE 的 `.7z`**（`Mesh2STEP_v<version>_win64.7z`）；
+- 禁止上传 `changes.zip` / `source.zip` / `SHA256SUMS.txt` / 独立 `.exe` 等冗余附件，SHA256 写入 Release 说明文本；
+- 发布统一走 `release.ps1`（自动完成「上传 → 清理多余附件 → 复核附件数为 1」）：
+  ```powershell
+  .\package.ps1                 # 打包，产出 dist\Mesh2STEP_v<version>_win64.7z
+  .\release.ps1 -Version 3.8.0  # 发布并强制执行附件规范
+  ```
+- 完整规范与历史 Release 整改台账见 [docs/RELEASE_PROCESS.md](./docs/RELEASE_PROCESS.md)。
