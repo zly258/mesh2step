@@ -53,8 +53,11 @@ def _read_step_shape(path: Path):
     else:
         from OCP.STEPControl import STEPControl_Reader
 
+    from ..core.occ_compat import ascii_temp_read_path
+
     reader = STEPControl_Reader()
-    status = reader.ReadFile(str(path))
+    with ascii_temp_read_path(path, prefix="mesh2step_step_in_") as safe_p:
+        status = reader.ReadFile(str(safe_p))
     if status != IFSelect_RetDone:
         raise RuntimeError(f"无法读取 STEP 文件：{path.name} (status={status})")
     reader.TransferRoots()

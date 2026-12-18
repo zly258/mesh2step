@@ -123,7 +123,9 @@ def generate_benchmark_suite(
 
         writer = STEPControl_Writer()
         writer.Transfer(shape, STEPControl_AsIs)
-        status = writer.Write(str(step_path))
+        from .core.occ_compat import ascii_temp_write_path
+        with ascii_temp_write_path(step_path, prefix="mesh2step_bench_") as _tmp_stp:
+            status = writer.Write(str(_tmp_stp))
         if status != IFSelect_RetDone:
             raise RuntimeError(f"Failed writing GT STEP {step_path}")
 
@@ -135,7 +137,9 @@ def generate_benchmark_suite(
             stl_writer.SetASCIIMode(False)
         else:
             stl_writer.ASCIIMode = False
-        stl_writer.Write(shape, str(stl_path))
+        from .core.occ_compat import ascii_temp_write_path
+        with ascii_temp_write_path(stl_path, prefix="mesh2step_stl_") as _tmp_stl:
+            stl_writer.Write(shape, str(_tmp_stl))
 
         props = GProp_GProps()
         volume_properties(shape, props)

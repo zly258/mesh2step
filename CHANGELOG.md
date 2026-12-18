@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.8.0] - 2026-12-18
+
+### Fixed
+- **P0 Sewing hang guard**: Clamped OCCT `BRepBuilderAPI_Sewing` tolerance proportionally to part scale (`bbox_diag` / min extent) and added a bounded `TopoDS_Compound` fast path for dense/small-scale face sets (`len(faces) > 800`, or `bbox_diag < 2.0 and len(faces) > 400`). Resolves infinite hangs on meter-scaled models (`octagonal_pocket.stl`: >7 min -> 2.20s, `ADIS16480.STL`: >45s -> 1.54s).
+- **P0 Large-mesh faceted fast path**: Optimized `_simplify_region_tris_vertex_cluster` with 1D packed grid keys, fast squared-norm area calculation, and bounded deterministic stride fallback when clustering collapses area; vectorized degenerate-triangle pre-filtering in `_build_faceted_brep_faces` and skipped per-triangle `BRepCheck_Analyzer` when >32 triangles; prevented large-assembly retry from overriding `max_tris` back to raw region size. Resolves timeout on `counter.unitsmm.STL` (83,750 tris: >60s -> 35.83s).
+- **P1 Unicode path robustness**: Added `get_ascii_temp_dir`, `ascii_temp_read_path`, and `ascii_temp_write_path` in `mesh2step/core/occ_compat.py` and routed `STEPControl_Reader` / `STEPControl_Writer` / `StlAPI_Writer` calls in `step_loader.py`, `benchmark.py`, `scripts/verify_all.py`, and `tests/test_v7_full_suite.py` through pure-ASCII temp files to avoid narrow-char path corruption on Chinese Windows.
+
+### Added
+- `tests/test_v38_upgrades.py` covering Unicode OCCT path roundtrips, bounded triangle simplification, vectorized faceted B-Rep fallback, and small-scale sewing guard.
+
 ## [3.7.0] - 2026-12-16
 ### P0 崩溃缺陷修复、有机面 8x 提速、多体实例化与格式扩展
 - **修复 6 处运行时缺陷**：

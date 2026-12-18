@@ -307,3 +307,88 @@ def bbox_bounds(box) -> tuple[float, float, float, float, float, float]:
         )
     xmin, ymin, zmin, xmax, ymax, zmax = box.Get()
     return float(xmin), float(ymin), float(zmin), float(xmax), float(ymax), float(zmax)
+
+
+def get_ascii_temp_dir(fallback_file: str | None = None) -> str:
+    """Return a writable pure-ASCII temp directory so OCCT narrow-char C++ fopen never mangles Unicode paths."""
+    import os as _os
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+
+    tmp_dir = _tempfile.gettempdir()
+    if str(tmp_dir).isascii():
+        return tmp_dir
+    cands = []
+    if fallback_file:
+        cands.append(str(_Path(fallback_file).resolve().parent))
+    sys_root = _os.environ.get("SystemRoot", "")
+    if sys_root:
+        cands.append(sys_root + "\\Temp")
+    for cand in cands:
+        if cand and _Path(cand).exists() and str(cand).isascii():
+            return cand
+    return tmp_dir
+
+
+def ascii_temp_read_path(path, prefix: str = "mesh2step_read_"):
+    """Context manager yielding a pure-ASCII Path copy when reading non-ASCII/Unicode paths via OCCT."""
+    import contextlib as _cl
+    import os as _os
+    import shutil as _shutil
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+
+    @_cl.contextmanager
+    def _cm():
+        src = _Path(path)
+        if str(src).isascii():
+            yield src
+            return
+        tmp_dir = get_ascii_temp_dir(__file__)
+        fd, tmp_name = _tempfile.mkstemp(prefix=prefix, suffix=src.suffix or ".tmp", dir=tmp_dir)
+        _os.close(fd)
+        tmp_p = _Path(tmp_name)
+        try:
+            _shutil.copy2(str(src), str(tmp_p))
+            yield tmp_p
+        finally:
+            if tmp_p.exists():
+                try:
+                    tmp_p.unlink()
+                except OSError:
+                    pass
+
+    return _cm()
+
+
+def ascii_temp_write_path(dest, prefix: str = "mesh2step_write_"):
+    """Context manager yielding a pure-ASCII temp Path to write via OCCT, then moving atomically to `dest`."""
+    import contextlib as _cl
+    import os as _os
+    import shutil as _shutil
+    import tempfile as _tempfile
+    from pathlib import Path as _Path
+
+    @_cl.contextmanager
+    def _cm():
+        dst = _Path(dest)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if str(dst).isascii():
+            yield dst
+            return
+        tmp_dir = get_ascii_temp_dir(__file__)
+        fd, tmp_name = _tempfile.mkstemp(prefix=prefix, suffix=dst.suffix or ".tmp", dir=tmp_dir)
+        _os.close(fd)
+        tmp_p = _Path(tmp_name)
+        try:
+            yield tmp_p
+            if tmp_p.exists():
+                _shutil.move(str(tmp_p), str(dst))
+        finally:
+            if tmp_p.exists():
+                try:
+                    tmp_p.unlink()
+                except OSError:
+                    pass
+
+    return _cm()

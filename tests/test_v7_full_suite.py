@@ -132,7 +132,9 @@ def _export_occ_to_stl(shape, path: Path, lin: float = 0.05, ang: float = 0.15) 
         writer.SetASCIIMode(False)
     else:
         writer.ASCIIMode = False
-    writer.Write(shape, str(path))
+    from mesh2step.core.occ_compat import ascii_temp_write_path
+    with ascii_temp_write_path(path, prefix="mesh2step_test_stl_") as _tmp_stl:
+        writer.Write(shape, str(_tmp_stl))
     return path
 
 

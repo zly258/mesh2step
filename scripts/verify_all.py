@@ -286,7 +286,9 @@ def _export_occ_shape_to_stl(shape, stl_path: Path, lin_defl: float = 0.05, ang_
         writer.SetASCIIMode(False)
     else:
         writer.ASCIIMode = False
-    writer.Write(shape, str(stl_path))
+    from mesh2step.core.occ_compat import ascii_temp_write_path
+    with ascii_temp_write_path(stl_path, prefix="mesh2step_vfy_") as _tmp_stl:
+        writer.Write(shape, str(_tmp_stl))
 
 
 def _inspect_step_surfaces(step_path: Path) -> dict[str, Any]:
@@ -325,7 +327,9 @@ def _inspect_step_surfaces(step_path: Path) -> dict[str, Any]:
         from OCP.STEPControl import STEPControl_Reader
 
     reader = STEPControl_Reader()
-    status = reader.ReadFile(str(step_path))
+    from mesh2step.core.occ_compat import ascii_temp_read_path
+    with ascii_temp_read_path(step_path, prefix="mesh2step_vfy_") as _tmp_stp:
+        status = reader.ReadFile(str(_tmp_stp))
     if status != IFSelect_RetDone:
         return {"ok": False, "error": f"STEP ReadFile failed ({status})"}
     n_roots = reader.TransferRoots()

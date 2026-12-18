@@ -38,54 +38,90 @@ def _simplify_region_tris_vertex_cluster(
     target_tris: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Fast deterministic spatial vertex-clustering to keep huge freeform regions CAD-openable in STEP."""
-    if len(tris) <= target_tris:
+    n_in = len(tris)
+    if n_in <= target_tris:
         return verts, tris
+    # For extremely dense single regions, pre-bound with deterministic stride sampling when clustering fails
+    target_tris = max(4, int(target_tris))
     used_v = np.unique(tris.ravel())
     pts = verts[used_v]
     pmin = pts.min(axis=0)
     span = np.maximum(pts.max(axis=0) - pmin, 1e-6)
-    # Choose grid resolution proportional to sqrt(target_tris)
-    ratio = np.sqrt(target_tris / max(len(tris), 1))
+    ratio = np.sqrt(target_tris / max(n_in, 1))
     diag = float(np.linalg.norm(span))
-    # Estimate initial cell size from average edge length scaled by 1/ratio
-    e0 = np.linalg.norm(verts[tris[:, 1]] - verts[tris[:, 0]], axis=1)
-    mean_e = max(float(np.median(e0)), diag * 1e-4)
+    e0_vec = verts[tris[:, 1]] - verts[tris[:, 0]]
+    e0_sq = np.einsum("ij,ij->i", e0_vec, e0_vec)
+    mean_e = max(float(np.sqrt(max(float(np.median(e0_sq)), 0.0))), diag * 1e-4)
     cell = mean_e / max(ratio, 0.05)
 
+    def _fast_area(v: np.ndarray, t: np.ndarray) -> float:
+        if len(t) == 0:
+            return 0.0
+        c = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+        return float(0.5 * np.sum(np.sqrt(np.maximum(np.einsum("ij,ij->i", c, c), 0.0))))
+
+    def _bounded_fallback() -> tuple[np.ndarray, np.ndarray]:
+        if n_in > target_tris * 2:
+            idx = np.linspace(0, n_in - 1, target_tris, dtype=np.int64)
+            return verts, tris[idx]
+        return verts, tris
+
+    v2c = np.full(len(verts), -1, dtype=np.int64)
+    c_pts = verts
+    new_tris = tris
     for _ in range(4):
-        q = np.floor((verts[used_v] - pmin) / max(cell, 1e-6)).astype(np.int64)
-        # Pack 3D grid cell into unique key
-        uniq_q, inv = np.unique(q, axis=0, return_inverse=True)
-        # Compute centroid per cluster
-        n_c = len(uniq_q)
+        inv_cell = 1.0 / max(cell, 1e-6)
+        q = np.floor((pts - pmin) * inv_cell).astype(np.int64)
+        # Fast 1D packed key instead of slow row-wise np.unique(axis=0)
+        q_max = np.maximum(q.max(axis=0) + 1, 1)
+        if int(q_max[0]) * int(q_max[1]) * int(q_max[2]) < (1 << 60):
+            keys = q[:, 0] * (q_max[1] * q_max[2]) + q[:, 1] * q_max[2] + q[:, 2]
+            uniq_k, inv = np.unique(keys, return_inverse=True)
+            n_c = len(uniq_k)
+        else:
+            uniq_q, inv = np.unique(q, axis=0, return_inverse=True)
+            n_c = len(uniq_q)
+
         c_pts = np.zeros((n_c, 3), dtype=np.float64)
         counts = np.bincount(inv, minlength=n_c).astype(np.float64)
         np.add.at(c_pts, inv, pts)
         c_pts /= np.maximum(counts[:, None], 1.0)
-        # Map global vertex indices -> cluster indices
-        v2c = np.full(len(verts), -1, dtype=np.int64)
+
         v2c[used_v] = inv
         new_tris = v2c[tris]
-        # Drop degenerate triangles (where >=2 vertices merged into same cluster)
-        valid = (new_tris[:, 0] != new_tris[:, 1]) & (new_tris[:, 1] != new_tris[:, 2]) & (new_tris[:, 0] != new_tris[:, 2])
+        valid = (
+            (new_tris[:, 0] != new_tris[:, 1])
+            & (new_tris[:, 1] != new_tris[:, 2])
+            & (new_tris[:, 0] != new_tris[:, 2])
+        )
         new_tris = new_tris[valid]
         if len(new_tris) > 0:
-            # Deduplicate identical triangles
             sorted_t = np.sort(new_tris, axis=1)
-            _, keep_idx = np.unique(sorted_t, axis=0, return_index=True)
+            if n_c < 2000000:
+                tkeys = sorted_t[:, 0] * (n_c * n_c) + sorted_t[:, 1] * n_c + sorted_t[:, 2]
+                _, keep_idx = np.unique(tkeys, return_index=True)
+            else:
+                _, keep_idx = np.unique(sorted_t, axis=0, return_index=True)
             new_tris = new_tris[np.sort(keep_idx)]
         if len(new_tris) <= int(target_tris * 1.4) or len(new_tris) <= 12:
-            # Guard against collapsing thin plates/handrails: verify simplified area >= 80% of original
-            orig_a = float(0.5 * np.sum(np.linalg.norm(np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]]), axis=1)))
-            new_a = float(0.5 * np.sum(np.linalg.norm(np.cross(c_pts[new_tris[:, 1]] - c_pts[new_tris[:, 0]], c_pts[new_tris[:, 2]] - c_pts[new_tris[:, 0]]), axis=1))) if len(new_tris) > 0 else 0.0
-            if len(new_tris) == 0 or (orig_a > 1e-6 and new_a < orig_a * 0.80):
-                return verts, tris
+            if len(new_tris) == 0:
+                return _bounded_fallback()
+            orig_a = _fast_area(verts, tris)
+            new_a = _fast_area(c_pts, new_tris)
+            if orig_a > 1e-6 and new_a < orig_a * 0.80:
+                return _bounded_fallback()
             return c_pts, new_tris
         cell *= 1.45
-    orig_a = float(0.5 * np.sum(np.linalg.norm(np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]]), axis=1)))
-    new_a = float(0.5 * np.sum(np.linalg.norm(np.cross(c_pts[new_tris[:, 1]] - c_pts[new_tris[:, 0]], c_pts[new_tris[:, 2]] - c_pts[new_tris[:, 0]]), axis=1))) if len(new_tris) > 0 else 0.0
-    if len(new_tris) == 0 or (orig_a > 1e-6 and new_a < orig_a * 0.80):
-        return verts, tris
+
+    if len(new_tris) == 0:
+        return _bounded_fallback()
+    orig_a = _fast_area(verts, tris)
+    new_a = _fast_area(c_pts, new_tris)
+    if orig_a > 1e-6 and new_a < orig_a * 0.80:
+        return _bounded_fallback()
+    if len(new_tris) > target_tris * 2:
+        idx = np.linspace(0, len(new_tris) - 1, target_tris, dtype=np.int64)
+        new_tris = new_tris[idx]
     return c_pts, new_tris
 
 
@@ -1251,27 +1287,45 @@ def _build_faceted_brep_faces(
     if len(tris) > max_tris:
         verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris)
 
+    # Vectorized degenerate-triangle pre-filter (avoids 4x per-triangle np.linalg.norm/cross overhead)
+    p0_arr = verts[tris[:, 0]]
+    p1_arr = verts[tris[:, 1]]
+    p2_arr = verts[tris[:, 2]]
+    e1 = p1_arr - p0_arr
+    e2 = p2_arr - p0_arr
+    e3 = p2_arr - p1_arr
+    cross = np.cross(e1, e2)
+    valid_mask = (
+        (np.einsum("ij,ij->i", e1, e1) >= 1e-10)
+        & (np.einsum("ij,ij->i", e2, e2) >= 1e-10)
+        & (np.einsum("ij,ij->i", e3, e3) >= 1e-10)
+        & (np.einsum("ij,ij->i", cross, cross) >= 1e-16)
+    )
+    if not np.any(valid_mask):
+        return []
+    p0_list = p0_arr[valid_mask].tolist()
+    p1_list = p1_arr[valid_mask].tolist()
+    p2_list = p2_arr[valid_mask].tolist()
+    check_each = len(p0_list) <= 32
+
     out_faces: list[TopoDS_Shape] = []
-    for tri in tris:
-        p0 = verts[tri[0]]
-        p1 = verts[tri[1]]
-        p2 = verts[tri[2]]
-        e1 = p1 - p0
-        e2 = p2 - p0
-        e3 = p2 - p1
-        if (
-            float(np.linalg.norm(e1)) < 1e-5
-            or float(np.linalg.norm(e2)) < 1e-5
-            or float(np.linalg.norm(e3)) < 1e-5
-            or float(np.linalg.norm(np.cross(e1, e2))) < 1e-8
-        ):
-            continue
-        poly = BRepBuilderAPI_MakePolygon(_to_pnt(p0), _to_pnt(p1), _to_pnt(p2), True)
+    if BACKEND == "pythonocc-core":
+        from OCC.Core.gp import gp_Pnt as _gp_Pnt
+    else:
+        from OCP.gp import gp_Pnt as _gp_Pnt
+    for a, b, c in zip(p0_list, p1_list, p2_list):
+        poly = BRepBuilderAPI_MakePolygon(
+            _gp_Pnt(a[0], a[1], a[2]),
+            _gp_Pnt(b[0], b[1], b[2]),
+            _gp_Pnt(c[0], c[1], c[2]),
+            True,
+        )
         if not poly.IsDone():
             continue
         mf = BRepBuilderAPI_MakeFace(poly.Wire(), True)
         if mf.IsDone():
             f_tri = mf.Face()
-            if BRepCheck_Analyzer(f_tri).IsValid():
-                out_faces.append(f_tri)
+            if f_tri is not None and not f_tri.IsNull():
+                if (not check_each) or BRepCheck_Analyzer(f_tri).IsValid():
+                    out_faces.append(f_tri)
     return out_faces

@@ -91,7 +91,7 @@ python -m mesh2step batch ./stl_dir ./stp_out
 项目内置 `package.ps1` 一键打包脚本（基于精简版 `packaging/mesh2step.spec`）：
 
 ```powershell
-# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.7.0_win64.7z
+# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.8.0_win64.7z
 .\package.ps1
 
 # 日常改代码快速增量打包（复用 PyInstaller 缓存 + 快速 7z 压缩）

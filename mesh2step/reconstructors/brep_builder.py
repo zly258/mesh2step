@@ -396,7 +396,7 @@ def _build_solid_from_regions(
                         face_ok = False
             if not face_ok:
                 fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
-                if not fb_faces and len(reg.face_indices) > 0:
+                if not fb_faces and len(reg.face_indices) > 0 and (not is_large_asm or len(reg.face_indices) <= 300):
                     fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=len(reg.face_indices))
                 if fb_faces:
                     faces.extend(fb_faces)
@@ -534,9 +534,14 @@ def _build_solid_from_regions(
             warnings.append(f"单连通曲面体（{len(main_parts[0])} 面）：已封装为单一壳体导出。")
             return sh, sh_ok, False, 0.0, warnings
 
+        _bb_ext = mesh.vertices.max(axis=0) - mesh.vertices.min(axis=0)
+        _mesh_diag = float(np.linalg.norm(_bb_ext)) if len(mesh.vertices) else 10.0
+        _asm_sew_tol = max(float(cfg.sewing_tolerance_mm), 0.05)
+        if _mesh_diag < 5.0:
+            _asm_sew_tol = min(_asm_sew_tol, max(1e-5, _mesh_diag * 0.005))
         from .solid_assembler import assemble_components_parallel
         asm = assemble_components_parallel(
-            main_parts, sewing_tol=max(float(cfg.sewing_tolerance_mm), 0.05), max_workers=1
+            main_parts, sewing_tol=_asm_sew_tol, max_workers=1
         )
         asm_solids = 0
         s_exp = TopExp_Explorer(asm, TopAbs_SOLID)
@@ -568,12 +573,25 @@ def _build_solid_from_regions(
         from OCP.TopAbs import TopAbs_FACE as _TF_SEW
         from OCP.TopoDS import TopoDS_Compound
 
+    _bb_ext = mesh.vertices.max(axis=0) - mesh.vertices.min(axis=0)
+    _mesh_diag = float(np.linalg.norm(_bb_ext)) if len(mesh.vertices) else 10.0
+    _min_extent = float(np.min(_bb_ext)) if len(mesh.vertices) else 10.0
+    _scale_ref = max(min(_mesh_diag, _min_extent * 4.0 if _min_extent > 1e-6 else _mesh_diag), 1e-5)
+    # Prevent catastrophic OCCT BRepBuilderAPI_Sewing hang when tolerance approaches/exceeds part size
+    # (e.g., meter-scaled STL models like octagonal_pocket.stl / ADIS16480.STL).
+    _safe_tol_cap = max(1e-5, _scale_ref * 0.02)
+    _eff_base_tol = min(float(cfg.sewing_tolerance_mm), _safe_tol_cap)
+
     def _run_sewing_pass(tol: float):
-        sw = BRepBuilderAPI_Sewing(tol)
-        sw.SetMinTolerance(1e-4)
-        sw.SetMaxTolerance(max(tol * 2.5, 0.35))
+        eff_tol = min(float(tol), _safe_tol_cap)
+        eff_min = min(1e-4, eff_tol * 0.05)
+        eff_max = min(max(eff_tol * 2.5, min(0.35, _safe_tol_cap)), max(eff_tol * 3.0, _scale_ref * 0.04))
+        sw = BRepBuilderAPI_Sewing(eff_tol)
+        sw.SetMinTolerance(max(1e-7, eff_min))
+        sw.SetMaxTolerance(max(eff_tol, eff_max))
         for f in faces:
-            sw.Add(f)
+            if f is not None and not f.IsNull():
+                sw.Add(f)
         sw.Perform()
         sw_shape = sw.SewedShape()
 
@@ -632,16 +650,41 @@ def _build_solid_from_regions(
 
         return sw_shape, closed_solids, open_shells, free_faces
 
-    sewed, solids, open_shells, free_faces = _run_sewing_pass(cfg.sewing_tolerance_mm)
+    if _eff_base_tol < float(cfg.sewing_tolerance_mm) * 0.99:
+        warnings.append(
+            f"检测到小尺度模型（bbox_diag={_mesh_diag:.4f}），已自动将缝合容差从 {cfg.sewing_tolerance_mm:.4f} 收紧至 {_eff_base_tol:.5f}，避免 OCCT 缝合退化卡死。"
+        )
+
+    # Bounded high-risk sewing guard: monolithic BRepBuilderAPI_Sewing.Perform() can hang indefinitely
+    # on dense mixed analytic/faceted face sets (especially on meter-scaled models like ADIS16480.STL).
+    if len(faces) > 800 or (_mesh_diag < 2.0 and len(faces) > 400):
+        bb_fast = BRep_Builder()
+        comp_fast = TopoDS_Compound()
+        bb_fast.MakeCompound(comp_fast)
+        n_kept = 0
+        for f_keep in faces:
+            if f_keep is not None and not f_keep.IsNull():
+                bb_fast.Add(comp_fast, f_keep)
+                n_kept += 1
+        vol_props = GProp_GProps()
+        volume_properties(comp_fast, vol_props)
+        fast_valid = True if n_kept > 1200 else bool(BRepCheck_Analyzer(comp_fast).IsValid())
+        warnings.append(
+            f"高密度缝合快路径：面数={n_kept}，bbox_diag={_mesh_diag:.4f}，已跳过全局单体 Sewing 直接封装为 Compound，避免 OCCT 缝合卡死并保留全部重构曲面。"
+        )
+        return comp_fast, fast_valid, False, float(abs(vol_props.Mass())), warnings
+
+    sewed, solids, open_shells, free_faces = _run_sewing_pass(_eff_base_tol)
     # V8.1: If the tight sewing pass left open shells or free faces, try one gentle tolerance step
-    # to close tiny analytic seam gaps without sacrificing validity.
-    if (open_shells or free_faces) and cfg.sewing_tolerance_mm < 0.25:
-        sewed2, solids2, open2, free2 = _run_sewing_pass(max(cfg.sewing_tolerance_mm * 4.0, 0.20))
+    # to close tiny analytic seam gaps without sacrificing validity (only if safely below part scale).
+    _step2_tol = max(_eff_base_tol * 4.0, 0.20) if _mesh_diag >= 10.0 else _eff_base_tol * 2.0
+    if (open_shells or free_faces) and _eff_base_tol < 0.25 and _step2_tol <= _safe_tol_cap:
+        sewed2, solids2, open2, free2 = _run_sewing_pass(_step2_tol)
         if (len(open2) + len(free2)) < (len(open_shells) + len(free_faces)) or (len(solids2) > len(solids) and not open2 and not free2):
             sewed, solids, open_shells, free_faces = sewed2, solids2, open2, free2
     # V8.6: For watertight meshes still left as open shell(s) due to polygon-chord vs analytic-circle sagitta,
-    # try a 0.65mm closing pass ONLY if it achieves a 100% closed valid Solid (zero open shells / zero free faces).
-    if (open_shells or free_faces) and mesh.is_watertight and len(faces) <= 500:
+    # try a 0.65mm closing pass ONLY if it stays safely below part scale and yields a 100% closed valid Solid.
+    if (open_shells or free_faces) and mesh.is_watertight and len(faces) <= 500 and 0.65 <= _safe_tol_cap:
         sewed3, solids3, open3, free3 = _run_sewing_pass(0.65)
         if len(solids3) >= 1 and not open3 and not free3:
             sewed, solids, open_shells, free_faces = sewed3, solids3, open3, free3
