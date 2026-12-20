@@ -1,6 +1,6 @@
 # mesh2step 重建算法与原理
 
-本文档系统阐述 `mesh2step`（v3.8.0，Python + OpenCascade `OCP`（cadquery-ocp））将离散三角网格（STL / OBJ / 3MF / FBX / PLY / OFF / GLTF）逆向重建为参数化 B-Rep STEP 实体的完整算法管线、数学原理、数据结构、降级回退策略与崩溃隔离机制。
+本文档系统阐述 `mesh2step`（v3.9.0，Python + OpenCascade `OCP`（cadquery-ocp））将离散三角网格（STL / OBJ / 3MF / FBX / PLY / OFF / GLTF）逆向重建为参数化 B-Rep STEP 实体的完整算法管线、数学原理、数据结构、降级回退策略与崩溃隔离机制。
 
 ---
 

@@ -55,7 +55,7 @@ from .brep_builder import reconstruct_brep
 def _extract_brep_triangulation(
     shape: TopoDS_Shape,
     linear_deflection: float = 0.05,
-    angular_deflection: float = 0.5,
+    angular_deflection: float = 0.18,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Tessellate an OCCT shape and return concatenated (vertices, triangles) arrays."""
     mesher = BRepMesh_IncrementalMesh(
@@ -231,12 +231,13 @@ def fast_brep_deviation_kdtree(
     e3 = np.linalg.norm(a - c, axis=1)
     max_edge = np.maximum(np.maximum(e1, e2), e3)
     bbox_diag = float(np.linalg.norm(tri_verts.max(axis=0) - tri_verts.min(axis=0)))
-    large_thresh = max(linear_deflection * 30.0, bbox_diag * 0.04)
+    large_thresh = max(linear_deflection * 20.0, bbox_diag * 0.025)
     large_idx = np.flatnonzero(max_edge > large_thresh)
     if len(large_idx) > 0:
         la, lb, lc = a[large_idx], b[large_idx], c[large_idx]
-        # 4x4 uniform barycentric lattice (excluding vertices already in tri_verts)
-        steps = 4
+        # Adaptive uniform barycentric lattice so large planar faces never miss nearby queries
+        max_large_e = float(np.max(max_edge[large_idx]))
+        steps = int(min(12, max(6, np.ceil(max_large_e / max(bbox_diag * 0.04, 1e-3)))))
         for i in range(steps + 1):
             for j in range(steps + 1 - i):
                 k_idx = steps - i - j
@@ -250,7 +251,7 @@ def fast_brep_deviation_kdtree(
     ref_owners = np.concatenate(owner_chunks)
 
     tree = cKDTree(ref_pts)
-    k = min(4, len(ref_pts))
+    k = min(8, len(ref_pts))
     _, nn_idx = tree.query(pts, k=k, workers=1)
     if k == 1:
         nn_idx = nn_idx[:, None]

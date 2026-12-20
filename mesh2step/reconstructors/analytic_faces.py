@@ -110,6 +110,62 @@ def _project_point_onto_fit(p: np.ndarray, fit: PrimitiveFit) -> np.ndarray:
     return p
 
 
+def _project_points_onto_fit_vec(pts: np.ndarray, fit: PrimitiveFit) -> np.ndarray:
+    """Vectorized orthogonal projection of (K, 3) points onto an analytic PrimitiveFit."""
+    fp = fit.params
+    if fit.ptype == PrimitiveType.PLANE:
+        n = fp["normal"]
+        d = (pts - fp["origin"]) @ n
+        return pts - d[:, None] * n[None, :]
+    if fit.ptype == PrimitiveType.SPHERE:
+        c = fp["center"]
+        r = float(fp["radius"])
+        v = pts - c
+        d = np.linalg.norm(v, axis=1, keepdims=True)
+        return np.where(d > 1e-12, c + v * (r / np.maximum(d, 1e-12)), pts)
+    if fit.ptype == PrimitiveType.CYLINDER:
+        o = fp["origin"]
+        a = fp["axis"]
+        r = float(fp["radius"])
+        rel = pts - o
+        h = rel @ a
+        rad = rel - h[:, None] * a[None, :]
+        d = np.linalg.norm(rad, axis=1, keepdims=True)
+        return np.where(d > 1e-12, o + h[:, None] * a[None, :] + rad * (r / np.maximum(d, 1e-12)), pts)
+    if fit.ptype == PrimitiveType.CONE:
+        o = fp["origin"]
+        a = fp["axis"]
+        r_ref = float(fp["ref_radius"])
+        ha = float(fp["half_angle"])
+        rel = pts - o
+        h = rel @ a
+        rad = rel - h[:, None] * a[None, :]
+        d = np.linalg.norm(rad, axis=1)
+        safe_d = np.maximum(d, 1e-12)
+        u_rad = rad / safe_d[:, None]
+        r_exp = r_ref + h * np.tan(ha)
+        signed_err = (d - r_exp) * np.cos(ha)
+        surf_n = np.cos(ha) * u_rad - np.sin(ha) * a[None, :]
+        proj = pts - signed_err[:, None] * surf_n
+        return np.where(d[:, None] > 1e-12, proj, pts)
+    if fit.ptype == PrimitiveType.TORUS:
+        c = fp["center"]
+        a = fp["axis"]
+        R = float(fp["major_radius"])
+        r = float(fp["minor_radius"])
+        rel = pts - c
+        h = rel @ a
+        rad = rel - h[:, None] * a[None, :]
+        d_rad = np.linalg.norm(rad, axis=1)
+        safe_dr = np.maximum(d_rad, 1e-12)
+        ring_c = c + rad * (R / safe_dr)[:, None]
+        v = pts - ring_c
+        dv = np.linalg.norm(v, axis=1, keepdims=True)
+        valid = (d_rad > 1e-12)[:, None] & (dv > 1e-12)
+        return np.where(valid, ring_c + v * (r / np.maximum(dv, 1e-12)), pts)
+    return pts
+
+
 def _refine_boundary_vertices(
     mesh: MeshData,
     regions: list[FaceRegion],
@@ -118,35 +174,46 @@ def _refine_boundary_vertices(
 ) -> np.ndarray:
     """Snap shared boundary vertices onto the exact intersection of adjacent analytic surfaces."""
     refined = mesh.vertices.copy()
+    trustworthy_ids = {
+        rid
+        for rid, fit in fits.items()
+        if fit.ptype != PrimitiveType.FREEFORM and _is_analytic_fit_trustworthy(fit, cfg)
+    }
+    if len(trustworthy_ids) < 2:
+        return refined
+
     vert_regions: dict[int, set[int]] = defaultdict(set)
     for reg in regions:
+        rid = reg.region_id
+        if rid not in trustworthy_ids:
+            continue
         for loop in reg.boundary_loops:
             for vid in loop:
-                vert_regions[int(vid)].add(reg.region_id)
+                vert_regions[int(vid)].add(rid)
 
+    # Group boundary vertices by their exact sorted tuple of adjacent trustworthy regions
+    groups: dict[tuple[int, ...], list[int]] = defaultdict(list)
     for vid, rids in vert_regions.items():
-        if len(rids) < 2:
-            continue
-        fit_list = [
-            fits[rid]
-            for rid in rids
-            if fits[rid].ptype != PrimitiveType.FREEFORM and _is_analytic_fit_trustworthy(fits[rid], cfg)
-        ]
-        if len(fit_list) < 2:
-            continue
-        p0 = mesh.vertices[vid]
+        if len(rids) >= 2:
+            groups[tuple(sorted(rids))].append(vid)
+
+    snap_max_sq = float(cfg.vertex_snap_max_mm) ** 2
+    for key, vids in groups.items():
+        fit_list = [fits[rid] for rid in key]
+        v_arr = np.asarray(vids, dtype=np.int64)
+        p0 = mesh.vertices[v_arr]
         p = p0.copy()
-        # Alternating projection with early convergence exit (converges in 2-4 iters on exact CAD surfaces)
         for _ in range(5):
             p_prev = p
             for f in fit_list:
-                p = _project_point_onto_fit(p, f)
+                p = _project_points_onto_fit_vec(p, f)
             dp = p - p_prev
-            if float(dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2]) < 1e-8:
+            if float(np.max(np.einsum("ij,ij->i", dp, dp))) < 1e-8:
                 break
         dp0 = p - p0
-        if float(dp0[0] * dp0[0] + dp0[1] * dp0[1] + dp0[2] * dp0[2]) <= cfg.vertex_snap_max_mm ** 2:
-            refined[vid] = p
+        ok = np.einsum("ij,ij->i", dp0, dp0) <= snap_max_sq
+        if np.any(ok):
+            refined[v_arr[ok]] = p[ok]
     return refined
 
 
@@ -167,9 +234,33 @@ def _fit_2d_circle_check(pts_2d: np.ndarray, tol: float = 0.05) -> tuple[bool, n
         return False, np.zeros(2), 0.0
     r = float(np.sqrt(r_sq))
     radii = np.sqrt((x - cx) ** 2 + (y - cy) ** 2)
-    rms = float(np.sqrt(np.mean((radii - r) ** 2)))
+    res = np.abs(radii - r)
+    rms = float(np.sqrt(np.mean(res * res)))
     if rms > tol:
-        return False, np.zeros(2), 0.0
+        # Outlier-resistant circle refit for noisy/spiked circular rims (e.g. scanned cylinders)
+        if len(pts_2d) >= 12:
+            med_r = float(np.median(res))
+            in_thr = max(tol * 3.0, 3.5 * max(med_r, 0.02))
+            in_mask = res <= in_thr
+            if float(np.mean(in_mask)) >= 0.88 and int(np.sum(in_mask)) >= 8:
+                xi, yi = x[in_mask], y[in_mask]
+                Ai = np.column_stack([2.0 * xi, 2.0 * yi, np.ones_like(xi)])
+                bi = xi * xi + yi * yi
+                try:
+                    sol_i, _, _, _ = np.linalg.lstsq(Ai, bi, rcond=None)
+                    cxi, cyi, c0i = sol_i
+                    r_sq_i = c0i + cxi * cxi + cyi * cyi
+                    if r_sq_i > 1e-6:
+                        ri = float(np.sqrt(r_sq_i))
+                        res_i = np.abs(np.sqrt((xi - cxi) ** 2 + (yi - cyi) ** 2) - ri)
+                        rms_i = float(np.sqrt(np.mean(res_i * res_i)))
+                        if rms_i <= max(tol * 2.0, 0.10):
+                            cx, cy, r = cxi, cyi, ri
+                            rms = rms_i
+                except np.linalg.LinAlgError:
+                    pass
+        if rms > max(tol * 2.0, 0.10):
+            return False, np.zeros(2), 0.0
 
     # Verify angular coverage spans nearly 360 deg
     angles = np.sort(np.arctan2(y - cy, x - cx))
@@ -400,12 +491,19 @@ def _build_cylinder_face(
     if is_full_revolution and len(region.boundary_loops) == 2:
         loop_v_spreads = []
         loop_v_means = []
+        loop_v_robust_ok = True
+        loop_v_medians = []
         for loop in region.boundary_loops:
             lv = (refined_verts[loop] - origin) @ z_ax
             loop_v_spreads.append(float(lv.max() - lv.min()))
             loop_v_means.append(float(lv.mean()))
-        if max(loop_v_spreads) <= 0.15:
-            v_min, v_max = min(loop_v_means), max(loop_v_means)
+            med_lv = float(np.median(lv))
+            loop_v_medians.append(med_lv)
+            if len(lv) < 12 or float(np.mean(np.abs(lv - med_lv) <= 0.25)) < 0.88:
+                loop_v_robust_ok = False
+        if max(loop_v_spreads) <= 0.15 or loop_v_robust_ok:
+            vals_use = loop_v_means if max(loop_v_spreads) <= 0.15 else loop_v_medians
+            v_min, v_max = min(vals_use), max(vals_use)
             face = BRepBuilderAPI_MakeFace(geom_cyl, 0.0, 2.0 * np.pi, v_min, v_max, 1e-6).Face()
             if not outward:
                 face.Reverse()
@@ -1017,11 +1115,23 @@ def evaluate_brep_deviation(
     from ..core.occ_compat import TopAbs_FACE, TopExp_Explorer, as_face
 
     from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.GeomAbs import (
+        GeomAbs_Cone,
+        GeomAbs_Cylinder,
+        GeomAbs_Plane,
+        GeomAbs_Sphere,
+        GeomAbs_Torus,
+    )
 
+    _ANALYTIC_FAST_TYPES = (
+        GeomAbs_Plane,
+        GeomAbs_Cylinder,
+        GeomAbs_Cone,
+        GeomAbs_Sphere,
+        GeomAbs_Torus,
+    )
     use_fast_kdtree = False
     n_faces = 0
-    n_bspline = 0
     exp = TopExp_Explorer(shape, TopAbs_FACE)
     while exp.More():
         n_faces += 1
@@ -1030,11 +1140,9 @@ def evaluate_brep_deviation(
             break
         try:
             f = as_face(exp.Current())
-            if BRepAdaptor_Surface(f, False).GetType() == GeomAbs_BSplineSurface:
-                n_bspline += 1
-                if n_bspline >= 4:
-                    use_fast_kdtree = True
-                    break
+            if BRepAdaptor_Surface(f, False).GetType() not in _ANALYTIC_FAST_TYPES:
+                use_fast_kdtree = True
+                break
         except Exception:
             pass
         exp.Next()
@@ -1045,7 +1153,7 @@ def evaluate_brep_deviation(
 
             verts_arr = np.asarray(vertices, dtype=np.float64)
             diag = float(np.linalg.norm(verts_arr.max(axis=0) - verts_arr.min(axis=0)))
-            lin_defl = max(0.015, min(0.12, diag * 0.0012))
+            lin_defl = max(0.008, min(0.08, diag * 0.0006))
             if len(verts_arr) > max(max_samples * 4, 800):
                 idx = np.linspace(0, len(verts_arr) - 1, max(max_samples * 4, 800), dtype=int)
                 eval_pts = verts_arr[idx]

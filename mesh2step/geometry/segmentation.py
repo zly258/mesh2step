@@ -12,6 +12,9 @@ from ..core.types import FaceRegion, MeshData, PipelineConfig
 
 def _build_face_graph(mesh: MeshData) -> list[list[tuple[int, float, bool]]]:
     """Build per-face adjacency list: (neighbor_face, dihedral_angle_rad, is_sharp)."""
+    cached = getattr(mesh, "_cached_face_graph", None)
+    if cached is not None and len(cached) == len(mesh.faces):
+        return cached
     num_faces = len(mesh.faces)
     adj: list[list[tuple[int, float, bool]]] = [[] for _ in range(num_faces)]
     if len(mesh.face_adjacency) == 0:
@@ -23,6 +26,10 @@ def _build_face_graph(mesh: MeshData) -> list[list[tuple[int, float, bool]]]:
     for f0, f1, a, s in zip(f0_list, f1_list, ang_list, sharp_list):
         adj[f0].append((f1, a, s))
         adj[f1].append((f0, a, s))
+    try:
+        setattr(mesh, '_cached_face_graph', adj)
+    except Exception:
+        pass
     return adj
 
 
@@ -169,6 +176,7 @@ def segment_mesh(
     areas_py: list[float] = mesh.face_areas.tolist()
     normals_py = mesh.face_normals.tolist()
 
+    total_area_all = float(mesh.face_areas.sum())
     # Seed order: largest faces first for stable plane/curved anchoring
     order_py: list[int] = np.argsort(-mesh.face_areas).tolist()
 
@@ -210,16 +218,19 @@ def segment_mesh(
                         nsz += vnz * va
                         queue.append(v)
 
-            # Coarse-curved facet guard: a tiny <=4-face coplanar quad/strip whose boundary
-            # meets neighbors smoothly (non-sharp, ang <= grow_rad) is a facet of a coarse
-            # curved surface (e.g. 90-deg pipe elbow, torus, loft), NOT a true CAD plane.
+            # Coarse-curved & subdivided-curved facet guard: a small coplanar quad/strip
+            # (<=4 faces on coarse meshes, or <=32 faces with small area on subdivided/dense
+            # meshes) whose boundary meets neighbors smoothly (non-sharp, ang <= grow_rad)
+            # is a facet of a curved surface (cylinder, elbow, torus, loft), NOT a CAD plane.
             # Release it so Pass 2 grows the entire smooth curved surface as one region.
-            if len(region_faces) <= 24:
+            if len(region_faces) <= 32:
                 reg_set = set(region_faces)
                 n_smooth_bnd = 0
                 n_sharp_bnd = 0
                 max_smooth_ang = -1.0
+                reg_area_p1 = 0.0
                 for u in region_faces:
+                    reg_area_p1 += areas_py[u]
                     for v, ang, is_sharp in adj[u]:
                         if v in reg_set:
                             continue
@@ -230,13 +241,22 @@ def segment_mesh(
                             if ang > max_smooth_ang:
                                 max_smooth_ang = ang
                 is_tiny_curved_facet = len(region_faces) <= 4 and n_smooth_bnd >= 2 and n_smooth_bnd >= n_sharp_bnd
+                is_subdivided_curved_strip = (
+                    4 < len(region_faces) <= 32
+                    and n_smooth_bnd >= 2
+                    and n_smooth_bnd >= n_sharp_bnd
+                    and max_smooth_ang >= 0.0
+                    and max_smooth_ang <= loft_max_ang
+                    and reg_area_p1 < total_area_all * 0.03
+                )
                 is_loft_flat_island = (
-                    n_sharp_bnd <= 1
+                    len(region_faces) <= 24
+                    and n_sharp_bnd <= 1
                     and n_smooth_bnd >= 3
                     and max_smooth_ang >= 0.0
                     and max_smooth_ang <= loft_max_ang
                 )
-                if is_tiny_curved_facet or is_loft_flat_island:
+                if is_tiny_curved_facet or is_subdivided_curved_strip or is_loft_flat_island:
                     for u in region_faces:
                         face_labels_py[u] = -1
                     continue
@@ -296,6 +316,15 @@ def segment_mesh(
                     ca = math.cos(ang)
                     weight = (0.2 if is_sharp else 2.0) + (ca if ca > 0.0 else 0.0)
                     neighbor_scores[n_lbl] += weight
+            # On meshes with >=100 triangles, absorb isolated 1-triangle spike/noise fragments
+            # (area < 0.5% of total) even if all 3 incident edges exceed sharp_angle_deg.
+            if not neighbor_scores and len(f_list) == 1 and num_faces >= 100 and r_area < total_area * 0.005:
+                u0 = f_list[0]
+                for v, ang, _is_sharp in adj[u0]:
+                    n_lbl = face_labels_py[v]
+                    if n_lbl == lbl or len(label_faces.get(n_lbl, ())) < 4:
+                        continue
+                    neighbor_scores[n_lbl] += 1.0 + math.cos(ang)
             if neighbor_scores:
                 best_nb = max(neighbor_scores, key=neighbor_scores.__getitem__)
                 for u in f_list:

@@ -1008,7 +1008,11 @@ def reconstruct_brep(
         progress_cb(95, "正在评估重建实体几何偏差...")
     if len(regions) > 40 or len(mesh.vertices) > 3000:
         from .multi_body import fast_brep_deviation_kdtree
-        brep_rms, brep_max, _ = fast_brep_deviation_kdtree(final_shape, mesh.vertices, linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005)))
+        eval_verts = mesh.vertices
+        max_kdtree_pts = max(2000, int(cfg.eval_sample_points) * 8)
+        if len(eval_verts) > max_kdtree_pts:
+            eval_verts = eval_verts[np.linspace(0, len(eval_verts) - 1, max_kdtree_pts, dtype=int)]
+        brep_rms, brep_max, _ = fast_brep_deviation_kdtree(final_shape, eval_verts, linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005)))
     else:
         brep_rms, brep_max = evaluate_brep_deviation(final_shape, mesh.vertices, cfg.eval_sample_points)
 

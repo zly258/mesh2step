@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.9.0] - 2026-12-20
+
+### Added
+- **48-Model Offline Benchmark Suite (`scripts/run_extended_benchmark.py`, `docs/benchmarks.md`, `docs/benchmarks_extended.csv`)**：在原 15 模型基线上扩充至 48 个确定性离线模型，覆盖解析基元、机械 CAD 特征、多体装配、内腔/高亏格/缺面/非流形/退化网格、56.4k 高密度网格、非 ASCII 路径、3MF inch / OBJ 单位与自由曲面；支持 `--models` 子集、`--timeout`、`--reuse-cache`、峰值 RSS 与 CSV/Markdown/JSON 汇总。基准总耗时 **21.007s → 11.794s（1.78x）**，有效实体 **45/48 → 48/48**，平均解析面覆盖率 **91.5% → 92.0%**。
+- **算法技术文档 (`docs/ALGORITHMS.md`)**：系统梳理全管线数学原理、数据结构、降级回退与崩溃隔离机制（521 行，含流程图与符号索引）。
+- **回归测试 (`tests/test_large_scale_benchmark_fixes.py`)**：新增 8 项覆盖高密度网格分割、尖刺鲁棒拟合、扭曲杆放样、波浪板高度场 B-Spline 与严格 `BRepCheck_Analyzer` 有效性的测试。
+
+### Performance
+- **偏差评估与大规模网格加速 (`analytic_faces.py` / `brep_builder.py` / `multi_body.py` / `segmentation.py`)**：任意非解析面即切换 `fast_brep_deviation_kdtree`（消除螺旋管 94.4% 的 BRepExtrema 耗时，**4.557s → 0.323s，14.1x**）；按相邻区域元组分组实现 NumPy 向量化 `_refine_boundary_vertices`；`MeshData` 缓存 `_build_face_graph`；大网格 KDTree 评估按 ≤2000 顶点采样并自适应平面重心采样。
+- **高密度网格快路径**：`42_dense_mesh_60k`（56,400 三角面）**3.303s / 833 面 / 非实体 → 0.665s / 10 面 / 实体（5.0x 提速）**。
+
+### Fixed
+- **分割与拟合鲁棒性 (`segmentation.py` / `fitting.py` / `analytic_faces.py`)**：Pass-1 细分曲面条带放行（≤32 面且面积 <3%）与 Pass-3 孤立单三角尖刺吸收；平面/圆柱抗离群点稳健拟合、中位数端面高度与 2D 鲁棒圆拟合，`41_noisy_spiked_cylinder` 达 3 面 100% 解析实体（RMS 2.776 → 0.177 mm）。
+- **多截面放样修复 (`feature_surfaces.py`)**：修复 `as_face` 缺失导入与 OCP `IsNull()` 异常，改用向量化平面-三角形精确切片，`47_twisted_bar` 升级为 3 面实体（RMS 0.993 → 0.094 mm）。
+- **自由曲面高度场 B-Spline (`freeform.py`)**：新增 PCA-UV 薄板样条 RBF 高度场拟合，并使用精确 2D p-curve 边界与 `BRepLib.BuildCurves3d_s` 构造裁剪边，通过 OCCT 7.x / 8.0 严格 `BRepCheck_Analyzer`；`46_wavy_ripple_pad` RMS 0.435 → **0.095 mm（4.6x）**。
+- **AP242 导出 schema 生效**：在设置 `write.step.schema` 前调用 `STEPControl_Controller.Init_s()`，修复 schema 静默回退 AP214 的问题 (`step_exporter.py` / `xde_step_writer.py`)。
+- **基准脚本 Windows 非 ASCII 路径生成**：改用 trimesh 导出 STL，规避 OCCT `StlAPI_Writer` 在 Windows 无法打开非 ASCII 路径的问题。
+
+### Changed
+- **纯 OCP 单绑定**：移除 `pythonocc-core` 双绑定分支（23 个文件，净删约 450 行），`cadquery-ocp` 提升为硬依赖；`occ_compat.py` 重写为纯 OCP。
+- **文档/依赖清理**：`CONTRIBUTING.md` 移除失效的 `[ocp]` extra；新增 48 模型基准文档与 `docs/benchmarks_extended.csv`。
+
 ## [3.8.0] - 2026-12-18
 
 ### Fixed

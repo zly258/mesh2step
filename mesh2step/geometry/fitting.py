@@ -121,13 +121,49 @@ def _fit_plane(
 
     rms = float(np.sqrt(np.mean(residuals * residuals)))
     max_err = float(np.max(residuals))
+    robust_rms = rms
+    robust_inlier_frac = 1.0
+
+    # Outlier-resistant refit: if >=85% of vertices lie tightly on a plane and a few
+    # extreme spike outliers dominate least-squares SVD, refit origin/normal on inliers.
+    if len(points) >= 12 and rms > 0.05:
+        med_d = float(np.median(residuals))
+        if max_err > max(0.3, 4.0 * max(med_d, 1e-4)):
+            inlier_thr = max(0.15, 3.5 * max(med_d, 0.02))
+            in_mask = residuals <= inlier_thr
+            if float(np.mean(in_mask)) >= 0.85 and int(np.sum(in_mask)) >= 6:
+                in_pts = points[in_mask]
+                in_origin = in_pts.mean(axis=0)
+                _, in_norm = _svd3_via_eigh(in_pts - in_origin)
+                in_nlen = float(np.linalg.norm(in_norm))
+                if in_nlen > 1e-12:
+                    in_norm = in_norm / in_nlen
+                    if float(np.dot(in_norm, normal)) < 0.0:
+                        in_norm = -in_norm
+                    in_res = np.abs((in_pts - in_origin) @ in_norm)
+                    in_rms = float(np.sqrt(np.mean(in_res * in_res)))
+                    if in_rms < 0.5 * rms:
+                        origin = in_origin
+                        normal = in_norm
+                        residuals = np.abs((points - origin) @ normal)
+                        rms = float(np.sqrt(np.mean(residuals * residuals)))
+                        max_err = float(np.max(residuals))
+                        robust_rms = in_rms
+                        robust_inlier_frac = float(np.mean(in_mask))
+
     pred_n = np.broadcast_to(normal[None, :], face_normals.shape)
     n_rms = _normal_rms_deg(pred_n, face_normals, face_areas)
 
     return PrimitiveFit(
         region_id=-1,
         ptype=PrimitiveType.PLANE,
-        params={"origin": origin, "normal": normal, "normal_rms_deg": n_rms},
+        params={
+            "origin": origin,
+            "normal": normal,
+            "normal_rms_deg": n_rms,
+            "robust_rms": robust_rms,
+            "robust_inlier_frac": robust_inlier_frac,
+        },
         rms_error=rms,
         max_error=max_err,
         inlier_ratio=1.0,
@@ -566,6 +602,21 @@ def fit_region_primitive(
     if (plane_fit.rms_error <= cfg.plane_preference_rms_mm and plane_fit.params["normal_rms_deg"] <= 5.0) or len(f_idx) <= 3:
         return plane_fit
 
+    # Spiked planar face guard: if >=90% of vertices are tight planar inliers (robust_rms <= plane_preference_rms_mm)
+    # and median face normal aligns with the fitted plane within 6 deg, keep as PLANE instead of misfitting a giant cylinder.
+    plane_robust_rms = float(plane_fit.params.get("robust_rms", plane_fit.rms_error))
+    plane_rob_frac = float(plane_fit.params.get("robust_inlier_frac", plane_fit.inlier_ratio))
+    if (
+        len(f_idx) >= 12
+        and (plane_fit.inlier_ratio >= 0.90 or (plane_rob_frac >= 0.88 and plane_robust_rms < 0.5 * plane_fit.rms_error))
+        and plane_robust_rms <= max(cfg.plane_preference_rms_mm, 0.08)
+    ):
+        dots_p = np.clip(np.abs(normals @ plane_fit.params["normal"]), 0.0, 1.0)
+        med_ang_p = float(np.rad2deg(np.arccos(np.median(dots_p))))
+        if med_ang_p <= 6.0:
+            plane_fit.rms_error = plane_robust_rms
+            return plane_fit
+
     candidates: list[PrimitiveFit] = [plane_fit]
     fast_rms = max(cfg.rms_threshold_mm, 0.05)
 
@@ -574,6 +625,20 @@ def fit_region_primitive(
         cyl.region_id = region.region_id
         if cyl.rms_error <= fast_rms and cyl.params.get("normal_rms_deg", 99.0) <= 3.5:
             return cyl
+        # Spiked cylinder guard: if >=88% of vertices lie tightly on the cylinder and only
+        # a few extreme spike vertices inflate least-squares RMS, use the inlier RMS.
+        if len(points) >= 24 and cyl.rms_error > fast_rms and cyl.max_error > 4.0 * fast_rms:
+            rel_c = points - cyl.params["origin"]
+            ax_c = cyl.params["axis"]
+            proj_c = (rel_c @ ax_c)[:, None] * ax_c[None, :]
+            d_c = np.abs(np.linalg.norm(rel_c - proj_c, axis=1) - float(cyl.params["radius"]))
+            med_c = float(np.median(d_c))
+            in_thr_c = max(0.15, 3.5 * max(med_c, 0.02))
+            in_mask_c = d_c <= in_thr_c
+            if float(np.mean(in_mask_c)) >= 0.88:
+                in_rms_c = float(np.sqrt(np.mean(d_c[in_mask_c] ** 2)))
+                if in_rms_c <= max(cfg.rms_threshold_mm * 1.4, 0.08) and in_rms_c < 0.5 * cyl.rms_error:
+                    cyl.rms_error = in_rms_c
         candidates.append(cyl)
 
     sph = _fit_sphere(points, centroids, normals, areas, mesh.bbox_diag)

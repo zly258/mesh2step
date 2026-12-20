@@ -7,6 +7,7 @@ from collections import defaultdict
 import numpy as np
 
 from ..core.occ_compat import (
+    as_face,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeWire,
@@ -557,14 +558,45 @@ def _try_build_multi_section_loft_faces(
         return None
     rings.append(r0)
 
+    # Precompute region triangle vertices and axial projections for exact plane-triangle slicing
+    tri_idx = mesh.faces[region.face_indices]
+    tri_p = refined_verts[tri_idx]  # (F, 3, 3)
+    tri_h = np.einsum("fki,i->fk", tri_p - c0[None, None, :], axis)  # (F, 3)
+    edges_pair = ((0, 1), (1, 2), (2, 0))
+
+    def _slice_plane_exact(tk: float) -> np.ndarray | None:
+        # Intersect all region triangles with plane (p - c0) . axis == tk
+        h_min = tri_h.min(axis=1)
+        h_max = tri_h.max(axis=1)
+        hit = (h_min <= tk) & (h_max >= tk) & ((h_max - h_min) > 1e-9)
+        if not np.any(hit):
+            return None
+        tp = tri_p[hit]
+        th = tri_h[hit]
+        pts_chunks = []
+        for i0, i1 in edges_pair:
+            h0 = th[:, i0]
+            h1 = th[:, i1]
+            cross = ((h0 <= tk) & (h1 > tk)) | ((h1 <= tk) & (h0 > tk))
+            if np.any(cross):
+                dh = h1[cross] - h0[cross]
+                w = ((tk - h0[cross]) / dh)[:, None]
+                pts_chunks.append(tp[cross, i0] + w * (tp[cross, i1] - tp[cross, i0]))
+        if not pts_chunks:
+            return None
+        return np.vstack(pts_chunks)
+
     n_mid = max(2, int(n_sections) - 2)
-    band_half = span / (2.0 * (n_mid + 1)) * 0.65
+    band_half = span / (2.0 * (n_mid + 1)) * 0.35
     for k in range(1, n_mid + 1):
         tk = (k / (n_mid + 1)) * span
-        mask = np.abs(proj - tk) <= band_half
-        if int(mask.sum()) < 8:
-            continue
-        rk = _order_and_resample_ring(reg_pts[mask], n_out=40)
+        slice_pts = _slice_plane_exact(tk)
+        if slice_pts is None or len(slice_pts) < 8:
+            mask = np.abs(proj - tk) <= band_half
+            if int(mask.sum()) < 8:
+                continue
+            slice_pts = reg_pts[mask]
+        rk = _order_and_resample_ring(slice_pts, n_out=40)
         if rk is not None:
             rings.append(rk)
     rings.append(r_end)
@@ -598,7 +630,7 @@ def _try_build_multi_section_loft_faces(
             for ii, pt in enumerate(closed_pts, start=1):
                 a1.SetValue(ii, _to_pnt(pt))
             ap = GeomAPI_PointsToBSpline(a1, 1, 3, GeomAbs_C2, 0.05)
-            if not ap.IsDone() or ap.Curve() is None or ap.Curve().IsNull():
+            if not ap.IsDone() or ap.Curve() is None or (hasattr(ap.Curve(), 'IsNull') and ap.Curve().IsNull()):
                 return None
             me = BRepBuilderAPI_MakeEdge(ap.Curve())
             if not me.IsDone():
@@ -635,7 +667,7 @@ def _try_build_multi_section_loft_faces(
             fc = sff.Face()
             if fc is None or (hasattr(fc, "IsNull") and fc.IsNull()) or not BRepCheck_Analyzer(fc).IsValid():
                 return None
-            if not _face_within_region_bbox(fc, reg_pts, margin=max(15.0, reg_diag * 0.18)):
+            if not _face_within_region_bbox(fc, reg_pts, margin=max(25.0, reg_diag * 0.45)):
                 return None
             gp_l = _GP_ML()
             _BGP_ML.SurfaceProperties_s(fc, gp_l)
@@ -744,7 +776,7 @@ def _try_build_revolved_faces(
         out_faces: list[TopoDS_Shape] = []
         exp = TopExp_Explorer(rev_shape, _TOPABS_FACE)
         while exp.More():
-            f = _to_face(exp.Current())
+            f = as_face(exp.Current())
             sff = ShapeFix_Face(f)
             sff.FixOrientation()
             sff.Perform()
