@@ -26,7 +26,6 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
@@ -41,35 +40,28 @@ from ..core.occ_compat import (
 )
 from ..core.types import FaceRegion, MeshData, PipelineConfig
 
-if "ocp" in BACKEND.lower():
-    from OCP.GeomAbs import GeomAbs_C2
-    from OCP.GeomAPI import GeomAPI_PointsToBSpline, GeomAPI_PointsToBSplineSurface
-    from OCP.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS
+from OCP.GeomAbs import GeomAbs_C2
+from OCP.GeomAPI import GeomAPI_PointsToBSpline, GeomAPI_PointsToBSplineSurface
+from OCP.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
-    try:
-        from OCP.collections import Array1_gp_Pnt as _Array1OfPnt
-        from OCP.collections import Array2_gp_Pnt as _Array2OfPnt
-    except ImportError:
-        from OCP.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-        from OCP.TColgp import TColgp_Array2OfPnt as _Array2OfPnt
+try:
+    from OCP.collections import Array1_gp_Pnt as _Array1OfPnt
+    from OCP.collections import Array2_gp_Pnt as _Array2OfPnt
+except ImportError:
+    from OCP.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
+    from OCP.TColgp import TColgp_Array2OfPnt as _Array2OfPnt
 
-    def _as_face(shape: TopoDS_Shape):
-        fn = getattr(TopoDS, "Face_s", None) or getattr(TopoDS, "Face")
-        return fn(shape)
 
-    def _as_edge(shape: TopoDS_Shape):
-        fn = getattr(TopoDS, "Edge_s", None) or getattr(TopoDS, "Edge")
-        return fn(shape)
-else:
-    from OCC.Core.GeomAbs import GeomAbs_C2
-    from OCC.Core.GeomAPI import GeomAPI_PointsToBSpline, GeomAPI_PointsToBSplineSurface
-    from OCC.Core.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-    from OCC.Core.TColgp import TColgp_Array2OfPnt as _Array2OfPnt
-    from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
-    from OCC.Core.TopExp import TopExp_Explorer
-    from OCC.Core.TopoDS import topods_Edge as _as_edge, topods_Face as _as_face
+def _as_face(shape: TopoDS_Shape):
+    fn = getattr(TopoDS, "Face_s", None) or getattr(TopoDS, "Face")
+    return fn(shape)
+
+
+def _as_edge(shape: TopoDS_Shape):
+    fn = getattr(TopoDS, "Edge_s", None) or getattr(TopoDS, "Edge")
+    return fn(shape)
 
 
 def _to_pnt(p: np.ndarray) -> gp_Pnt:
@@ -909,14 +901,14 @@ def _fit_patch_bspline_face(
 
     # Adaptive grid size keeps pole count compact while hugging seam edges tightly for solid sewing
     n_tris = len(patch_tris)
-    base_grid_n = 8 if n_tris < 60 else (9 if n_tris < 180 else 10)
+    base_grid_n = 11 if n_tris < 60 else (12 if n_tris < 180 else 13)
     uv_pts = np.column_stack([u_vals, v_vals])
 
-    # Attempt 1: lightweight grid + generous 0.24 UV padding (prevents boundary pcurve clipping)
+    # Attempt 1: well-resolved grid + generous 0.24 UV padding (prevents boundary pcurve clipping while tracking curvature)
     # Attempt 2: finer grid + wider 0.34 UV padding if needed
     for attempt_idx, (grid_n, tol_scale, pad_frac) in enumerate((
-        (base_grid_n, 0.0024, 0.24),
-        (base_grid_n + 2, 0.0014, 0.34),
+        (base_grid_n, 0.0010, 0.24),
+        (base_grid_n + 2, 0.0006, 0.34),
     )):
         cur_wires = wires
         if attempt_idx > 0:

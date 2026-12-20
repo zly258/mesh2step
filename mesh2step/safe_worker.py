@@ -177,16 +177,10 @@ def _append_crash_log(tag: str, target: str, reason: str, details: str = "") -> 
 def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
     """Self-contained Tier-3 planar triangle B-Rep Compound fallback if brep_builder fails."""
     import numpy as _np
-    from .core.occ_compat import BACKEND, BRepBuilderAPI_MakeFace, gp_Pnt
-
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRep import BRep_Builder
-        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCC.Core.TopoDS import TopoDS_Compound
-    else:
-        from OCP.BRep import BRep_Builder
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCP.TopoDS import TopoDS_Compound
+    from .core.occ_compat import BRepBuilderAPI_MakeFace, gp_Pnt
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.TopoDS import TopoDS_Compound
 
     verts = _np.asarray(mesh.vertices, dtype=_np.float64)
     tris = _np.asarray(mesh.faces, dtype=_np.int64)

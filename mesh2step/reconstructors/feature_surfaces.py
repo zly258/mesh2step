@@ -7,7 +7,6 @@ from collections import defaultdict
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeWire,
@@ -307,7 +306,7 @@ def _try_build_4sided_loft_face(
     """V8.7: Reconstruct a 1-loop 4-sided lofted/transition shell (e.g. half of a square-to-round
     transition loft like 14_变截面放样过渡接头) by splitting its boundary loop at the 4 sharpest
     corners and building a smooth ruled/ThruSections B-Spline surface between opposite curves."""
-    if len(region.boundary_loops) != 1 or len(region.face_indices) < 24 or BACKEND == "pythonocc-core":
+    if len(region.boundary_loops) != 1 or len(region.face_indices) < 24:
         return None
     loop = region.boundary_loops[0]
     n = len(loop)
@@ -496,7 +495,7 @@ def _try_build_multi_section_loft_faces(
     consistent reference angle to prevent twisting, preserves sharp corners (>38 deg) while fitting
     smooth B-Spline curves to curved segments, and lofts via BRepOffsetAPI_ThruSections.
     """
-    if len(region.boundary_loops) != 2 or len(region.face_indices) < 32 or BACKEND == "pythonocc-core":
+    if len(region.boundary_loops) != 2 or len(region.face_indices) < 32:
         return None
     lp0, lp1 = region.boundary_loops[0], region.boundary_loops[1]
     if len(lp0) < 8 or len(lp1) < 8:
@@ -792,20 +791,12 @@ def _try_build_extrusion_faces(
         ext_dir = -ext_dir
         h = -h
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
-        from OCC.Core.gp import gp_Vec
-        from OCC.Core.TopAbs import TopAbs_FACE
-        from OCC.Core.TopoDS import topods
-        as_face = topods.Face
-    else:
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
-        from OCP.gp import gp_Vec
-        from OCP.TopAbs import TopAbs_FACE
-        from OCP.TopoDS import TopoDS
-        as_face = TopoDS.Face
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Vec
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+    as_face = TopoDS.Face
 
     poly = BRepBuilderAPI_MakePolygon()
     for p in pts0:
@@ -870,7 +861,7 @@ def _try_build_swept_pipe_faces(
     for v, d in dist.items():
         rings[d].append(v)
     max_d = max(rings.keys()) if rings else 0
-    if 1 <= max_d <= 3 and BACKEND != "pythonocc-core":
+    if 1 <= max_d <= 3:
         # V8.7: 2-loop closed chamfer / bevel / ruled transition ribbon (e.g. 45° chamfer along a kidney slot
         # or non-circular pocket where BFS depth between loop0 and loop1 is 1..3).
         try:
@@ -1120,26 +1111,18 @@ def _try_build_swept_pipe_faces(
     if not is_constant_pipe and r_cv > 0.55:
         return None
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
-        from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_ThruSections
-        from OCC.Core.gp import gp_Ax2, gp_Circ
-        from OCC.Core.TopAbs import TopAbs_FACE
-        from OCC.Core.TopoDS import topods
-        as_face = topods.Face
-    else:
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
-        from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
-        from OCP.gp import gp_Ax2, gp_Circ
-        from OCP.TopAbs import TopAbs_FACE
-        from OCP.TopoDS import TopoDS
-        as_face = TopoDS.Face
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.gp import gp_Ax2, gp_Circ
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+    as_face = TopoDS.Face
 
     n_pts = len(c_arr)
     # V8.1: For long constant-radius helical coils / multi-turn pipes (n_pts > 48),
     # use true BRepOffsetAPI_MakePipeShell along a smooth BSpline centerline spine
     # instead of downsampling to 48 stations (which breaks multi-turn helices).
-    if is_constant_pipe and n_pts > 48 and BACKEND != "pythonocc-core":
+    if is_constant_pipe and n_pts > 48:
         try:
             from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipe
             from OCP.GeomAPI import GeomAPI_PointsToBSpline
@@ -1254,7 +1237,7 @@ def _try_build_swept_pipe_faces(
         if BRepCheck_Analyzer(f).IsValid() and _face_within_region_bbox(f, reg_pts, margin=max(20.0, r_med * 2.5, reg_diag * 0.2)):
             out_faces.append(f)
         exp.Next()
-    if out_faces and region.area > 1.0 and BACKEND != "pythonocc-core":
+    if out_faces and region.area > 1.0:
         from OCP.BRepGProp import BRepGProp as _BGP_SW
         from OCP.GProp import GProp_GProps as _GP_SW
         tot_sw_a = 0.0
@@ -1274,10 +1257,7 @@ def _build_faceted_brep_faces(
     max_tris: int = 240,
 ) -> list[TopoDS_Shape]:
     """Fast planar B-Rep triangle fallback with spatial clustering so large freeform regions open cleanly in CAD."""
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-    else:
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
 
     f_idx = region.face_indices
     if len(f_idx) == 0:
@@ -1309,10 +1289,7 @@ def _build_faceted_brep_faces(
     check_each = len(p0_list) <= 32
 
     out_faces: list[TopoDS_Shape] = []
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.gp import gp_Pnt as _gp_Pnt
-    else:
-        from OCP.gp import gp_Pnt as _gp_Pnt
+    from OCP.gp import gp_Pnt as _gp_Pnt
     for a, b, c in zip(p0_list, p1_list, p2_list):
         poly = BRepBuilderAPI_MakePolygon(
             _gp_Pnt(a[0], a[1], a[2]),

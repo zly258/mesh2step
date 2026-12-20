@@ -1,6 +1,6 @@
 # Mesh2STEP v2.0.0 Python Dependencies
 # Install: pip install -r requirements.txt
-# Note: If using conda pythonocc-core instead of cadquery-ocp, comment out cadquery-ocp below.
+# OpenCASCADE binding: cadquery-ocp (OCP) only.
 
 numpy>=1.24
 scipy>=1.10

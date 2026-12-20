@@ -10,7 +10,6 @@ from scipy.spatial import cKDTree
 
 from ..core.occ_compat import (
     bbox_bounds,
-    BACKEND,
     BRepCheck_Analyzer,
     BRepMesh_IncrementalMesh,
     BRep_Tool,
@@ -48,10 +47,7 @@ class StepComparisonResult:
 
 
 def _read_step_shape(path: Path):
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.STEPControl import STEPControl_Reader
-    else:
-        from OCP.STEPControl import STEPControl_Reader
+    from OCP.STEPControl import STEPControl_Reader
 
     from ..core.occ_compat import ascii_temp_read_path
 
@@ -66,16 +62,10 @@ def _read_step_shape(path: Path):
 
 def _shape_bbox_diag(shape) -> float:
     try:
-        if BACKEND == "pythonocc-core":
-            from OCC.Core.Bnd import Bnd_Box
-            from OCC.Core.BRepBndLib import brepbndlib_Add
-            box = Bnd_Box()
-            brepbndlib_Add(shape, box)
-        else:
-            from OCP.Bnd import Bnd_Box
-            from OCP.BRepBndLib import BRepBndLib
-            box = Bnd_Box()
-            BRepBndLib.Add_s(shape, box)
+        from OCP.Bnd import Bnd_Box
+        from OCP.BRepBndLib import BRepBndLib
+        box = Bnd_Box()
+        BRepBndLib.Add_s(shape, box)
         xmin, ymin, zmin, xmax, ymax, zmax = bbox_bounds(box)
         diag = float(np.linalg.norm([xmax - xmin, ymax - ymin, zmax - zmin]))
         return diag if np.isfinite(diag) and diag > 1e-6 else 100.0
@@ -84,18 +74,12 @@ def _shape_bbox_diag(shape) -> float:
 
 
 def _tessellate_shape(shape, linear_deflection: float, angular_deflection: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.TopLoc import TopLoc_Location
+    from OCP.TopLoc import TopLoc_Location
 
-        def _get_tri(face, loc):
-            return BRep_Tool.Triangulation(face, loc)
-    else:
-        from OCP.TopLoc import TopLoc_Location
-
-        def _get_tri(face, loc):
-            if hasattr(BRep_Tool, "Triangulation_s"):
-                return BRep_Tool.Triangulation_s(face, loc)
-            return BRep_Tool.Triangulation(face, loc)
+    def _get_tri(face, loc):
+        if hasattr(BRep_Tool, "Triangulation_s"):
+            return BRep_Tool.Triangulation_s(face, loc)
+        return BRep_Tool.Triangulation(face, loc)
 
     mesher = BRepMesh_IncrementalMesh(shape, float(linear_deflection), False, float(angular_deflection), True)
     mesher.Perform()

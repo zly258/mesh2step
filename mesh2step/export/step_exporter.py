@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepCheck_Analyzer,
     IFSelect_RetDone,
     STEPControl_AsIs,
@@ -21,18 +20,11 @@ from ..core.occ_compat import (
 
 def _sanitize_shape_for_step(shape: TopoDS_Shape) -> TopoDS_Shape:
     """Filter invalid sub-faces while preserving structured multi-part Compound-of-Shells assembly hierarchy."""
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRep import BRep_Builder
-        from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shell, topods
-        from OCC.Core.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
-        as_face = topods.Face
-        as_shell = topods.Shell
-    else:
-        from OCP.BRep import BRep_Builder
-        from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
-        from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
-        as_face = TopoDS.Face
-        as_shell = TopoDS.Shell
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
+    from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
+    as_face = TopoDS.Face
+    as_shell = TopoDS.Shell
 
     # V8.6: If the shape (Solid, Shell, or Compound of Solids/Shells/Faces) is already 100% BRepCheck-valid,
     # return it untouched so ZERO free faces or sub-solids are ever dropped!
@@ -259,7 +251,7 @@ def export_step(
     set_step_unit_mm()
 
     clean_shape = _sanitize_shape_for_step(shape)
-    if use_xde and BACKEND != "pythonocc-core":
+    if use_xde:
         try:
             from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_SHELL, TopAbs_SOLID
             from OCP.TopoDS import TopoDS_Iterator
@@ -302,11 +294,12 @@ def export_step(
             pass
 
     # Configure strict STEP AP214 metadata for maximum Inventor / SolidWorks / Mayo / FreeCAD compatibility
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.Interface import Interface_Static
-    else:
-        from OCP.Interface import Interface_Static
+    from OCP.Interface import Interface_Static
+    from OCP.STEPControl import STEPControl_Controller
     try:
+        # Static parameters only register after the STEP controller initializes;
+        # setting write.step.schema before this silently fails and yields AP214.
+        STEPControl_Controller.Init_s()
         _schema = str(step_schema or "AP214").upper()
         if _schema not in ("AP214", "AP203", "AP242"):
             _schema = "AP214"

@@ -8,7 +8,7 @@ Mesh2STEP 是一款面向机械加工件、管件与工业装配体的**离线�
 
 | 架构层 | 包路径 | 核心职责 |
 | :--- | :--- | :--- |
-| **核心基础层** | `mesh2step/core/` | `PipelineConfig` / `MeshData` / `FaceRegion` / `PrimitiveFit` 数据契约、`pythonocc-core` 与 `cadquery-ocp` 双后端统一封装 (`occ_compat.py`)、工程预设 (`presets.py`)、重建上下文与遥测 |
+| **核心基础层** | `mesh2step/core/` | `PipelineConfig` / `MeshData` / `FaceRegion` / `PrimitiveFit` 数据契约、`cadquery-ocp` (OCP) 单后端统一封装 (`occ_compat.py`)、工程预设 (`presets.py`)、重建上下文与遥测 |
 | **网格 IO 与预处理层** | `mesh2step/io/` | `trimesh` + 原生二进制/ASCII FBX 解析 (`fbx_loader.py`)、重复顶点合并、退化面清除、确定性边界环修洞、离群尖刺剔除与双边保特征法向去噪 (`denoising.py`) |
 | **几何分割与拟合层** | `mesh2step/geometry/` | 特征边约束区域生长 + $O(M)$ 碎片合并 (`segmentation.py`)、面积加权平面/球/柱/锥/环解析拟合与相邻共面合并 (`fitting.py`)、全局平行/正交/同轴/共面正则化 (`regularization.py`)、相切拆分与椭圆/求交边 (`complex_topology.py`) |
 | **B-Rep 重建层** | `mesh2step/reconstructors/` | 解析面构建 (`analytic_faces.py`)、放样/扫掠/直纹/拉伸特征面 (`feature_surfaces.py`)、旋转体与圆环弯头 (`revolved.py` / `torus_elbow.py`)、防崩溃倒角重建 (`fillet_handler.py`)、自由曲面兜底 (`freeform.py`)、多级缝合编排 (`brep_builder.py`)、多体拆分装配 (`multi_body.py`) |

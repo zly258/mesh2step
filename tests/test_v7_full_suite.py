@@ -30,7 +30,6 @@ from mesh2step.export.step_exporter import export_step
 from mesh2step.reconstructors.brep_builder import reconstruct_brep
 from mesh2step.io.mesh_loader import load_and_preprocess
 from mesh2step.core.occ_compat import (
-    BACKEND,
     BRepAlgoAPI_Cut,
     BRepCheck_Analyzer,
     BRepMesh_IncrementalMesh,
@@ -54,10 +53,7 @@ from mesh2step.geometry.segmentation import segment_mesh
 from mesh2step.session import ReverseEngineeringSession
 from mesh2step.core.types import PipelineConfig, PrimitiveType
 
-if BACKEND == "pythonocc-core":
-    from OCC.Core.STEPControl import STEPControl_Reader
-else:
-    from OCP.STEPControl import STEPControl_Reader
+from OCP.STEPControl import STEPControl_Reader
 
 
 # ---------------------------------------------------------------------------

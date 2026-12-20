@@ -13,7 +13,7 @@ from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB
 from OCP.STEPCAFControl import STEPCAFControl_Writer
-from OCP.STEPControl import STEPControl_AsIs
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller
 from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDocStd import TDocStd_Document
@@ -121,6 +121,7 @@ def export_xde_step(
     schema = str(step_schema or "AP214").upper()
     if schema not in ("AP214", "AP203", "AP242"):
         schema = "AP214"
+    STEPControl_Controller.Init_s()
     Interface_Static.SetCVal_s("write.step.schema", "AP242DIS" if schema == "AP242" else schema)
     Interface_Static.SetCVal_s("write.step.unit", "MM")
     try:

@@ -17,7 +17,6 @@ from mesh2step.reconstructors.multi_body import (
     split_and_reconstruct_assembly,
 )
 from mesh2step.core.occ_compat import (
-    BACKEND,
     BRepAlgoAPI_Cut,
     BRepAlgoAPI_Fuse,
     BRepCheck_Analyzer,
@@ -35,10 +34,7 @@ from mesh2step.core.occ_compat import (
 )
 from mesh2step.core.types import PipelineConfig
 
-if BACKEND == "pythonocc-core":
-    from OCC.Core.STEPControl import STEPControl_Reader
-else:
-    from OCP.STEPControl import STEPControl_Reader
+from OCP.STEPControl import STEPControl_Reader
 
 
 def _occt_shape_to_trimesh(shape, tmp_path: Path, name: str, deflection: float = 0.05) -> trimesh.Trimesh:

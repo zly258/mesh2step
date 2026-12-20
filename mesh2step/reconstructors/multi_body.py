@@ -27,22 +27,15 @@ from ..core.occ_compat import (
     volume_properties,
 )
 
-if BACKEND == "pythonocc-core":
-    from OCC.Core.BRep import BRep_Builder
-    from OCC.Core.TopLoc import TopLoc_Location
-    from OCC.Core.TopoDS import TopoDS_Compound
+from OCP.BRep import BRep_Builder
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Compound
 
-    def _get_triangulation(face, loc):
-        return BRep_Tool.Triangulation(face, loc)
-else:
-    from OCP.BRep import BRep_Builder
-    from OCP.TopLoc import TopLoc_Location
-    from OCP.TopoDS import TopoDS_Compound
 
-    def _get_triangulation(face, loc):
-        if hasattr(BRep_Tool, "Triangulation_s"):
-            return BRep_Tool.Triangulation_s(face, loc)
-        return BRep_Tool.Triangulation(face, loc)
+def _get_triangulation(face, loc):
+    if hasattr(BRep_Tool, "Triangulation_s"):
+        return BRep_Tool.Triangulation_s(face, loc)
+    return BRep_Tool.Triangulation(face, loc)
 
 from ..core.types import MeshData, PipelineConfig, PrimitiveType
 from ..export.step_exporter import export_step
@@ -449,10 +442,7 @@ def split_and_reconstruct_assembly(
                 inst_elapsed = body_elapsed
             else:
                 from .mesh_instancer import to_gp_trsf
-                if BACKEND == "pythonocc-core":
-                    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
-                else:
-                    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
                 inst_shape = BRepBuilderAPI_Transform(proto_shape, to_gp_trsf(R_mat, t_vec), True).Shape()
                 inst_elapsed = 0.0
             builder.Add(compound, inst_shape)

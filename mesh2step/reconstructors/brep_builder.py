@@ -7,7 +7,6 @@ from collections import defaultdict
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeSolid,
     BRepBuilderAPI_Sewing,
     BRepCheck_Analyzer,
@@ -139,6 +138,7 @@ def _build_solid_from_regions(
 
     total_regs = max(len(build_regions), 1)
     faces: list[TopoDS_Shape] = []
+    direct_solids: list[TopoDS_Shape] = []
     region_faces_map: dict[int, list[TopoDS_Shape]] = {}
     large_fb_total_tris = sum(
         len(r.face_indices)
@@ -256,8 +256,27 @@ def _build_solid_from_regions(
             elif fit.ptype == PrimitiveType.CONE:
                 face = _build_cone_face(reg, fit, mesh, refined_verts)
             elif fit.ptype == PrimitiveType.SPHERE:
+                if len(reg.boundary_loops) == 0 and inst_groups is None and not is_large_asm:
+                    sp_solid = BRepPrimAPI_MakeSphere(
+                        _to_pnt(fit.params["center"]), float(fit.params["radius"])
+                    ).Solid()
+                    if BRepCheck_Analyzer(sp_solid).IsValid():
+                        direct_solids.append(sp_solid)
+                        region_faces_map[reg.region_id] = [sp_solid]
+                        continue
                 face = _build_sphere_face(reg, fit, mesh, refined_verts)
             elif fit.ptype == PrimitiveType.TORUS:
+                if len(reg.boundary_loops) == 0 and inst_groups is None and not is_large_asm:
+                    fp_t = fit.params
+                    tr_solid = BRepPrimAPI_MakeTorus(
+                        gp_Ax2(_to_pnt(fp_t["center"]), _to_dir(fp_t["axis"])),
+                        float(fp_t["major_radius"]),
+                        float(fp_t["minor_radius"]),
+                    ).Solid()
+                    if BRepCheck_Analyzer(tr_solid).IsValid():
+                        direct_solids.append(tr_solid)
+                        region_faces_map[reg.region_id] = [tr_solid]
+                        continue
                 face = _build_torus_face(reg, fit, mesh, refined_verts)
             elif fit.ptype == PrimitiveType.FREEFORM:
                 # Try CAD feature reconstruction in order: Sweep/Elbow/Loft -> Extrusion Prism -> GeomPlate/Fallback
@@ -475,12 +494,8 @@ def _build_solid_from_regions(
     if (len(faces) > 80 and not mesh.is_watertight) or len(active_regions) > 300:
         # Group rebuilt B-Rep faces by physical connected components of the mesh -> 1 TopoDS_Shell per part
         # inside a clean TopoDS_Compound (structured assembly tree in Mayo/Inventor, ~30-150 parts, NEVER 10,000+!)
-        if BACKEND == "pythonocc-core":
-            from OCC.Core.BRep import BRep_Builder
-            from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shell
-        else:
-            from OCP.BRep import BRep_Builder
-            from OCP.TopoDS import TopoDS_Compound, TopoDS_Shell
+        from OCP.BRep import BRep_Builder
+        from OCP.TopoDS import TopoDS_Compound, TopoDS_Shell
 
         # Fast Union-Find over mesh vertices to find physical connected components
         n_v = len(mesh.vertices)
@@ -564,14 +579,9 @@ def _build_solid_from_regions(
         )
         return asm, bool(BRepCheck_Analyzer(asm).IsValid()), asm_is_solid, asm_vol, warnings
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRep import BRep_Builder
-        from OCC.Core.TopAbs import TopAbs_FACE as _TF_SEW
-        from OCC.Core.TopoDS import TopoDS_Compound
-    else:
-        from OCP.BRep import BRep_Builder
-        from OCP.TopAbs import TopAbs_FACE as _TF_SEW
-        from OCP.TopoDS import TopoDS_Compound
+    from OCP.BRep import BRep_Builder
+    from OCP.TopAbs import TopAbs_FACE as _TF_SEW
+    from OCP.TopoDS import TopoDS_Compound
 
     _bb_ext = mesh.vertices.max(axis=0) - mesh.vertices.min(axis=0)
     _mesh_diag = float(np.linalg.norm(_bb_ext)) if len(mesh.vertices) else 10.0
@@ -674,7 +684,10 @@ def _build_solid_from_regions(
         )
         return comp_fast, fast_valid, False, float(abs(vol_props.Mass())), warnings
 
-    sewed, solids, open_shells, free_faces = _run_sewing_pass(_eff_base_tol)
+    if faces:
+        sewed, solids, open_shells, free_faces = _run_sewing_pass(_eff_base_tol)
+    else:
+        sewed, solids, open_shells, free_faces = None, [], [], []
     # V8.1: If the tight sewing pass left open shells or free faces, try one gentle tolerance step
     # to close tiny analytic seam gaps without sacrificing validity (only if safely below part scale).
     _step2_tol = max(_eff_base_tol * 4.0, 0.20) if _mesh_diag >= 10.0 else _eff_base_tol * 2.0
@@ -689,6 +702,8 @@ def _build_solid_from_regions(
         if len(solids3) >= 1 and not open3 and not free3:
             sewed, solids, open_shells, free_faces = sewed3, solids3, open3, free3
 
+    if direct_solids:
+        solids = list(solids) + list(direct_solids)
     is_solid = False
     all_parts: list[TopoDS_Shape] = list(solids) + list(open_shells) + list(free_faces)
     if len(solids) == 1 and not open_shells and not free_faces:
@@ -857,17 +872,10 @@ def _try_build_intersecting_cylinder_solid(
             return None
 
     # Build each branch cylinder solid over its exact vertex axial span (extended slightly inward if needed)
-    from ..core.occ_compat import BACKEND
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Fuse
-        from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-        from OCC.Core.TopAbs import TopAbs_SOLID
-        from OCC.Core.TopExp import TopExp_Explorer
-    else:
-        from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
-        from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-        from OCP.TopAbs import TopAbs_SOLID
-        from OCP.TopExp import TopExp_Explorer
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
 
     branch_solids = []
     for b in branches:
@@ -1024,14 +1032,9 @@ def build_ultra_safe_faceted_shape(
     Used only when both primary and safe analytic+faceted modes encounter native OCCT faults
     on severely corrupted or non-manifold meshes. Guaranteed to produce a valid openable STEP.
     """
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRep import BRep_Builder
-        from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCC.Core.TopoDS import TopoDS_Compound
-    else:
-        from OCP.BRep import BRep_Builder
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-        from OCP.TopoDS import TopoDS_Compound
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.TopoDS import TopoDS_Compound
 
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     tris = np.asarray(mesh.faces, dtype=np.int64)

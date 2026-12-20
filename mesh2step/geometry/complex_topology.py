@@ -1,6 +1,6 @@
 """Complex topology reconstruction for Mesh2STEP V2.0 (Direction 1).
 
-Provides three composable, backend-agnostic (OCC.Core / OCP) capabilities:
+Provides three composable, backend-agnostic (OCP) capabilities:
 1. Tangent plane-cylinder region splitting (`split_tangent_plane_cylinder_regions`)
    for smooth G1 transitions (e.g. slotted lugs / racetrack ears) where no sharp
    dihedral edge separates planar and cylindrical patches.
@@ -20,7 +20,6 @@ import numpy as np
 
 from .fitting import fit_region_primitive
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeWire,
     BRepCheck_Analyzer,
@@ -38,23 +37,17 @@ from .segmentation import _build_face_graph, _extract_boundary_loops
 from ..core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit, PrimitiveType
 
 # ---------------------------------------------------------------------------
-# Additional OCCT imports (OCC.Core and cadquery-ocp / OCP 7.8+ compatible)
+# Additional OCCT imports (cadquery-ocp / OCP 7.8+ compatible)
 # ---------------------------------------------------------------------------
 
-if BACKEND == "pythonocc-core":
-    from OCC.Core.GeomAbs import GeomAbs_C1, GeomAbs_C2
-    from OCC.Core.GeomAPI import GeomAPI_IntSS, GeomAPI_PointsToBSpline
-    from OCC.Core.gp import gp_Elips
-    from OCC.Core.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-else:
-    from OCP.GeomAbs import GeomAbs_C1, GeomAbs_C2
-    from OCP.GeomAPI import GeomAPI_IntSS, GeomAPI_PointsToBSpline
-    from OCP.gp import gp_Elips
+from OCP.GeomAbs import GeomAbs_C1, GeomAbs_C2
+from OCP.GeomAPI import GeomAPI_IntSS, GeomAPI_PointsToBSpline
+from OCP.gp import gp_Elips
 
-    try:
-        from OCP.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-    except ImportError:
-        from OCP.collections import Array1_gp_Pnt as _Array1OfPnt
+try:
+    from OCP.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
+except ImportError:
+    from OCP.collections import Array1_gp_Pnt as _Array1OfPnt
 
 
 # ---------------------------------------------------------------------------
@@ -592,7 +585,7 @@ def build_plane_ellipse_wire(
 ):
     """Fit a 2D closed ellipse on a plane and build a single-edge OCCT `TopoDS_Wire`.
 
-    Compatible with both `OCC.Core` and `OCP`. Returns `None` if `pts_2d` does not
+    Compatible with `OCP`. Returns `None` if `pts_2d` does not
     satisfy `fit_2d_ellipse_check(..., tol=tol)` or if OCCT wire construction fails.
     """
     is_elips, c2d, major_r, minor_r, angle_rad = fit_2d_ellipse_check(pts_2d, tol=tol)
@@ -1123,6 +1116,85 @@ def _try_split_intersecting_cylinders(
     return peeled if len(peeled) >= 2 else None
 
 
+
+def _try_split_cylinder_and_caps(
+    mesh: MeshData,
+    region: FaceRegion,
+    cfg: PipelineConfig,
+) -> list[np.ndarray] | None:
+    """Split a smooth C1 cylinder + dome/hemisphere/conical cap(s) compound region (e.g., capsule)."""
+    f_idx = region.face_indices
+    if len(f_idx) < 24:
+        return None
+    normals = mesh.face_normals[f_idx]
+    areas = mesh.face_areas[f_idx]
+    total_area = float(areas.sum())
+    if total_area <= 1e-12:
+        return None
+
+    # Candidate axes: (1) principal elongation axis of vertices, (2) dominant normal cross-product axis
+    cand_axes: list[np.ndarray] = []
+    v_ids = np.unique(mesh.faces[f_idx].ravel())
+    pts = mesh.vertices[v_ids]
+    pts_c = pts - pts.mean(axis=0)
+    try:
+        _, s_pts, vt_pts = np.linalg.svd(pts_c, full_matrices=False)
+        if len(s_pts) >= 2 and float(s_pts[0]) > float(s_pts[1]) * 1.05:
+            cand_axes.append(vt_pts[0] / (float(np.linalg.norm(vt_pts[0])) + 1e-12))
+    except Exception:
+        pass
+
+    rng = np.random.default_rng(42)
+    n_f = len(f_idx)
+    n_pairs = min(400, n_f * 2)
+    i1 = rng.integers(0, n_f, size=n_pairs)
+    i2 = rng.integers(0, n_f, size=n_pairs)
+    crosses = np.cross(normals[i1], normals[i2])
+    c_norms = np.linalg.norm(crosses, axis=1)
+    valid = c_norms > 0.25
+    if int(valid.sum()) >= 10:
+        crosses = crosses[valid] / c_norms[valid, None]
+        try:
+            _, svals, vt = np.linalg.svd(crosses, full_matrices=False)
+            if len(svals) >= 2 and float(svals[0]) > float(svals[1]) * 1.15:
+                cand_axes.append(vt[0] / (float(np.linalg.norm(vt[0])) + 1e-12))
+        except Exception:
+            pass
+
+    for raw_axis in cand_axes:
+        # Refine axis using normals nearly perpendicular to raw_axis (cylinder barrel)
+        band = np.abs(normals @ raw_axis) < 0.12
+        if int(band.sum()) < 12:
+            continue
+        band_n = normals[band] * np.sqrt(np.maximum(areas[band], 1e-12))[:, None]
+        try:
+            _, _, vt_n = np.linalg.svd(band_n, full_matrices=False)
+            axis = vt_n[-1]
+            axis = axis / (float(np.linalg.norm(axis)) + 1e-12)
+        except Exception:
+            axis = raw_axis
+
+        abs_nz = np.abs(normals @ axis)
+        cyl_mask = abs_nz < 0.04
+        n_cyl = int(cyl_mask.sum())
+        n_cap = n_f - n_cyl
+        if n_cyl < 12 or n_cap < 12:
+            continue
+        cyl_area_ratio = float(areas[cyl_mask].sum()) / total_area
+        if cyl_area_ratio < 0.08 or cyl_area_ratio > 0.92:
+            continue
+
+        cyl_comps = _connected_components_in_subset(mesh, f_idx[cyl_mask])
+        cap_comps = _connected_components_in_subset(mesh, f_idx[~cyl_mask])
+        groups = [g for g in (cyl_comps + cap_comps) if len(g) >= 6]
+        if 2 <= len(groups) <= 8:
+            # Verify no significant faces were dropped
+            kept = sum(len(g) for g in groups)
+            if kept >= n_f - 4:
+                return groups
+    return None
+
+
 def split_compound_curved_regions(
     mesh: MeshData,
     regions: list[FaceRegion],
@@ -1148,6 +1220,8 @@ def split_compound_curved_regions(
         orig_rms = float(fit.rms_error)
         # Never shatter a 2-loop smooth torus elbow or swept pipe (let dedicated torus_elbow/swept reconstructor handle it)
         sub_groups = _try_split_coaxial_bands(mesh, reg, cfg)
+        if sub_groups is None and len(reg.boundary_loops) != 2:
+            sub_groups = _try_split_cylinder_and_caps(mesh, reg, cfg)
         if sub_groups is None and len(reg.boundary_loops) != 2:
             sub_groups = _try_split_intersecting_cylinders(mesh, reg, cfg)
 

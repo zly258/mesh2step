@@ -1,157 +1,83 @@
-"""Unified OpenCASCADE compatibility layer supporting pythonocc-core (OCC.Core) and cadquery-ocp (OCP)."""
+"""Unified OpenCASCADE compatibility layer for cadquery-ocp (OCP) — the single supported binding."""
 
 from __future__ import annotations
 
-BACKEND = "none"
+BACKEND = "cadquery-ocp"
 
-try:
-    from OCC.Core.BRep import BRep_Tool
-    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-    from OCC.Core.BRepBuilderAPI import (
-        BRepBuilderAPI_MakeEdge,
-        BRepBuilderAPI_MakeFace,
-        BRepBuilderAPI_MakeSolid,
-        BRepBuilderAPI_MakeVertex,
-        BRepBuilderAPI_MakeWire,
-        BRepBuilderAPI_Sewing,
-        BRepBuilderAPI_Transform,
-    )
-    from OCC.Core.BRepCheck import BRepCheck_Analyzer
-    from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
-    from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
-    from OCC.Core.BRepGProp import brepgprop_VolumeProperties as _volume_props
-    from OCC.Core.BRepLib import breplib_BuildCurves3d as _build_curves_3d
-    from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
-    from OCC.Core.BRepPrimAPI import (
-        BRepPrimAPI_MakeBox,
-        BRepPrimAPI_MakeCone,
-        BRepPrimAPI_MakeCylinder,
-        BRepPrimAPI_MakePrism,
-        BRepPrimAPI_MakeSphere,
-        BRepPrimAPI_MakeTorus,
-    )
-    from OCC.Core.GC import GC_MakeArcOfCircle
-    from OCC.Core.Geom import (
-        Geom_Circle,
-        Geom_ConicalSurface,
-        Geom_CylindricalSurface,
-        Geom_Plane,
-        Geom_SphericalSurface,
-        Geom_ToroidalSurface,
-    )
-    from OCC.Core.Geom2d import Geom2d_Line, Geom2d_TrimmedCurve
-    from OCC.Core.GeomPlate import (
-        GeomPlate_BuildPlateSurface,
-        GeomPlate_MakeApprox,
-        GeomPlate_PointConstraint,
-    )
-    from OCC.Core.GProp import GProp_GProps
-    from OCC.Core.IFSelect import IFSelect_RetDone
-    from OCC.Core.Interface import Interface_Static_SetCVal as _set_cval
-    from OCC.Core.ShapeFix import ShapeFix_Face, ShapeFix_Shape, ShapeFix_Solid, ShapeFix_Wire
-    from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
-    from OCC.Core.StlAPI import StlAPI_Writer
-    from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
-    from OCC.Core.TopExp import TopExp_Explorer
-    from OCC.Core.TopoDS import (
-        TopoDS_Shape,
-        topods_Edge as _as_edge,
-        topods_Shell as _as_shell,
-        topods_Solid as _as_solid,
-    )
-    from OCC.Core.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.BRep import BRep_Tool
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_MakeVertex,
+    BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Sewing,
+    BRepBuilderAPI_Transform,
+)
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
+from OCP.BRepGProp import BRepGProp
+from OCP.BRepLib import BRepLib
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepPrimAPI import (
+    BRepPrimAPI_MakeBox,
+    BRepPrimAPI_MakeCone,
+    BRepPrimAPI_MakeCylinder,
+    BRepPrimAPI_MakePrism,
+    BRepPrimAPI_MakeSphere,
+    BRepPrimAPI_MakeTorus,
+)
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.Geom import (
+    Geom_Circle,
+    Geom_ConicalSurface,
+    Geom_CylindricalSurface,
+    Geom_Plane,
+    Geom_SphericalSurface,
+    Geom_ToroidalSurface,
+)
+from OCP.Geom2d import Geom2d_Line, Geom2d_TrimmedCurve
+from OCP.GeomPlate import (
+    GeomPlate_BuildPlateSurface,
+    GeomPlate_MakeApprox,
+    GeomPlate_PointConstraint,
+)
+from OCP.GProp import GProp_GProps
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.Interface import Interface_Static
+from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape, ShapeFix_Solid, ShapeFix_Wire
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+from OCP.StlAPI import StlAPI_Writer
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Shape
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
-    BACKEND = "pythonocc-core"
 
-    def build_curves_3d(shape: TopoDS_Shape) -> bool:
-        return bool(_build_curves_3d(shape))
+def build_curves_3d(shape: TopoDS_Shape) -> bool:
+    return bool(BRepLib.BuildCurves3d_s(shape))
 
-    def volume_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
-        _volume_props(shape, props)
 
-    def as_edge(shape: TopoDS_Shape):
-        return _as_edge(shape)
+def volume_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
+    BRepGProp.VolumeProperties_s(shape, props)
 
-    def as_shell(shape: TopoDS_Shape):
-        return _as_shell(shape)
 
-    def as_solid(shape: TopoDS_Shape):
-        return _as_solid(shape)
+def as_edge(shape: TopoDS_Shape):
+    return TopoDS.Edge_s(shape) if hasattr(TopoDS, "Edge_s") else TopoDS.Edge(shape)
 
-    def set_step_unit_mm() -> None:
-        _set_cval("write.step.unit", "MM")
 
-except ImportError:
-    from OCP.BRep import BRep_Tool
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-    from OCP.BRepBuilderAPI import (
-        BRepBuilderAPI_MakeEdge,
-        BRepBuilderAPI_MakeFace,
-        BRepBuilderAPI_MakeSolid,
-        BRepBuilderAPI_MakeVertex,
-        BRepBuilderAPI_MakeWire,
-        BRepBuilderAPI_Sewing,
-        BRepBuilderAPI_Transform,
-    )
-    from OCP.BRepCheck import BRepCheck_Analyzer
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-    from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
-    from OCP.BRepGProp import BRepGProp
-    from OCP.BRepLib import BRepLib
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.BRepPrimAPI import (
-        BRepPrimAPI_MakeBox,
-        BRepPrimAPI_MakeCone,
-        BRepPrimAPI_MakeCylinder,
-        BRepPrimAPI_MakePrism,
-        BRepPrimAPI_MakeSphere,
-        BRepPrimAPI_MakeTorus,
-    )
-    from OCP.GC import GC_MakeArcOfCircle
-    from OCP.Geom import (
-        Geom_Circle,
-        Geom_ConicalSurface,
-        Geom_CylindricalSurface,
-        Geom_Plane,
-        Geom_SphericalSurface,
-        Geom_ToroidalSurface,
-    )
-    from OCP.Geom2d import Geom2d_Line, Geom2d_TrimmedCurve
-    from OCP.GeomPlate import (
-        GeomPlate_BuildPlateSurface,
-        GeomPlate_MakeApprox,
-        GeomPlate_PointConstraint,
-    )
-    from OCP.GProp import GProp_GProps
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.Interface import Interface_Static
-    from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Shape, ShapeFix_Solid, ShapeFix_Wire
-    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
-    from OCP.StlAPI import StlAPI_Writer
-    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS, TopoDS_Shape
-    from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+def as_shell(shape: TopoDS_Shape):
+    return TopoDS.Shell_s(shape) if hasattr(TopoDS, "Shell_s") else TopoDS.Shell(shape)
 
-    BACKEND = "cadquery-ocp"
 
-    def build_curves_3d(shape: TopoDS_Shape) -> bool:
-        return bool(BRepLib.BuildCurves3d_s(shape))
+def as_solid(shape: TopoDS_Shape):
+    return TopoDS.Solid_s(shape) if hasattr(TopoDS, "Solid_s") else TopoDS.Solid(shape)
 
-    def volume_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
-        BRepGProp.VolumeProperties_s(shape, props)
 
-    def as_edge(shape: TopoDS_Shape):
-        return TopoDS.Edge_s(shape) if hasattr(TopoDS, "Edge_s") else TopoDS.Edge(shape)
-
-    def as_shell(shape: TopoDS_Shape):
-        return TopoDS.Shell_s(shape) if hasattr(TopoDS, "Shell_s") else TopoDS.Shell(shape)
-
-    def as_solid(shape: TopoDS_Shape):
-        return TopoDS.Solid_s(shape) if hasattr(TopoDS, "Solid_s") else TopoDS.Solid(shape)
-
-    def set_step_unit_mm() -> None:
-        Interface_Static.SetCVal_s("write.step.unit", "MM")
+def set_step_unit_mm() -> None:
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
 
 
 __all__ = [
@@ -278,26 +204,18 @@ def is_null_handle(obj) -> bool:
 
 
 def as_face(shape: TopoDS_Shape):
-    """Downcast a TopoDS_Shape to TopoDS_Face across both OCP and pythonocc-core."""
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.TopoDS import topods
-        return topods.Face(shape)
+    """Downcast a TopoDS_Shape to TopoDS_Face."""
     from OCP.TopoDS import TopoDS
     return TopoDS.Face_s(shape) if hasattr(TopoDS, "Face_s") else TopoDS.Face(shape)
 
 
 def surface_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
-    """Compute surface area properties across both OCP and pythonocc-core."""
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepGProp import brepgprop_SurfaceProperties
-        brepgprop_SurfaceProperties(shape, props)
-    else:
-        from OCP.BRepGProp import BRepGProp
-        BRepGProp.SurfaceProperties_s(shape, props)
+    """Compute surface area properties."""
+    BRepGProp.SurfaceProperties_s(shape, props)
 
 
 def bbox_bounds(box) -> tuple[float, float, float, float, float, float]:
-    """Return (xmin, ymin, zmin, xmax, ymax, zmax) safely across OCCT 7.x, OCP 8.x, and pythonocc-core."""
+    """Return (xmin, ymin, zmin, xmax, ymax, zmax) safely across OCCT 7.x (Get) and OCP 8.x (CornerMin/Max)."""
     if hasattr(box, "CornerMin") and hasattr(box, "CornerMax"):
         pmin = box.CornerMin()
         pmax = box.CornerMax()

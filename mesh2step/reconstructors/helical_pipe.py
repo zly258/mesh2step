@@ -7,8 +7,7 @@ topological BFS ring propagation, fits a smooth C2 B-spline spine via
 ``GeomAPI_PointsToBSpline``, and sweeps a circular cross-section with
 ``BRepOffsetAPI_MakePipeShell`` (corrected Frenet frame via ``SetMode(True)``).
 
-Compatible with OCP 8.0.1.1 / 7.x and pythonocc-core via
-``mesh2step.core.occ_compat``.
+Compatible with OCP 8.0.1.1 / 7.x via ``mesh2step.core.occ_compat``.
 """
 
 from __future__ import annotations
@@ -47,19 +46,8 @@ try:
         from OCP.collections import Array1_gp_Pnt as _Array1OfPnt
     except ImportError:
         from OCP.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-except ImportError:  # pragma: no cover - pythonocc-core fallback
-    from OCC.Core.Bnd import Bnd_Box
-    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
-    from OCC.Core.BRepBndLib import brepbndlib_Add as _brepbndlib_add
-    from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
-    from OCC.Core.Geom import Geom_Circle
-    from OCC.Core.GeomAbs import GeomAbs_C2
-    from OCC.Core.GeomAPI import GeomAPI_PointsToBSpline
-    from OCC.Core.TColgp import TColgp_Array1OfPnt as _Array1OfPnt
-    from OCC.Core.TopAbs import TopAbs_REVERSED
-    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
-
-    BRepBndLib = None  # type: ignore[assignment]
+except ImportError:  # pragma: no cover
+    raise
 
 
 def _fit_3d_circle_loop(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
@@ -277,17 +265,14 @@ def _point_to_polyline_distances(pts: np.ndarray, poly: np.ndarray) -> np.ndarra
 def _shape_bbox(shape: TopoDS_Shape) -> tuple[np.ndarray, np.ndarray] | None:
     """Compute tight 3D bounding box of a TopoDS_Shape using ``occ_compat.bbox_bounds``."""
     box = Bnd_Box()
-    if BRepBndLib is not None:
-        if hasattr(BRepBndLib, "AddOptimal_s"):
-            BRepBndLib.AddOptimal_s(shape, box, False, False)
-        elif hasattr(BRepBndLib, "AddOptimal"):
-            BRepBndLib.AddOptimal(shape, box, False, False)
-        elif hasattr(BRepBndLib, "Add_s"):
-            BRepBndLib.Add_s(shape, box)
-        else:
-            BRepBndLib.Add(shape, box)
-    else:  # pragma: no cover - pythonocc-core fallback
-        _brepbndlib_add(shape, box)
+    if hasattr(BRepBndLib, "AddOptimal_s"):
+        BRepBndLib.AddOptimal_s(shape, box, False, False)
+    elif hasattr(BRepBndLib, "AddOptimal"):
+        BRepBndLib.AddOptimal(shape, box, False, False)
+    elif hasattr(BRepBndLib, "Add_s"):
+        BRepBndLib.Add_s(shape, box)
+    else:
+        BRepBndLib.Add(shape, box)
 
     if box.IsVoid():
         return None

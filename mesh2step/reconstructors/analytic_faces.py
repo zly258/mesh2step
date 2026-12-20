@@ -8,7 +8,6 @@ import numpy as np
 
 from ..core.occ_compat import (
     bbox_bounds,
-    BACKEND,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
@@ -1017,12 +1016,8 @@ def evaluate_brep_deviation(
     # Detect B-Spline faces or high face count where per-point BRepExtrema is slow
     from ..core.occ_compat import TopAbs_FACE, TopExp_Explorer, as_face
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
-        from OCC.Core.GeomAbs import GeomAbs_BSplineSurface
-    else:
-        from OCP.BRepAdaptor import BRepAdaptor_Surface
-        from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
 
     use_fast_kdtree = False
     n_faces = 0
@@ -1101,25 +1096,13 @@ def _is_analytic_fit_trustworthy(fit: PrimitiveFit, cfg: PipelineConfig) -> bool
 
 def _face_within_region_bbox(face: TopoDS_Shape, reg_pts: np.ndarray, margin: float) -> bool:
     """Reject degenerate/unbounded OCCT analytic faces whose bbox shoots far outside the source region."""
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.Bnd import Bnd_Box
-        from OCC.Core.BRepBndLib import brepbndlib
-        box = Bnd_Box()
-        brepbndlib.Add(face, box)
-        if box.IsVoid():
-            return False
-        xmin, ymin, zmin, xmax, ymax, zmax = bbox_bounds(box)
-    else:
-        from OCP.Bnd import Bnd_Box
-        from OCP.BRepBndLib import BRepBndLib
-        box = Bnd_Box()
-        BRepBndLib.Add_s(face, box)
-        if box.IsVoid():
-            return False
-        cmin = box.CornerMin()
-        cmax = box.CornerMax()
-        xmin, ymin, zmin = cmin.X(), cmin.Y(), cmin.Z()
-        xmax, ymax, zmax = cmax.X(), cmax.Y(), cmax.Z()
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    box = Bnd_Box()
+    BRepBndLib.Add_s(face, box)
+    if box.IsVoid():
+        return False
+    xmin, ymin, zmin, xmax, ymax, zmax = bbox_bounds(box)
     rmin = reg_pts.min(axis=0) - margin
     rmax = reg_pts.max(axis=0) + margin
     if not np.all(np.isfinite([xmin, ymin, zmin, xmax, ymax, zmax])):

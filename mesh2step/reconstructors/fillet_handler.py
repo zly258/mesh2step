@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeVertex,
     BRepCheck_Analyzer,
     BRepExtrema_DistShapeShape,
@@ -116,9 +115,6 @@ def detect_fillet_strips(
 
 def _is_edge_degenerated(edge) -> bool:
     try:
-        if BACKEND == "pythonocc-core":
-            from OCC.Core.BRep import BRep_Tool
-            return bool(BRep_Tool.Degenerated(edge))
         from OCP.BRep import BRep_Tool
         return bool(BRep_Tool.Degenerated_s(edge))
     except Exception:
@@ -128,12 +124,8 @@ def _is_edge_degenerated(edge) -> bool:
 def _edge_length(edge) -> float:
     try:
         props = GProp_GProps()
-        if BACKEND == "pythonocc-core":
-            from OCC.Core.BRepGProp import brepgprop_LinearProperties
-            brepgprop_LinearProperties(edge, props)
-        else:
-            from OCP.BRepGProp import BRepGProp
-            BRepGProp.LinearProperties_s(edge, props)
+        from OCP.BRepGProp import BRepGProp
+        BRepGProp.LinearProperties_s(edge, props)
         return float(abs(props.Mass()))
     except Exception:
         return 0.0
@@ -146,16 +138,10 @@ def _collect_manifold_sharp_edges(solid: TopoDS_Shape) -> list[tuple[object, flo
     # Build edge -> incident faces map when available to reject free/seam/non-manifold edges
     edge_face_counts: list[int] | None = None
     try:
-        if BACKEND == "pythonocc-core":
-            from OCC.Core.TopExp import topexp
-            from OCC.Core.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
-            ef_map = TopTools_IndexedDataMapOfShapeListOfShape()
-            topexp.MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, ef_map)
-        else:
-            from OCP.TopExp import TopExp
-            from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
-            ef_map = TopTools_IndexedDataMapOfShapeListOfShape()
-            TopExp.MapShapesAndAncestors_s(solid, TopAbs_EDGE, TopAbs_FACE, ef_map)
+        from OCP.TopExp import TopExp
+        from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+        ef_map = TopTools_IndexedDataMapOfShapeListOfShape()
+        TopExp.MapShapesAndAncestors_s(solid, TopAbs_EDGE, TopAbs_FACE, ef_map)
 
         edge_face_counts = []
         for idx in range(1, ef_map.Extent() + 1):

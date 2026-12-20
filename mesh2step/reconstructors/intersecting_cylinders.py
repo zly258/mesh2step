@@ -18,7 +18,6 @@ from typing import Any
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepAlgoAPI_Fuse,
     BRepCheck_Analyzer,
     BRepPrimAPI_MakeCylinder,
@@ -37,16 +36,10 @@ from ..core.occ_compat import (
     to_pnt,
 )
 
-if BACKEND == "pythonocc-core":
-    from OCC.Core.Bnd import Bnd_Box
-    from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
-    from OCC.Core.BRepBndLib import brepbndlib_AddOptimal as _bnd_add_optimal
-    from OCC.Core.GeomAbs import GeomAbs_Cylinder
-else:
-    from OCP.Bnd import Bnd_Box
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.BRepBndLib import BRepBndLib
-    from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.Bnd import Bnd_Box
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepBndLib import BRepBndLib
+from OCP.GeomAbs import GeomAbs_Cylinder
 
 
 @dataclass
@@ -74,10 +67,7 @@ class _LoopCircle:
 
 
 def _add_shape_to_box(shape: TopoDS_Shape, box: Bnd_Box) -> None:
-    """Add a shape's tight bounding box to ``box`` across OCP 8.x / 7.x and pythonocc-core."""
-    if BACKEND == "pythonocc-core":
-        _bnd_add_optimal(shape, box, False, False)
-        return
+    """Add a shape's tight bounding box to ``box`` across OCP 8.x / 7.x."""
     if hasattr(BRepBndLib, "AddOptimal_s"):
         BRepBndLib.AddOptimal_s(shape, box, False, False)
     elif hasattr(BRepBndLib, "AddOptimal"):

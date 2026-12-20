@@ -15,7 +15,6 @@ from .reconstructors.brep_builder import reconstruct_brep
 from .geometry.fitting import _fit_cone, _fit_cylinder, _fit_plane, _fit_sphere, fit_region_primitive
 from .io.mesh_loader import load_and_preprocess
 from .core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeVertex,
     BRepExtrema_DistShapeShape,
     BRepMesh_IncrementalMesh,

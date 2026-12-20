@@ -294,7 +294,6 @@ def _export_occ_shape_to_stl(shape, stl_path: Path, lin_defl: float = 0.05, ang_
 def _inspect_step_surfaces(step_path: Path) -> dict[str, Any]:
     """Read back an exported STEP file and inspect validity, solids, face count, and surface types."""
     from mesh2step.core.occ_compat import (
-        BACKEND,
         BRepCheck_Analyzer,
         IFSelect_RetDone,
         TopAbs_FACE,
@@ -303,28 +302,16 @@ def _inspect_step_surfaces(step_path: Path) -> dict[str, Any]:
         as_face,
     )
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
-        from OCC.Core.GeomAbs import (
-            GeomAbs_BSplineSurface,
-            GeomAbs_Cone,
-            GeomAbs_Cylinder,
-            GeomAbs_Plane,
-            GeomAbs_Sphere,
-            GeomAbs_Torus,
-        )
-        from OCC.Core.STEPControl import STEPControl_Reader
-    else:
-        from OCP.BRepAdaptor import BRepAdaptor_Surface
-        from OCP.GeomAbs import (
-            GeomAbs_BSplineSurface,
-            GeomAbs_Cone,
-            GeomAbs_Cylinder,
-            GeomAbs_Plane,
-            GeomAbs_Sphere,
-            GeomAbs_Torus,
-        )
-        from OCP.STEPControl import STEPControl_Reader
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import (
+        GeomAbs_BSplineSurface,
+        GeomAbs_Cone,
+        GeomAbs_Cylinder,
+        GeomAbs_Plane,
+        GeomAbs_Sphere,
+        GeomAbs_Torus,
+    )
+    from OCP.STEPControl import STEPControl_Reader
 
     reader = STEPControl_Reader()
     from mesh2step.core.occ_compat import ascii_temp_read_path

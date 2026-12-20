@@ -6,7 +6,7 @@
 ```bash
 git clone <repo-url>
 cd mesh2step
-pip install -e ".[ocp,ui,dev]"
+pip install -e ".[ui,dev]"
 ```
 
 ## 模块分层约定

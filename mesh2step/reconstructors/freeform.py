@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
@@ -23,18 +22,14 @@ from ..core.occ_compat import (
 )
 from ..core.types import FaceRegion, MeshData
 
-if "ocp" in BACKEND.lower():
-    from OCP.TopAbs import TopAbs_FACE
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS
+from OCP.TopAbs import TopAbs_FACE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
-    def _as_face(shape: TopoDS_Shape):
-        fn = getattr(TopoDS, "Face_s", None) or getattr(TopoDS, "Face")
-        return fn(shape)
-else:
-    from OCC.Core.TopAbs import TopAbs_FACE
-    from OCC.Core.TopExp import TopExp_Explorer
-    from OCC.Core.TopoDS import topods_Face as _as_face
+
+def _as_face(shape: TopoDS_Shape):
+    fn = getattr(TopoDS, "Face_s", None) or getattr(TopoDS, "Face")
+    return fn(shape)
 
 
 def _to_pnt(p: np.ndarray) -> gp_Pnt:

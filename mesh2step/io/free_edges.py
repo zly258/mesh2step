@@ -7,7 +7,6 @@ import math
 import numpy as np
 
 from ..core.occ_compat import (
-    BACKEND,
     BRep_Tool,
     TopAbs_EDGE,
     TopExp_Explorer,
@@ -18,7 +17,7 @@ from ..core.occ_compat import (
 
 
 def _is_degenerated_edge(edge) -> bool:
-    """Safely check whether a TopoDS_Edge is degenerated across OCP and pythonocc-core."""
+    """Safely check whether a TopoDS_Edge is degenerated."""
     try:
         if hasattr(BRep_Tool, "Degenerated_s"):
             return bool(BRep_Tool.Degenerated_s(edge))
@@ -32,12 +31,8 @@ def _discretize_edge(edge, linear_deflection: float) -> np.ndarray:
     if _is_degenerated_edge(edge):
         return np.zeros((0, 3), dtype=np.float64)
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
-        from OCC.Core.GCPnts import GCPnts_QuasiUniformDeflection, GCPnts_UniformDeflection
-    else:
-        from OCP.BRepAdaptor import BRepAdaptor_Curve
-        from OCP.GCPnts import GCPnts_QuasiUniformDeflection, GCPnts_UniformDeflection
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection, GCPnts_UniformDeflection
 
     try:
         curve = BRepAdaptor_Curve(edge)
@@ -111,7 +106,7 @@ def extract_free_edge_segments(
 
     Discretizes all free-boundary edges (both open chains and closed free loops on
     unclosed shells) into 3D line segments suitable for VTK viewport red thick-line
-    overlay rendering. Fully compatible with OCP 8.0.1.1 and pythonocc-core.
+    overlay rendering. Fully compatible with OCP 8.0.1.1.
 
     Args:
         shape: Input OCCT ``TopoDS_Shape`` (solid, shell, compound, or face).
@@ -127,10 +122,7 @@ def extract_free_edge_segments(
     if is_null_handle(shape):
         return empty, 0, 0
 
-    if BACKEND == "pythonocc-core":
-        from OCC.Core.ShapeAnalysis import ShapeAnalysis_FreeBounds
-    else:
-        from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
+    from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
 
     fb = ShapeAnalysis_FreeBounds(shape)
     open_wires = fb.GetOpenWires()

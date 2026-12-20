@@ -10,46 +10,32 @@ import numpy as np
 
 from ..core.types import FaceRegion, PrimitiveFit, PrimitiveType
 
+from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
+
 try:
     from ..core.occ_compat import (
-        BACKEND as _OCC_BACKEND,
         BRepCheck_Analyzer,
         ShapeFix_Face,
         TopAbs_EDGE,
         TopAbs_FACE,
         TopExp_Explorer,
-        TopoDS_Shape,
     )
 except ImportError:  # pragma: no cover - fallback when occ_compat is unavailable
-    try:
-        from OCC.Core.BRepCheck import BRepCheck_Analyzer
-        from OCC.Core.ShapeFix import ShapeFix_Face
-        from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE
-        from OCC.Core.TopExp import TopExp_Explorer
-        from OCC.Core.TopoDS import TopoDS_Shape
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.ShapeFix import ShapeFix_Face
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
 
-        _OCC_BACKEND = "pythonocc-core"
-    except ImportError:
-        from OCP.BRepCheck import BRepCheck_Analyzer
-        from OCP.ShapeFix import ShapeFix_Face
-        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
-        from OCP.TopExp import TopExp_Explorer
-        from OCP.TopoDS import TopoDS_Shape
-
-        _OCC_BACKEND = "cadquery-ocp"
-
-if _OCC_BACKEND == "pythonocc-core":  # pragma: no cover
-    from OCC.Core.TopoDS import TopoDS_Face, topods_Face as _cast_face_raw
-
-    def _as_face(shape: TopoDS_Shape) -> TopoDS_Face:
-        return shape if isinstance(shape, TopoDS_Face) else _cast_face_raw(shape)
-else:
-    from OCP.TopoDS import TopoDS, TopoDS_Face
-
+if hasattr(TopoDS, "Face_s"):
     def _as_face(shape: TopoDS_Shape) -> TopoDS_Face:
         if isinstance(shape, TopoDS_Face):
             return shape
-        return TopoDS.Face_s(shape) if hasattr(TopoDS, "Face_s") else TopoDS.Face(shape)
+        return TopoDS.Face_s(shape)
+else:  # pragma: no cover - older OCP without static-method aliases
+    def _as_face(shape: TopoDS_Shape) -> TopoDS_Face:
+        if isinstance(shape, TopoDS_Face):
+            return shape
+        return TopoDS.Face(shape)
 
 try:
     from ..core.context import RebuildContext
