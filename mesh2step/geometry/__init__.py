@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
-from .fitting import fit_region_primitive, merge_coplanar_regions
-from .regularization import RegularizationStats, regularize_primitives
-from .segmentation import extract_boundary_loops, segment_mesh
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "fit_region_primitive": (".fitting", "fit_region_primitive"),
+    "merge_coplanar_regions": (".fitting", "merge_coplanar_regions"),
+    "RegularizationStats": (".regularization", "RegularizationStats"),
+    "regularize_primitives": (".regularization", "regularize_primitives"),
+    "extract_boundary_loops": (".segmentation", "extract_boundary_loops"),
+    "segment_mesh": (".segmentation", "segment_mesh"),
+    "build_plane_ellipse_wire": (".complex_topology", "build_plane_ellipse_wire"),
+    "build_smooth_3d_intersection_edge": (".complex_topology", "build_smooth_3d_intersection_edge"),
+    "build_surface_intersection_wire_points": (".complex_topology", "build_surface_intersection_wire_points"),
+    "fit_2d_ellipse_check": (".complex_topology", "fit_2d_ellipse_check"),
+    "split_tangent_plane_cylinder_regions": (".complex_topology", "split_tangent_plane_cylinder_regions"),
+}
 
 __all__ = [
     "RegularizationStats",
@@ -22,17 +33,17 @@ __all__ = [
     "split_tangent_plane_cylinder_regions",
 ]
 
-_CT_EXPORTS = {
-    "build_plane_ellipse_wire",
-    "build_smooth_3d_intersection_edge",
-    "build_surface_intersection_wire_points",
-    "fit_2d_ellipse_check",
-    "split_tangent_plane_cylinder_regions",
-}
-
 
 def __getattr__(name: str) -> Any:
-    if name in _CT_EXPORTS:
-        from . import complex_topology
-        return getattr(complex_topology, name)
-    raise AttributeError(f"module 'mesh2step.geometry' has no attribute {name!r}")
+    target = _LAZY_EXPORTS.get(name)
+    if target is not None:
+        mod_name, attr_name = target
+        mod = importlib.import_module(mod_name, __name__)
+        val = getattr(mod, attr_name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

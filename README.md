@@ -91,7 +91,7 @@ python -m mesh2step batch ./stl_dir ./stp_out
 项目内置 `package.ps1` 一键打包脚本（基于精简版 `packaging/mesh2step.spec`）：
 
 ```powershell
-# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.9.0_win64.7z
+# 完整清理打包，生成 dist\Mesh2STEP\Mesh2STEP.exe 与 dist\Mesh2STEP_v3.10.0_win64.7z
 .\package.ps1
 
 # 日常改代码快速增量打包（复用 PyInstaller 缓存 + 快速 7z 压缩）
@@ -105,7 +105,7 @@ python -m mesh2step batch ./stl_dir ./stp_out
 
 ```powershell
 # 一键发布：上传 7z → 删除历史多余附件 → 复核附件数必须为 1
-.\release.ps1 -Version 3.9.0
+.\release.ps1 -Version 3.10.0
 
 # 版本尚未打 tag 时，在当前 HEAD 打 tag 并推送后发布
 .\release.ps1 -Version 3.7.0 -CreateTag
@@ -118,6 +118,9 @@ python -m mesh2step batch ./stl_dir ./stp_out
 | 主题 | 内容说明 | 文档链接 |
 |---|---|---|
 | 版本更新日志 | 各版本算法升级、UI 优化与打包瘦身记录 | [CHANGELOG.md](./CHANGELOG.md) |
+| 算法原理文档 | 全管线数学原理、数据结构、降级回退与 v3.10 性能/并行架构 | [docs/ALGORITHMS.md](./docs/ALGORITHMS.md) |
+| 模型测试文档 | 48 模型测试矩阵、指标定义、复现命令与验收门禁 | [docs/MODEL_TESTING.md](./docs/MODEL_TESTING.md) |
+| 48 模型基准报告 | 逐模型解析率、BRep 偏差、耗时与根因修复记录 | [docs/benchmarks.md](./docs/benchmarks.md) |
 | 发布规范 | Release 附件治理（只保留打包 EXE 的 7z）与发布自检清单 | [docs/RELEASE_PROCESS.md](./docs/RELEASE_PROCESS.md) |
 | 开源许可证 | GNU General Public License v3.0 完整协议文本 | [LICENSE](./LICENSE) |
 | 项目依赖清单 | Python 运行时依赖说明 | [requirements.txt](./requirements.txt) |

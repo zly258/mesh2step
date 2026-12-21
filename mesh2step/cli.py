@@ -133,9 +133,8 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
 
 
 def _cmd_batch(args: argparse.Namespace) -> int:
-    from concurrent.futures import ThreadPoolExecutor
     from .io.mesh_loader import SUPPORTED_MESH_EXTS
-    from .safe_worker import safe_reconstruct_to_step
+    from .safe_worker import BatchWorkerPool
 
     in_dir = Path(args.input_dir)
     if not in_dir.is_dir():
@@ -158,39 +157,55 @@ def _cmd_batch(args: argparse.Namespace) -> int:
         print(f"No supported mesh files found in {in_dir}")
         return 0
 
-    print(f"Batch converting {len(files)} mesh files -> {out_dir} (style={cfg.step_export_style}, workers={args.workers})")
+    num_workers = max(1, int(args.workers))
+    timeout_sec = float(getattr(args, "timeout", 300.0))
+    print(f"Batch converting {len(files)} mesh files -> {out_dir} (style={cfg.step_export_style}, workers={num_workers})")
 
-    def _run_one(src: Path) -> dict:
+    results: list[dict | None] = [None] * len(files)
+    pending_indices: list[int] = []
+    pending_tasks: list[tuple[Path, Path]] = []
+
+    for idx, src in enumerate(files):
         rel = src.relative_to(in_dir)
         dst = out_dir / rel.with_suffix(".stp")
         if args.skip_existing and dst.is_file() and dst.stat().st_size > 0:
-            return {"input": str(src), "output": str(dst), "status": "skipped", "brep_valid": True}
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            rep = safe_reconstruct_to_step(src, dst, cfg)
-            return {
-                "input": str(src),
-                "output": str(dst),
-                "status": "ok" if rep.get("brep_valid") else "warn",
-                "brep_valid": bool(rep.get("brep_valid")),
-                "is_solid": bool(rep.get("is_solid")),
-                "fit_rms_mm": float(rep.get("fit_rms_mm", 0.0)),
-                "elapsed_sec": float(rep.get("elapsed_sec", 0.0)),
-            }
-        except Exception as exc:
-            return {"input": str(src), "output": str(dst), "status": "failed", "brep_valid": False, "error": str(exc)}
+            results[idx] = {"input": str(src), "output": str(dst), "status": "skipped", "brep_valid": True}
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            pending_indices.append(idx)
+            pending_tasks.append((src, dst))
 
-    if args.workers > 1:
-        with ThreadPoolExecutor(max_workers=args.workers) as ex:
-            results = list(ex.map(_run_one, files))
-    else:
-        results = [_run_one(f) for f in files]
+    if pending_tasks:
+        eff_workers = min(num_workers, len(pending_tasks))
+        with BatchWorkerPool(num_workers=eff_workers, timeout_sec=timeout_sec) as pool:
+            outcomes = pool.map_files(pending_tasks, cfg, timeout_sec=timeout_sec)
 
-    n_ok = sum(1 for r in results if r.get("brep_valid"))
-    n_skip = sum(1 for r in results if r.get("status") == "skipped")
-    n_fail = sum(1 for r in results if r.get("status") == "failed")
+        for idx, (src, dst), (rep, err) in zip(pending_indices, pending_tasks, outcomes):
+            if rep is not None and err is None:
+                results[idx] = {
+                    "input": str(src),
+                    "output": str(dst),
+                    "status": "ok" if rep.get("brep_valid") else "warn",
+                    "brep_valid": bool(rep.get("brep_valid")),
+                    "is_solid": bool(rep.get("is_solid")),
+                    "fit_rms_mm": float(rep.get("fit_rms_mm", 0.0)),
+                    "elapsed_sec": float(rep.get("elapsed_sec", 0.0)),
+                }
+            else:
+                results[idx] = {
+                    "input": str(src),
+                    "output": str(dst),
+                    "status": "failed",
+                    "brep_valid": False,
+                    "error": err or "Unknown worker error",
+                }
+
+    final_results = [r for r in results if r is not None]
+    n_ok = sum(1 for r in final_results if r.get("brep_valid"))
+    n_skip = sum(1 for r in final_results if r.get("status") == "skipped")
+    n_fail = sum(1 for r in final_results if r.get("status") == "failed")
     report_path = out_dir / "batch_report.json"
-    report_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    report_path.write_text(json.dumps(final_results, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Batch done: total={len(files)}, valid={n_ok}, skipped={n_skip}, failed={n_fail} | report={report_path}")
     return 0 if n_fail == 0 else 1
 

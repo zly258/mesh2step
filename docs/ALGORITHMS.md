@@ -1,6 +1,6 @@
 # mesh2step 重建算法与原理
 
-本文档系统阐述 `mesh2step`（v3.9.0，Python + OpenCascade `OCP`（cadquery-ocp））将离散三角网格（STL / OBJ / 3MF / FBX / PLY / OFF / GLTF）逆向重建为参数化 B-Rep STEP 实体的完整算法管线、数学原理、数据结构、降级回退策略与崩溃隔离机制。
+本文档系统阐述 `mesh2step`（v3.10.0，Python + OpenCascade `OCP`（cadquery-ocp））将离散三角网格（STL / OBJ / 3MF / FBX / PLY / OFF / GLTF）逆向重建为参数化 B-Rep STEP 实体的完整算法管线、数学原理、数据结构、降级回退策略与崩溃隔离机制。
 
 ---
 
@@ -519,3 +519,112 @@ flowchart TD
 | STEP / XDE 装配导出 | `mesh2step/export/step_exporter.py` (`export_step`, `_sanitize_shape_for_step`, `_decompose_shape_to_editable_xde_specs`), `mesh2step/export/xde_step_writer.py` (`export_xde_step`) | AP214/AP203/AP242 导出、超大规模快速清洗、XCAF 颜色/名称/共享原型装配树写入与中文路径中转 |
 | QA 评估与 STEP 回读对比 | `mesh2step/export/qa_report.py` (`export_qa_report_html`), `mesh2step/export/compare_report.py` (`export_step_compare_html`, `_build_histogram_svg`), `mesh2step/io/step_loader.py` (`load_step_for_comparison`) | 重建误差统计与分布图、STEP 实盘回读自适应离散化与原始网格 KDTree 逐面偏差对比 |
 | 三级降级子进程崩溃隔离 | `mesh2step/safe_worker.py` (`_run_with_3tier_fallback`, `_spawn_worker_once`, `safe_reconstruct_to_step`, `safe_reconstruct_assembly_to_step`) | 隔离 OCCT C++ 原生段错误/超时，按 `normal -> safe -> ultra_safe` 自动降级确保可用交付 |
+
+---
+
+## 16. v3.10.0 性能与并行架构原理
+
+本节补充 v3.10.0 引入的冷启动优化、纯 NumPy STL 解析、解析雅可比拟合、稠密网格加速、平面边界线批量化、偏差评估复用与常驻隔离进程池的设计原理。相关实现位于 `mesh2step/io/mesh_loader.py`、`mesh2step/geometry/fitting.py`、`mesh2step/geometry/segmentation.py`、`mesh2step/reconstructors/analytic_faces.py`、`mesh2step/export/__init__.py`、`mesh2step/io/__init__.py`、`mesh2step/geometry/__init__.py`、`mesh2step/reconstructors/__init__.py`、`mesh2step/pipeline.py`、`mesh2step/cli.py` 与 `mesh2step/safe_worker.py`。
+
+### 16.1 惰性导入与冷启动（PEP 562）
+
+传统包 `__init__.py` 在导入父包时立即导入所有子模块，形成重依赖链：
+
+```text
+pipeline -> export.__init__ -> compare_report -> io.__init__ -> denoising -> trimesh -> scipy
+```
+
+结果是小文件转换的冷启动中，Python 进程与依赖导入（约 2.2 s）远大于实际几何计算（数十毫秒）。
+
+v3.10.0 采用两层解耦：
+
+1. 四个包（`export`、`io`、`geometry`、`reconstructors`）在 `__init__.py` 中用 `_LAZY_EXPORTS: dict[name -> (submodule, attr)]` + PEP 562 `__getattr__` 惰性解析导出属性，并保留 `__all__` 与 `__dir__` 兼容静态检查与 `from pkg import name` 语法。
+2. `mesh2step.pipeline.convert_mesh_to_step` 内部才导入 `occ_compat`、`step_exporter`、`fitting`、`regularization`、`segmentation`、`mesh_loader` 与 `brep_builder`；`fitting.py` 中 `scipy.optimize.least_squares`、`mesh_loader.py` 中 `trimesh` 与去噪模块均在调用点延迟导入。
+
+PyInstaller 静态分析无法发现函数体内的惰性导入，因此 `packaging/mesh2step.spec` 的 `hiddenimports` 显式列出全部惰性子模块，确保冻结版不丢模块。
+
+### 16.2 纯 NumPy STL 解析与拓扑重建
+
+`mesh2step/io/mesh_loader.py::_parse_stl_triangles_fast` 与 `_build_meshdata_from_triangles_fast` 在不导入 `trimesh` 的前提下完成 STL 到 `MeshData` 的转换：
+
+1. **格式识别**：文件前 5 字节为 `solid` 且前 1 KB 同时出现 `facet`/`vertex` 视为 ASCII；否则按 Binary STL 结构解析：80 字节头 + 小端 `uint32` 三角形数 $N$ + $N \times 50$ 字节记录，字节数必须严格满足 $84 + 50N$，否则回退。
+2. **ASCII 解析**：正则匹配全部 `vertex x y z` 三元组，数量须为 3 的倍数并校验有限值。
+3. **顶点焊接**：将顶点坐标按 $10^{-7}$ 量化取整得到格点，以结构化字节视图配合 `np.unique(..., return_index=True, return_inverse=True)` 合并重合顶点，并保持首次出现顺序，使结果与 `trimesh.merge_vertices()` 确定性一致。
+4. **退化剔除**：叉积模长 $\|\mathbf{e}_1 \times \mathbf{e}_2\|/2 > 10^{-10}$ 才保留；随后压缩未被引用的顶点。
+5. **半边拓扑与流形校验**：为每个有向半边 $(a,b)$ 计算无向键 $(min(a,b), max(a,b))$，按字典序排序后分组；每组计数 $>2$ 为非流形，直接回退 `trimesh`；计数为 1 表示边界边。
+6. **绕序与法向**：若共享边的两个三角形方向标记相同，说明绕序不一致，回退 `trimesh.repair.fix_winding`；对水密网格计算有向体积
+   $$V = \frac{1}{6}\sum_{f} \mathbf{v}_{f,0}\cdot(\mathbf{v}_{f,1}\times\mathbf{v}_{f,2}),$$
+   当 $V<0$ 时交换面片两个顶点并翻转叉积，与 `trimesh.repair.fix_normals` 等价。
+7. **回退条件**：非 STL 格式、去噪模式、开放网格且启用补洞、非流形/绕序冲突、解析异常或任何非有限值均返回 `None`，由 `load_and_preprocess` 回退到 `trimesh` 路径，保证行为兼容。
+
+```mermaid
+flowchart TD
+    A["STL 字节流"] --> B{"ASCII?<br/>solid + facet/vertex"}
+    B -->|"是"| C["正则提取 vertex 三元组"]
+    B -->|"否"| D["Binary: 84 + 50N 字节校验"]
+    D -->|"失败"| FB["回退 trimesh"]
+    C -->|"非 3 倍数/非有限"| FB
+    C --> E["量化 1e-7 焊接顶点 (首次出现顺序)"]
+    D --> E
+    E --> F["剔除退化面 + 压缩顶点"]
+    F --> G["半边排序分组"]
+    G -->|"非流形/绕序冲突"| FB
+    G --> H["面邻接/二面角/锐边掩码"]
+    H --> I["有向体积判断外法向"]
+    I --> J["MeshData"]
+```
+
+### 16.3 解析雅可比最小二乘拟合
+
+`mesh2step/geometry/fitting.py` 对球、圆柱、圆锥与圆环的 `least_squares` 数值差分提供解析雅可比 $J_{ij} = \partial r_i / \partial \theta_j$，避免每次迭代为 $p$ 个参数额外执行 $p$ 次残差采样。残差均基于点到基元表面的有符号/无符号距离：
+
+- **球**：$r_i = \|\mathbf{p}_i - \mathbf{c}\| - R$，参数 $\theta=(\mathbf{c}, R)$：
+  $$\frac{\partial r}{\partial \mathbf{c}}=-\frac{\mathbf{p}_i-\mathbf{c}}{\|\mathbf{p}_i-\mathbf{c}\|},\qquad \frac{\partial r}{\partial R}=-1.$$
+- **圆柱**：设轴向单位向量 $\mathbf{a}$、轴上点 $\mathbf{o}$，令 $\mathbf{q}_i=\mathbf{p}_i-\mathbf{o}$，$\mathbf{q}_\perp=\mathbf{q}_i-(\mathbf{q}_i\cdot\mathbf{a})\mathbf{a}$，$r_i=\|\mathbf{q}_\perp\|-R$；$\partial r/\partial R=-1$，对中心与轴向采用链式法则解析求导。
+- **圆锥**：$\mathbf{q}_h=\mathbf{q}_i\cdot\mathbf{a}$，$\rho=\|\mathbf{q}_i-\mathbf{q}_h\mathbf{a}\|$，有符号距离 $r_i=(\rho-(r_{\text{ref}}+h\tan\alpha))\cos\alpha$，分别对 $\mathbf{o}$、$\mathbf{a}$、$r_{\text{ref}}$、$\alpha$ 求导。
+- **圆环**：设主半径 $R$、管半径 $r$，$\mathbf{q}=\mathbf{p}_i-\mathbf{c}$，$h=\mathbf{q}\cdot\mathbf{a}$，$r_r=\|\mathbf{q}-h\mathbf{a}\|$，$r_i=\sqrt{(r_r-R)^2+h^2}-r$，针对中心、轴向、$R$、$r$ 解析求导。
+
+雅可比在开发期与数值差分对照验证：球 `1.52e-10`、圆柱 `5.68e-10`、圆锥 `1.72e-9`、圆环 `2.30e-9`，保证收敛路径与精度一致。
+
+### 16.4 稠密网格分割与边界环加速
+
+`mesh2step/geometry/segmentation.py` 的两项数值化优化：
+
+1. **局部平面性预计算**：将面邻接与平滑/锐边属性向量化，预先计算每个面是否局部共面（存在平滑邻边且二面角小于平面阈值），减少 Pass-1 种子筛选的 Python 属性访问。
+2. **稀疏图连通分量快路径**：对 $M\ge 500$ 的稠密网格，在确定候选区域后使用 `scipy.sparse.csr_matrix` 构造面邻接图并调用 `scipy.sparse.csgraph.connected_components`，以 C 实现批量求连通分量，替代大规模 Python BFS 队列，同时保持区域按面积排序的确定性。
+3. **无捏点边界环快速追踪**：`extract_boundary_loops` 以排序后的无向半边键唯一性提取边界半边；当边界顶点出度均为 1 时走线性链路快路径，无需在每步反复构造 Python `set`/字典候选判断；仅出现捏合顶点（出度 $>1$）时回退到“最直前进方向”选择逻辑。
+
+### 16.5 平面边界线批量化构造
+
+`mesh2step/reconstructors/analytic_faces.py::_build_plane_wire` 在保留圆、椭圆、圆弧与 B-Spline 分支的前提下，对一般多边形边界做三项优化：
+
+1. 用 NumPy 一次性计算相邻边向量、转角 $\theta_i=\arccos(\hat{\mathbf v}_{i-1}\cdot\hat{\mathbf v}_i)$，向量化识别转角 $>28^\circ$ 或相邻区域数 $\ge 3$ 的角点，替代逐点 Python 向量范数与点积循环。
+2. 对全部线段均为折线的闭合多边形，直接使用 `BRepBuilderAPI_MakePolygon` 一次批量装入顶点并 `Close()` 生成闭合 `TopoDS_Wire`，避免逐段 `BRepBuilderAPI_MakeEdge` 与 `MakeWire.Add` 的对象与总线构建开销。
+3. 仅当某段不共线或需要圆弧/B-Spline 拟合时回退原有逐段构造路径；圆弧拟合要求 $\ge 5$ 点且最大内部转角 $<28^\circ$，B-Spline 要求 $\ge 8$ 点且 $<20^\circ$，保持几何语义不变。
+
+### 16.6 偏差评估的形状复用
+
+`evaluate_brep_deviation` 对多面实体（$\ge 8$ 个面）在计算离散采样点到 B-Rep 的距离前只调用一次 `BRepExtrema_DistShapeShape.LoadS2(shape)` 缓存第二形状的拓扑结构，随后多次仅替换点顶点并复用已加载的 BVH/极值数据，避免每个采样点重复解析整个 `TopoDS_Shape` 拓扑树。
+
+### 16.7 常驻隔离批处理进程池与线程安全模型
+
+v3.10.0 将批处理从“每文件启动一个新 Python 子进程”改为“每 worker 一个常驻子进程 + JSONL 协议”：
+
+```mermaid
+flowchart LR
+    CLI["cli._cmd_batch"] --> Pool["BatchWorkerPool"]
+    Pool --> Q["可用 worker 队列"]
+    Q --> W1["子进程 Worker 1<br/>单线程: OCCT 会话独立<br/>一次导入, 多任务复用"]
+    Q --> W2["子进程 Worker 2<br/>单线程: OCCT 会话独立"]
+    W1 -->|"stdout: __M2S_WORKER_READY__ / __M2S_DONE__:id"| Pool
+    W1 -->|"report_<id>.json"| Pool
+    Pool -->|"父线程仅做管道 IPC<br/>JSONL 发送任务"| W1
+```
+
+- **子进程侧（`_run_batch_worker_loop`）**：启动时预加载 `convert_mesh_to_step`、`export_step`、`load_and_preprocess`、`build_ultra_safe_faceted_shape`，输出 `__M2S_WORKER_READY__`；随后在主线程逐行读取 stdin 的 JSON 任务，单线程执行 `normal/safe/ultra_safe` 三档重建，完成后写 `report_<id>.json` 并输出 `__M2S_DONE__:<id>`。
+- **父进程侧（`_PersistentWorker` / `BatchWorkerPool`）**：为每个 worker 维持独立的 stdout/stderr 读取线程（仅操作队列/字符串，不接触 OCCT）；`run_once` 写入任务并等待 `DONE` 或进程退出；崩溃/超时立即终止整个进程树并自动拉起新进程；`run_with_fallback` 在父进程按 `normal -> safe -> ultra_safe` 重试，超时则不重复等待两轮兜底（避免批次被单个坏文件阻塞），抛 `TimeoutError` 让该任务记为失败而继续后续任务。
+- **线程安全硬约束**：
+  1. OpenCASCADE 的 `TopoDS_Shape`、`BRepBuilderAPI_*`、`BRepAlgoAPI_*`、`STEPControl_*` 与 `Interface_Static` 全局状态不属于线程安全对象，因此**所有 OCCT 运算只在子进程的主线程**执行，绝不在 Python 线程间共享。
+  2. 父进程的 `ThreadPoolExecutor` 只用于将任务分发到彼此独立的 OS worker 进程并通过管道收结果（每个 worker 同一时刻只被一个父线程占用），等价于多进程并行。
+  3. Qt GUI 主线程约束保持不变：UI 线程不直接调用重建，仍通过 `safe_worker` 子进程隔离与进度/取消协议交互。
+  4. 每个 worker 进程拥有独立的 OCCT 会话与 `Interface_Static`，因此可在同一批次内安全并发多个文件。

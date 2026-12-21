@@ -24,6 +24,7 @@ import faulthandler
 import json
 import os
 import pickle
+import queue
 import shutil
 import signal
 import subprocess
@@ -37,6 +38,8 @@ from typing import Any, Callable
 from .core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit
 
 _PROG_PREFIX = "__M2S_PROG__:"
+_DONE_PREFIX = "__M2S_DONE__:"
+_READY_MARKER = "__M2S_WORKER_READY__"
 _MAX_STDERR_LINES = 512
 _MAX_STDERR_CHARS = 65536
 
@@ -792,21 +795,516 @@ def safe_reconstruct_assembly_to_step(
     )
 
 
+
+def _run_batch_worker_loop() -> int:
+    """Persistent single-threaded OCCT worker loop reading JSONL tasks from stdin.
+
+    Each OS process imports mesh2step/OCP once and serves multiple tasks sequentially,
+    preserving full OS-level crash & timeout isolation without per-file import overhead.
+    """
+    _configure_utf8_stdio()
+    _enable_faulthandler_safe()
+
+    # Pre-warm pipeline dependencies once per worker process
+    from .pipeline import convert_mesh_to_step
+    from .export.step_exporter import export_step
+    from .io.mesh_loader import load_and_preprocess
+    from .reconstructors.brep_builder import build_ultra_safe_faceted_shape
+
+    if sys.stdout is not None:
+        sys.stdout.write(f"\n{_READY_MARKER}\n")
+        sys.stdout.flush()
+
+    if sys.stdin is None:
+        return 0
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except Exception:
+            continue
+
+        if req.get("cmd") == "shutdown":
+            return 0
+
+        task_id = int(req.get("task_id", 0))
+        if req.get("simulate_crash"):
+            os._exit(139)
+        hang_sec = float(req.get("simulate_hang_sec", 0.0) or 0.0)
+        if hang_sec > 0.0:
+            time.sleep(hang_sec)
+
+        input_mesh = str(req["input"])
+        output_step = str(req["output"])
+        report_json = str(req["report"])
+        mode = str(req.get("mode", "normal"))
+        cfg = _dict_to_cfg(req.get("cfg") or {})
+        safe_fallback_used = mode in ("safe", "ultra_safe")
+        t0 = time.perf_counter()
+
+        try:
+            if not Path(input_mesh).is_file():
+                raise FileNotFoundError(f"输入网格文件不存在: {input_mesh}")
+
+            if mode == "ultra_safe":
+                mesh_u = load_and_preprocess(input_mesh, cfg)
+                try:
+                    shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u)
+                except Exception:
+                    shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u)
+                export_step(shape_u, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
+                payload = {
+                    "status": "ok",
+                    "safe_fallback_used": True,
+                    "fallback_tier": "ultra_safe",
+                    "output_step": output_step,
+                    "brep_valid": bool(binfo_u.get("brep_valid", True)),
+                    "is_solid": False,
+                    "volume_mm3": 0.0,
+                    "brep_rms_mm": 0.0,
+                    "brep_max_mm": 0.0,
+                    "fit_rms_mm": 0.0,
+                    "num_regions": 0,
+                    "fillets_rebuilt": 0,
+                    "elapsed_sec": round(time.perf_counter() - t0, 3),
+                    "warnings": list(binfo_u.get("warnings") or []),
+                }
+            else:
+                if mode == "safe":
+                    cfg.enable_freeform_fallback = False
+                    cfg.enable_fillet_stripping = False
+                    cfg.safe_mode = True
+                rep = convert_mesh_to_step(input_mesh, output_step, cfg)
+                payload = {
+                    "status": "ok",
+                    "safe_fallback_used": safe_fallback_used,
+                    "fallback_tier": mode,
+                    "output_step": output_step,
+                    "brep_valid": bool(rep.brep_valid),
+                    "is_solid": bool(rep.is_solid),
+                    "volume_mm3": float(rep.volume_mm3),
+                    "brep_rms_mm": float(rep.brep_rms_mm),
+                    "brep_max_mm": float(rep.brep_max_mm),
+                    "fit_rms_mm": float(rep.fit_rms_mm),
+                    "num_regions": int(rep.num_regions),
+                    "fillets_rebuilt": int(getattr(rep, "fillets_rebuilt", 0)),
+                    "elapsed_sec": round(time.perf_counter() - t0, 3),
+                    "warnings": list(rep.warnings or []),
+                }
+        except Exception as exc:
+            import traceback
+
+            payload = {
+                "status": "error",
+                "safe_fallback_used": safe_fallback_used,
+                "fallback_tier": mode,
+                "error": f"{type(exc).__name__}: {exc}",
+                "traceback": traceback.format_exc(limit=5),
+            }
+
+        try:
+            Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+        if sys.stdout is not None:
+            try:
+                sys.stdout.write(f"\n{_DONE_PREFIX}{task_id}\n")
+                sys.stdout.flush()
+            except Exception:
+                return 0
+    return 0
+
+
+class _PersistentWorker:
+    """Single crash-isolated persistent OS subprocess serving sequential OCCT tasks."""
+
+    def __init__(self, worker_idx: int, startup_timeout_sec: float = 60.0) -> None:
+        self.worker_idx = worker_idx
+        self.startup_timeout_sec = startup_timeout_sec
+        self._tmp_dir = Path(tempfile.mkdtemp(prefix=f"mesh2step_bpool_{worker_idx}_"))
+        self._proc: subprocess.Popen[str] | None = None
+        self._done_q: queue.Queue[int | None] = queue.Queue()
+        self._err_chunks: list[str] = []
+        self._err_chars = 0
+        self._t_out: threading.Thread | None = None
+        self._t_err: threading.Thread | None = None
+        self._task_seq = 0
+        self._closed = False
+
+    def _build_env(self) -> dict[str, str]:
+        env = dict(os.environ)
+        if not bool(getattr(sys, "frozen", False)):
+            pkg_root = str(Path(__file__).resolve().parent.parent)
+            existing_pp = env.get("PYTHONPATH", "")
+            pp_parts = [p for p in existing_pp.split(os.pathsep) if p]
+            if pkg_root not in pp_parts:
+                env["PYTHONPATH"] = f"{pkg_root}{os.pathsep}{existing_pp}" if existing_pp else pkg_root
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        return env
+
+    def _ensure_started(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        self._kill_proc()
+        self._done_q = queue.Queue()
+        self._err_chunks = []
+        self._err_chars = 0
+
+        is_frozen = bool(getattr(sys, "frozen", False))
+        cmd = (
+            [sys.executable, "--safe-worker", "--batch-worker"]
+            if is_frozen
+            else [sys.executable, "-m", "mesh2step.safe_worker", "--batch-worker"]
+        )
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": self._build_env(),
+        }
+        if sys.platform == "win32":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            popen_kwargs["creationflags"] = flags
+        else:
+            popen_kwargs["start_new_session"] = True
+
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        self._proc = proc
+        ready_evt = threading.Event()
+        done_q = self._done_q
+        err_chunks = self._err_chunks
+
+        def _read_stdout() -> None:
+            assert proc.stdout is not None
+            try:
+                for line in proc.stdout:
+                    s = line.strip()
+                    if s == _READY_MARKER:
+                        ready_evt.set()
+                    elif s.startswith(_DONE_PREFIX):
+                        try:
+                            done_q.put(int(s[len(_DONE_PREFIX):]))
+                        except ValueError:
+                            pass
+            except Exception:
+                pass
+            finally:
+                ready_evt.set()
+                done_q.put(None)
+
+        def _read_stderr() -> None:
+            assert proc.stderr is not None
+            chars = 0
+            try:
+                for line in proc.stderr:
+                    if len(err_chunks) < _MAX_STDERR_LINES and chars < _MAX_STDERR_CHARS:
+                        err_chunks.append(line)
+                        chars += len(line)
+            except Exception:
+                pass
+
+        self._t_out = threading.Thread(target=_read_stdout, daemon=True)
+        self._t_err = threading.Thread(target=_read_stderr, daemon=True)
+        self._t_out.start()
+        self._t_err.start()
+
+        if not ready_evt.wait(timeout=self.startup_timeout_sec) or proc.poll() is not None:
+            self._kill_proc()
+            raise RuntimeError("常驻隔离工作进程启动失败")
+
+    def _kill_proc(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            if proc.poll() is None:
+                _terminate_process_tree(proc, grace_sec=0.2)
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        if self._t_out is not None and self._t_out.is_alive():
+            self._t_out.join(timeout=1.0)
+        if self._t_err is not None and self._t_err.is_alive():
+            self._t_err.join(timeout=1.0)
+        self._t_out = None
+        self._t_err = None
+
+    def run_once(
+        self,
+        input_mesh: str,
+        output_step: str,
+        cfg: PipelineConfig,
+        mode: str = "normal",
+        timeout_sec: float = 300.0,
+        _simulate_crash: bool = False,
+        _simulate_hang_sec: float = 0.0,
+    ) -> tuple[int, dict[str, Any] | None, str]:
+        self._ensure_started()
+        assert self._proc is not None and self._proc.stdin is not None
+        self._task_seq += 1
+        task_id = self._task_seq
+        rep_json = self._tmp_dir / f"report_{task_id}.json"
+        if rep_json.exists():
+            try:
+                rep_json.unlink()
+            except OSError:
+                pass
+        self._err_chunks.clear()
+
+        req = {
+            "task_id": task_id,
+            "input": str(input_mesh),
+            "output": str(output_step),
+            "report": str(rep_json),
+            "cfg": _cfg_to_dict(cfg),
+            "mode": str(mode),
+            "simulate_crash": bool(_simulate_crash),
+            "simulate_hang_sec": float(_simulate_hang_sec),
+        }
+        try:
+            self._proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+            self._proc.stdin.flush()
+        except Exception as exc:
+            self._kill_proc()
+            return -1, None, f"向工作进程发送任务失败: {exc}"
+
+        deadline = time.perf_counter() + max(float(timeout_sec), 0.1)
+        while True:
+            rem = deadline - time.perf_counter()
+            if rem <= 0.0:
+                self._kill_proc()
+                return -9, None, f"重建子进程超时（>{timeout_sec:.1f}s）"
+            try:
+                got = self._done_q.get(timeout=min(rem, 0.25))
+            except queue.Empty:
+                if self._proc is None or self._proc.poll() is not None:
+                    rc = int(self._proc.returncode) if self._proc is not None and self._proc.returncode is not None else -1
+                    err_txt = "".join(self._err_chunks).strip()
+                    self._kill_proc()
+                    return (rc if rc != 0 else -1), None, err_txt
+                continue
+
+            if got is None:
+                # Worker process exited unexpectedly (crash / segfault)
+                rc = int(self._proc.returncode) if self._proc is not None and self._proc.returncode is not None else -1
+                if self._proc is not None and self._proc.poll() is None:
+                    try:
+                        rc = int(self._proc.wait(timeout=1.0))
+                    except Exception:
+                        rc = -1
+                err_txt = "".join(self._err_chunks).strip()
+                self._kill_proc()
+                return (rc if rc != 0 else -1), None, err_txt
+
+            if got == task_id:
+                rep_data: dict[str, Any] | None = None
+                if rep_json.is_file():
+                    try:
+                        rep_data = json.loads(rep_json.read_text(encoding="utf-8"))
+                    except Exception:
+                        rep_data = None
+                    try:
+                        rep_json.unlink()
+                    except OSError:
+                        pass
+                err_txt = "".join(self._err_chunks).strip()
+                if rep_data is not None and rep_data.get("status") == "ok":
+                    return 0, rep_data, err_txt
+                return 2, rep_data, err_txt
+
+    def run_with_fallback(
+        self,
+        input_mesh: str | Path,
+        output_step: str | Path,
+        cfg: PipelineConfig,
+        timeout_sec: float = 300.0,
+        _simulate_primary_crash: bool = False,
+        _simulate_safe_crash: bool = False,
+        _simulate_hang_sec: float = 0.0,
+    ) -> dict[str, Any]:
+        out_p = Path(output_step)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        in_str = str(input_mesh)
+        out_str = str(out_p)
+
+        rc1, rep1, err1 = self.run_once(
+            in_str, out_str, cfg, mode="normal", timeout_sec=timeout_sec,
+            _simulate_crash=_simulate_primary_crash, _simulate_hang_sec=_simulate_hang_sec,
+        )
+        if rc1 == 0 and rep1 is not None and rep1.get("status") == "ok" and _is_valid_step_output(out_p):
+            return rep1
+
+        reason1 = _format_fault_reason(rc1, rep1, err1)
+        _append_crash_log("BATCH_WORKER_TIER1_FAULT", in_str, reason1, err1)
+        if rc1 == -9:
+            # On timeout, do not stall the batch with two more long fallback timeouts
+            raise TimeoutError(reason1)
+
+        rc2, rep2, err2 = self.run_once(
+            in_str, out_str, cfg, mode="safe", timeout_sec=timeout_sec,
+            _simulate_crash=_simulate_safe_crash,
+        )
+        if rc2 == 0 and rep2 is not None and rep2.get("status") == "ok" and _is_valid_step_output(out_p):
+            warns = list(rep2.get("warnings") or [])
+            warns.append(f"主引擎遇到内核异常 ({reason1})，已自动切换安全兜底模式完成重建。")
+            rep2["warnings"] = warns
+            rep2["safe_fallback_used"] = True
+            rep2["fallback_tier"] = "safe"
+            return rep2
+
+        reason2 = _format_fault_reason(rc2, rep2, err2)
+        _append_crash_log("BATCH_WORKER_TIER2_FAULT", in_str, reason2, err2)
+
+        rc3, rep3, err3 = self.run_once(
+            in_str, out_str, cfg, mode="ultra_safe", timeout_sec=timeout_sec,
+        )
+        if rc3 == 0 and rep3 is not None and rep3.get("status") == "ok" and _is_valid_step_output(out_p):
+            warns = list(rep3.get("warnings") or [])
+            warns.append(
+                f"主引擎与安全模式均遇到异常 (Tier1: {reason1}; Tier2: {reason2})，已自动切换极简三角曲面兜底完成导出。"
+            )
+            rep3["warnings"] = warns
+            rep3["safe_fallback_used"] = True
+            rep3["fallback_tier"] = "ultra_safe"
+            return rep3
+
+        reason3 = _format_fault_reason(rc3, rep3, err3)
+        _append_crash_log("BATCH_WORKER_TIER3_FAULT", in_str, reason3, err3)
+        raise RuntimeError(f"重建失败（主引擎: {reason1}；安全模式: {reason2}；极简兜底: {reason3}）")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        proc = self._proc
+        if proc is not None and proc.poll() is None and proc.stdin is not None:
+            try:
+                proc.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+                proc.stdin.flush()
+                proc.wait(timeout=1.5)
+            except Exception:
+                pass
+        self._kill_proc()
+        _rmtree_safe(self._tmp_dir)
+
+
+class BatchWorkerPool:
+    """Pool of persistent crash-isolated OCCT worker subprocesses for high-throughput batch conversion.
+
+    Each worker runs in its own OS process (single-threaded OCCT, zero shared Interface_Static or
+    TopoDS_Shape across threads), imports dependencies once, and auto-respawns on crash or timeout.
+    """
+
+    def __init__(self, num_workers: int = 1, timeout_sec: float = 300.0) -> None:
+        self.num_workers = max(1, int(num_workers))
+        self.timeout_sec = max(0.1, float(timeout_sec))
+        self._workers: list[_PersistentWorker] = []
+        self._avail: queue.Queue[_PersistentWorker] = queue.Queue()
+        self._closed = False
+        for idx in range(self.num_workers):
+            w = _PersistentWorker(idx)
+            self._workers.append(w)
+            self._avail.put(w)
+
+    def __enter__(self) -> BatchWorkerPool:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def submit_file(
+        self,
+        input_mesh: str | Path,
+        output_step: str | Path,
+        cfg: PipelineConfig,
+        timeout_sec: float | None = None,
+        _simulate_primary_crash: bool = False,
+        _simulate_safe_crash: bool = False,
+        _simulate_hang_sec: float = 0.0,
+    ) -> dict[str, Any]:
+        worker = self._avail.get()
+        try:
+            return worker.run_with_fallback(
+                input_mesh=input_mesh,
+                output_step=output_step,
+                cfg=cfg,
+                timeout_sec=self.timeout_sec if timeout_sec is None else timeout_sec,
+                _simulate_primary_crash=_simulate_primary_crash,
+                _simulate_safe_crash=_simulate_safe_crash,
+                _simulate_hang_sec=_simulate_hang_sec,
+            )
+        finally:
+            self._avail.put(worker)
+
+    def map_files(
+        self,
+        tasks: list[tuple[Path, Path]],
+        cfg: PipelineConfig,
+        timeout_sec: float | None = None,
+    ) -> list[tuple[dict[str, Any] | None, str | None]]:
+        """Convert a list of (src, dst) pairs preserving input order across persistent workers."""
+        if not tasks:
+            return []
+        eff_timeout = self.timeout_sec if timeout_sec is None else timeout_sec
+
+        def _exec(pair: tuple[Path, Path]) -> tuple[dict[str, Any] | None, str | None]:
+            src, dst = pair
+            try:
+                rep = self.submit_file(src, dst, cfg, timeout_sec=eff_timeout)
+                return rep, None
+            except Exception as exc:
+                return None, str(exc)
+
+        if self.num_workers == 1 or len(tasks) == 1:
+            return [_exec(pair) for pair in tasks]
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Parent threads only perform JSON pipe IPC to independent OS worker processes;
+        # OCCT never runs in multiple threads within any process.
+        with ThreadPoolExecutor(max_workers=min(self.num_workers, len(tasks))) as ex:
+            return list(ex.map(_exec, tasks))
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        for w in self._workers:
+            w.close()
+
+
 def _main(argv: list[str] | None = None) -> int:
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Mesh2STEP isolated reconstruction worker")
     parser.add_argument("--input", default=None)
     parser.add_argument("--state", default=None)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", default=None)
     parser.add_argument("--cfg", default=None)
-    parser.add_argument("--report", required=True)
+    parser.add_argument("--report", default=None)
     parser.add_argument("--mode", choices=["normal", "safe", "ultra_safe"], default="normal")
     parser.add_argument("--safe-mode", action="store_true")
     parser.add_argument("--assembly", action="store_true")
     parser.add_argument("--simulate-crash", action="store_true")
+    parser.add_argument("--batch-worker", action="store_true")
     args = parser.parse_args(argv)
+    if args.batch_worker:
+        return _run_batch_worker_loop()
     if args.simulate_crash:
         os._exit(139)
+    if not args.output or not args.report:
+        parser.error("--output and --report are required unless --batch-worker is specified")
     mode = "safe" if args.safe_mode and args.mode == "normal" else args.mode
     return _run_child_entry(
         output_step=args.output,

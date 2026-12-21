@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.optimize import least_squares
 
 from ..core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit, PrimitiveType
 
@@ -203,13 +202,24 @@ def _fit_sphere(
 
     pts_lm = _subsample_for_lm(points)
 
+    from scipy.optimize import least_squares
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         c = x[:3]
         r = abs(x[3])
         return np.linalg.norm(pts_lm - c, axis=1) - r
 
+    def jac_fn(x: np.ndarray) -> np.ndarray:
+        d = pts_lm - x[:3]
+        rho = np.linalg.norm(d, axis=1)
+        safe_rho = np.where(rho < 1e-12, 1.0, rho)
+        J = np.empty((len(pts_lm), 4), dtype=np.float64)
+        J[:, :3] = -d / safe_rho[:, None]
+        J[:, 3] = -1.0 if x[3] >= 0.0 else 1.0
+        return J
+
     try:
-        opt = least_squares(res_fn, np.array([c0[0], c0[1], c0[2], r0]), method="lm", max_nfev=200)
+        opt = least_squares(res_fn, np.array([c0[0], c0[1], c0[2], r0]), jac=jac_fn, method="lm", max_nfev=200)
     except Exception:
         return None
     center = opt.x[:3]
@@ -301,14 +311,37 @@ def _fit_cylinder(
 
     pts_lm = _subsample_for_lm(points)
 
+    from scipy.optimize import least_squares
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         o, a, r = unpack(x)
         d = pts_lm - o
         perp = d - ((d @ a)[:, None] * a[None, :])
         return np.linalg.norm(perp, axis=1) - r
 
+    def jac_fn(x: np.ndarray) -> np.ndarray:
+        a_raw = axis0 + x[0] * u0 + x[1] * v0
+        L = float(np.linalg.norm(a_raw)) + 1e-12
+        a = a_raw / L
+        o = p_mean + x[2] * u0 + x[3] * v0
+        d = pts_lm - o
+        h = d @ a
+        perp = d - h[:, None] * a[None, :]
+        rho = np.linalg.norm(perp, axis=1)
+        inv_rho = np.where(rho < 1e-12, 0.0, 1.0 / np.where(rho < 1e-12, 1.0, rho))
+        pu = perp @ u0
+        pv = perp @ v0
+        J = np.empty((len(pts_lm), 5), dtype=np.float64)
+        coeff_a = -(h * inv_rho) / L
+        J[:, 0] = coeff_a * pu
+        J[:, 1] = coeff_a * pv
+        J[:, 2] = -pu * inv_rho
+        J[:, 3] = -pv * inv_rho
+        J[:, 4] = -1.0 if x[4] >= 0.0 else 1.0
+        return J
+
     try:
-        opt = least_squares(res_fn, x0, method="lm", max_nfev=300)
+        opt = least_squares(res_fn, x0, jac=jac_fn, method="lm", max_nfev=300)
     except Exception:
         return None
     origin, axis, radius = unpack(opt.x)
@@ -422,6 +455,11 @@ def _fit_cone(
 
     pts_lm = _subsample_for_lm(points)
 
+    from scipy.optimize import least_squares
+
+    _alpha_lo = float(np.deg2rad(0.5))
+    _alpha_hi = float(np.deg2rad(85.0))
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         o, a, r_ref, alpha = unpack(x)
         d = pts_lm - o
@@ -429,8 +467,35 @@ def _fit_cone(
         rho = np.linalg.norm(d - h[:, None] * a[None, :], axis=1)
         return (rho - r_ref) * np.cos(alpha) - h * np.sin(alpha)
 
+    def jac_fn(x: np.ndarray) -> np.ndarray:
+        a_raw = axis0 + x[0] * u0 + x[1] * v0
+        L = float(np.linalg.norm(a_raw)) + 1e-12
+        a = a_raw / L
+        o = o_init + x[2] * u0 + x[3] * v0
+        r_ref = max(1e-4, float(x[4]))
+        alpha = float(np.clip(x[5], _alpha_lo, _alpha_hi))
+        ca = float(np.cos(alpha))
+        sa = float(np.sin(alpha))
+        d = pts_lm - o
+        h = d @ a
+        perp = d - h[:, None] * a[None, :]
+        rho = np.linalg.norm(perp, axis=1)
+        inv_rho = np.where(rho < 1e-12, 0.0, 1.0 / np.where(rho < 1e-12, 1.0, rho))
+        pu = perp @ u0
+        pv = perp @ v0
+        # da/dx0 = (u0 - (u0.a)*a) / L; note perp.a = 0 and d.da = perp.da = pu/L
+        coeff_a = (-ca * h * inv_rho - sa) / L
+        J = np.empty((len(pts_lm), 6), dtype=np.float64)
+        J[:, 0] = coeff_a * pu
+        J[:, 1] = coeff_a * pv
+        J[:, 2] = -ca * pu * inv_rho + sa * float(np.dot(a, u0))
+        J[:, 3] = -ca * pv * inv_rho + sa * float(np.dot(a, v0))
+        J[:, 4] = -ca if x[4] > 1e-4 else 0.0
+        J[:, 5] = (-(rho - r_ref) * sa - h * ca) if (_alpha_lo < x[5] < _alpha_hi) else 0.0
+        return J
+
     try:
-        opt = least_squares(res_fn, x0, method="trf", max_nfev=300)
+        opt = least_squares(res_fn, x0, jac=jac_fn, method="trf", max_nfev=300)
     except Exception:
         return None
     origin, axis, r_ref, alpha = unpack(opt.x)
@@ -520,6 +585,8 @@ def _fit_torus(
 
     pts_lm = _subsample_for_lm(points)
 
+    from scipy.optimize import least_squares
+
     def res_fn(x: np.ndarray) -> np.ndarray:
         c, a, R, r = unpack(x)
         d = pts_lm - c
@@ -527,8 +594,37 @@ def _fit_torus(
         rho = np.linalg.norm(d - h[:, None] * a[None, :], axis=1)
         return np.sqrt((rho - R) ** 2 + h ** 2) - r
 
+    def jac_fn(x: np.ndarray) -> np.ndarray:
+        a_raw = axis0 + x[0] * u0 + x[1] * v0
+        L = float(np.linalg.norm(a_raw)) + 1e-12
+        a = a_raw / L
+        c = c0 + x[2] * u0 + x[3] * v0 + x[4] * axis0
+        R = max(1e-3, abs(float(x[5])))
+        d = pts_lm - c
+        h = d @ a
+        perp = d - h[:, None] * a[None, :]
+        rho = np.linalg.norm(perp, axis=1)
+        inv_rho = np.where(rho < 1e-12, 0.0, 1.0 / np.where(rho < 1e-12, 1.0, rho))
+        q = np.hypot(rho - R, h)
+        inv_q = np.where(q < 1e-12, 0.0, 1.0 / np.where(q < 1e-12, 1.0, q))
+        df_drho = (rho - R) * inv_q
+        df_dh = h * inv_q
+        pu = perp @ u0
+        pv = perp @ v0
+        pa = perp @ axis0
+        coeff_a = (-df_drho * h * inv_rho + df_dh) / L
+        J = np.empty((len(pts_lm), 7), dtype=np.float64)
+        J[:, 0] = coeff_a * pu
+        J[:, 1] = coeff_a * pv
+        J[:, 2] = -df_drho * pu * inv_rho - df_dh * float(np.dot(a, u0))
+        J[:, 3] = -df_drho * pv * inv_rho - df_dh * float(np.dot(a, v0))
+        J[:, 4] = -df_drho * pa * inv_rho - df_dh * float(np.dot(a, axis0))
+        J[:, 5] = -df_drho * (1.0 if x[5] >= 0.0 else -1.0) if abs(x[5]) > 1e-3 else 0.0
+        J[:, 6] = (-1.0 if x[6] >= 0.0 else 1.0) if abs(x[6]) > 1e-3 else 0.0
+        return J
+
     try:
-        opt = least_squares(res_fn, x0, method="trf", max_nfev=45, ftol=1e-4, xtol=1e-4)
+        opt = least_squares(res_fn, x0, jac=jac_fn, method="trf", max_nfev=45, ftol=1e-4, xtol=1e-4)
     except Exception:
         return None
     center, axis, R, r = unpack(opt.x)

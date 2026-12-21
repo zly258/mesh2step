@@ -314,43 +314,44 @@ def _build_plane_wire(
 
     # Case 2: General polygon / line + arc boundary
     n = len(loop_vids)
-    # Identify corner indices where neighbor region set changes or sharp 2D turning angle occurs
-    corners: list[int] = []
-    for i in range(n):
-        vid = int(loop_vids[i])
-        p_prev = pts2d[(i - 1) % n]
-        p_curr = pts2d[i]
-        p_next = pts2d[(i + 1) % n]
-        v1 = p_curr - p_prev
-        v2 = p_next - p_curr
-        n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
-        turn_rad = 0.0
-        if n1 > 1e-8 and n2 > 1e-8:
-            turn_rad = float(np.arccos(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0)))
-        if len(vert_regions.get(vid, set())) >= 3 or turn_rad > np.deg2rad(28.0):
-            corners.append(i)
+    # Vectorized 2D turning angle & multi-region corner identification
+    v1_all = pts2d - np.roll(pts2d, 1, axis=0)
+    v2_all = np.roll(pts2d, -1, axis=0) - pts2d
+    n1_all = np.linalg.norm(v1_all, axis=1)
+    n2_all = np.linalg.norm(v2_all, axis=1)
+    valid_turn = (n1_all > 1e-8) & (n2_all > 1e-8)
+    cos_turn_thr = float(np.cos(np.deg2rad(28.0)))
+    dots_all = np.einsum("ij,ij->i", v1_all, v2_all)
+    denom_all = np.where(valid_turn, n1_all * n2_all, 1.0)
+    sharp_turn = valid_turn & ((dots_all / denom_all) < cos_turn_thr)
+    vids_py = loop_vids.tolist()
+    sharp_py = sharp_turn.tolist()
+    corners: list[int] = [
+        i for i in range(n)
+        if sharp_py[i] or len(vert_regions.get(vids_py[i], ())) >= 3
+    ]
 
     if len(corners) < 2:
         corners = [0, n // 2]
 
-    wire_builder = BRepBuilderAPI_MakeWire()
     num_c = len(corners)
+    seg_records: list[tuple[np.ndarray, np.ndarray, bool]] = []
+    all_straight = True
     for ci in range(num_c):
         i_start = corners[ci]
         i_end = corners[(ci + 1) % num_c]
         if i_end > i_start:
-            seg_indices = list(range(i_start, i_end + 1))
+            seg_pts3d = pts3d[i_start : i_end + 1]
+            seg_pts2d = pts2d[i_start : i_end + 1]
         else:
-            seg_indices = list(range(i_start, n)) + list(range(0, i_end + 1))
+            seg_pts3d = np.concatenate((pts3d[i_start:], pts3d[: i_end + 1]), axis=0)
+            seg_pts2d = np.concatenate((pts2d[i_start:], pts2d[: i_end + 1]), axis=0)
 
-        seg_pts3d = pts3d[seg_indices]
-        seg_pts2d = pts2d[seg_indices]
         p_a = seg_pts3d[0]
         p_b = seg_pts3d[-1]
         if float(np.linalg.norm(p_b - p_a)) < 1e-6:
             continue
 
-        # Check collinearity of intermediate points -> exact straight edge
         line_vec = seg_pts2d[-1] - seg_pts2d[0]
         line_len = float(np.linalg.norm(line_vec))
         is_straight = True
@@ -360,7 +361,25 @@ def _build_plane_wire(
             perp_dist = np.abs(rel[:, 0] * (-line_u[1]) + rel[:, 1] * line_u[0])
             if float(np.max(perp_dist)) > 0.025:
                 is_straight = False
+        if not is_straight:
+            all_straight = False
+        seg_records.append((seg_pts3d, seg_pts2d, is_straight))
 
+    # Pure polygon fast path: batch all straight edges in a single BRepBuilderAPI_MakePolygon
+    if all_straight and len(seg_records) >= 3:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+
+        poly = BRepBuilderAPI_MakePolygon()
+        for seg_pts3d, _seg_pts2d, _ in seg_records:
+            poly.Add(_to_pnt(seg_pts3d[0]))
+        poly.Close()
+        if poly.IsDone():
+            return poly.Wire(), area_2d
+
+    wire_builder = BRepBuilderAPI_MakeWire()
+    for seg_pts3d, seg_pts2d, is_straight in seg_records:
+        p_a = seg_pts3d[0]
+        p_b = seg_pts3d[-1]
         if is_straight:
             edge = BRepBuilderAPI_MakeEdge(_to_pnt(p_a), _to_pnt(p_b)).Edge()
             wire_builder.Add(edge)
@@ -402,7 +421,6 @@ def _build_plane_wire(
                             from OCP.TColgp import TColgp_Array1OfPnt as _Arr1Pnt
                         except ImportError:
                             from OCP.collections import Array1_gp_Pnt as _Arr1Pnt
-                        # Ensure no duplicate consecutive points
                         clean_pts = [seg_pts3d[0]]
                         for pt in seg_pts3d[1:]:
                             if float(np.linalg.norm(pt - clean_pts[-1])) > 1e-4:
@@ -418,11 +436,26 @@ def _build_plane_wire(
                     except Exception:
                         bspline_ok = False
                 if not bspline_ok:
-                    for k in range(len(seg_pts3d) - 1):
-                        if float(np.linalg.norm(seg_pts3d[k + 1] - seg_pts3d[k])) > 1e-6:
-                            wire_builder.Add(
-                                BRepBuilderAPI_MakeEdge(_to_pnt(seg_pts3d[k]), _to_pnt(seg_pts3d[k + 1])).Edge()
-                            )
+                    # Batch polyline segment via BRepBuilderAPI_MakePolygon (preserving shared vertices for sewing)
+                    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+
+                    poly = BRepBuilderAPI_MakePolygon()
+                    poly.Add(_to_pnt(seg_pts3d[0]))
+                    last_pt = seg_pts3d[0]
+                    n_added = 1
+                    for k in range(1, len(seg_pts3d)):
+                        if float(np.linalg.norm(seg_pts3d[k] - last_pt)) > 1e-6:
+                            poly.Add(_to_pnt(seg_pts3d[k]))
+                            last_pt = seg_pts3d[k]
+                            n_added += 1
+                    if n_added >= 2 and poly.IsDone():
+                        wire_builder.Add(poly.Wire())
+                    else:
+                        for k in range(len(seg_pts3d) - 1):
+                            if float(np.linalg.norm(seg_pts3d[k + 1] - seg_pts3d[k])) > 1e-6:
+                                wire_builder.Add(
+                                    BRepBuilderAPI_MakeEdge(_to_pnt(seg_pts3d[k]), _to_pnt(seg_pts3d[k + 1])).Edge()
+                                )
 
     return wire_builder.Wire(), area_2d
 
@@ -1174,12 +1207,22 @@ def evaluate_brep_deviation(
         sample_pts = vertices
 
     dists = []
-    for p in sample_pts:
-        vtx = BRepBuilderAPI_MakeVertex(_to_pnt(p)).Vertex()
-        ext = BRepExtrema_DistShapeShape(vtx, shape)
-        ext.Perform()
-        if ext.IsDone():
-            dists.append(float(ext.Value()))
+    if n_faces >= 8:
+        ext = BRepExtrema_DistShapeShape()
+        ext.LoadS2(shape)
+        for p in sample_pts:
+            vtx = BRepBuilderAPI_MakeVertex(_to_pnt(p)).Vertex()
+            ext.LoadS1(vtx)
+            ext.Perform()
+            if ext.IsDone():
+                dists.append(float(ext.Value()))
+    else:
+        for p in sample_pts:
+            vtx = BRepBuilderAPI_MakeVertex(_to_pnt(p)).Vertex()
+            ext = BRepExtrema_DistShapeShape(vtx, shape)
+            ext.Perform()
+            if ext.IsDone():
+                dists.append(float(ext.Value()))
     if not dists:
         return float("nan"), float("nan")
     arr = np.asarray(dists, dtype=np.float64)

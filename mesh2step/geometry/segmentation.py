@@ -27,7 +27,7 @@ def _build_face_graph(mesh: MeshData) -> list[list[tuple[int, float, bool]]]:
         adj[f0].append((f1, a, s))
         adj[f1].append((f0, a, s))
     try:
-        setattr(mesh, '_cached_face_graph', adj)
+        setattr(mesh, "_cached_face_graph", adj)
     except Exception:
         pass
     return adj
@@ -35,13 +35,23 @@ def _build_face_graph(mesh: MeshData) -> list[list[tuple[int, float, bool]]]:
 
 def _is_locally_planar(face_idx: int, adj: list[list[tuple[int, float, bool]]], plane_rad: float) -> bool:
     """Check if a face has at least one smooth neighbor nearly coplanar with it."""
-    has_smooth = False
     for _, ang, is_sharp in adj[face_idx]:
-        if not is_sharp:
-            has_smooth = True
-            if ang > plane_rad:
-                return False
-    return True if not has_smooth else True
+        if not is_sharp and ang > plane_rad:
+            return False
+    return True
+
+
+def _compute_locally_planar_mask(mesh: MeshData, plane_rad: float) -> np.ndarray:
+    """Vectorized O(E) precomputation of _is_locally_planar for all faces."""
+    num_faces = len(mesh.faces)
+    mask = np.ones(num_faces, dtype=bool)
+    if len(mesh.face_adjacency) > 0:
+        bad = (~mesh.sharp_edge_mask) & (mesh.face_adjacency_angles > plane_rad)
+        if np.any(bad):
+            bad_adj = mesh.face_adjacency[bad]
+            mask[bad_adj[:, 0]] = False
+            mask[bad_adj[:, 1]] = False
+    return mask
 
 
 def extract_boundary_loops(mesh: MeshData, face_indices: np.ndarray) -> list[np.ndarray]:
@@ -88,12 +98,47 @@ def extract_boundary_loops(mesh: MeshData, face_indices: np.ndarray) -> list[np.
     bnd_a = e_a[bnd_idx].tolist()
     bnd_b = e_b[bnd_idx].tolist()
 
+    # Fast path: manifold boundary with no pinch vertices (every boundary vertex has out-degree 1)
+    next_single: dict[int, int] = {}
+    has_pinch = False
+    for a, b in zip(bnd_a, bnd_b):
+        if a in next_single:
+            has_pinch = True
+            break
+        next_single[a] = b
+
+    if not has_pinch:
+        visited: set[int] = set()
+        loops: list[np.ndarray] = []
+        max_steps = len(bnd_a) + 5
+        for start_v in next_single:
+            if start_v in visited:
+                continue
+            loop = [start_v]
+            visited.add(start_v)
+            curr_v = next_single[start_v]
+            steps = 0
+            while curr_v != start_v and steps < max_steps:
+                if curr_v in visited:
+                    break
+                steps += 1
+                loop.append(curr_v)
+                visited.add(curr_v)
+                nxt = next_single.get(curr_v)
+                if nxt is None:
+                    break
+                curr_v = nxt
+            if curr_v == start_v and len(loop) >= 3:
+                loops.append(np.asarray(loop, dtype=np.int64))
+        return loops
+
+    # General fallback for pinch vertices (out-degree >= 2)
     next_map: dict[int, list[int]] = defaultdict(list)
     for a, b in zip(bnd_a, bnd_b):
         next_map[a].append(b)
 
     visited_edges: set[tuple[int, int]] = set()
-    loops: list[np.ndarray] = []
+    loops = []
     verts = mesh.vertices
     max_steps = len(bnd_a) + 5
 
@@ -149,6 +194,52 @@ def extract_boundary_loops(mesh: MeshData, face_indices: np.ndarray) -> list[np.
 _extract_boundary_loops = extract_boundary_loops
 
 
+def _should_release_planar_region(
+    region_faces: list[int],
+    adj: list[list[tuple[int, float, bool]]],
+    areas_py: list[float],
+    grow_rad: float,
+    loft_max_ang: float,
+    total_area_all: float,
+) -> bool:
+    """Coarse-curved & subdivided-curved facet guard for Pass 1 planar regions."""
+    if len(region_faces) > 32:
+        return False
+    reg_set = set(region_faces)
+    n_smooth_bnd = 0
+    n_sharp_bnd = 0
+    max_smooth_ang = -1.0
+    reg_area_p1 = 0.0
+    for u in region_faces:
+        reg_area_p1 += areas_py[u]
+        for v, ang, is_sharp in adj[u]:
+            if v in reg_set:
+                continue
+            if is_sharp:
+                n_sharp_bnd += 1
+            elif ang <= grow_rad:
+                n_smooth_bnd += 1
+                if ang > max_smooth_ang:
+                    max_smooth_ang = ang
+    is_tiny_curved_facet = len(region_faces) <= 4 and n_smooth_bnd >= 2 and n_smooth_bnd >= n_sharp_bnd
+    is_subdivided_curved_strip = (
+        4 < len(region_faces) <= 32
+        and n_smooth_bnd >= 2
+        and n_smooth_bnd >= n_sharp_bnd
+        and max_smooth_ang >= 0.0
+        and max_smooth_ang <= loft_max_ang
+        and reg_area_p1 < total_area_all * 0.03
+    )
+    is_loft_flat_island = (
+        len(region_faces) <= 24
+        and n_sharp_bnd <= 1
+        and n_smooth_bnd >= 3
+        and max_smooth_ang >= 0.0
+        and max_smooth_ang <= loft_max_ang
+    )
+    return is_tiny_curved_facet or is_subdivided_curved_strip or is_loft_flat_island
+
+
 def segment_mesh(
     mesh: MeshData, cfg: PipelineConfig | None = None
 ) -> tuple[list[FaceRegion], dict[int, set[int]], np.ndarray]:
@@ -164,180 +255,294 @@ def segment_mesh(
     if num_faces == 0:
         return [], {}, np.empty(0, dtype=np.int64)
 
-    adj = _build_face_graph(mesh)
-
     plane_rad = float(np.deg2rad(cfg.plane_grow_angle_deg))
     grow_rad = float(np.deg2rad(cfg.normal_grow_angle_deg))
     cos_plane_dev = math.cos(min(plane_rad * 1.5, math.pi))
     loft_max_ang = math.radians(12.0)
 
-    # Plain Python lists avoid per-element numpy scalar boxing inside BFS hot loops
+    total_area_all = float(mesh.face_areas.sum())
+    locally_planar_arr = _compute_locally_planar_mask(mesh, plane_rad)
+    use_csgraph = num_faces >= 500 and len(mesh.face_adjacency) > 0
+
     face_labels_py: list[int] = [-1] * num_faces
     areas_py: list[float] = mesh.face_areas.tolist()
     normals_py = mesh.face_normals.tolist()
-
-    total_area_all = float(mesh.face_areas.sum())
-    # Seed order: largest faces first for stable plane/curved anchoring
-    order_py: list[int] = np.argsort(-mesh.face_areas).tolist()
-
-    # Pass 1: Grow strictly planar regions first on clean CAD meshes (skip on noisy scans to avoid plane fragmentation)
     current_label = 0
-    if not cfg.enable_denoising:
-        for seed in order_py:
-            if face_labels_py[seed] != -1:
-                continue
-            if not _is_locally_planar(seed, adj, plane_rad):
-                continue
+    adj: list[list[tuple[int, float, bool]]] | None = None
 
-            snx, sny, snz = normals_py[seed]
-            sa = areas_py[seed]
-            nsx = snx * sa
-            nsy = sny * sa
-            nsz = snz * sa
+    if use_csgraph:
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.csgraph import connected_components
 
-            queue = deque([seed])
-            region_faces = [seed]
-            face_labels_py[seed] = current_label
+        f0 = mesh.face_adjacency[:, 0]
+        f1 = mesh.face_adjacency[:, 1]
+        ang = mesh.face_adjacency_angles
+        not_sharp = ~mesh.sharp_edge_mask
 
-            while queue:
-                u = queue.popleft()
-                nlen = math.sqrt(nsx * nsx + nsy * nsy + nsz * nsz) + 1e-12
-                mx = nsx / nlen
-                my = nsy / nlen
-                mz = nsz / nlen
-                for v, ang, is_sharp in adj[u]:
-                    if face_labels_py[v] != -1 or is_sharp or ang > plane_rad:
-                        continue
-                    vnx, vny, vnz = normals_py[v]
-                    if vnx * mx + vny * my + vnz * mz >= cos_plane_dev:
-                        face_labels_py[v] = current_label
-                        region_faces.append(v)
-                        va = areas_py[v]
-                        nsx += vnx * va
-                        nsy += vny * va
-                        nsz += vnz * va
-                        queue.append(v)
+        # Pass 1 (dense fast path): connected components on smooth-planar edges
+        if not cfg.enable_denoising:
+            p1_edge_mask = not_sharp & (ang <= plane_rad)
+            p1_f0 = f0[p1_edge_mask]
+            p1_f1 = f1[p1_edge_mask]
+            if p1_f0.size > 0:
+                rows = np.concatenate((p1_f0, p1_f1))
+                cols = np.concatenate((p1_f1, p1_f0))
+                graph_p1 = csr_matrix(
+                    (np.ones(rows.size, dtype=np.int8), (rows, cols)),
+                    shape=(num_faces, num_faces),
+                )
+                n_comp, comp_ids = connected_components(graph_p1, directed=False)
+            else:
+                n_comp = num_faces
+                comp_ids = np.arange(num_faces, dtype=np.int32)
 
-            # Coarse-curved & subdivided-curved facet guard: a small coplanar quad/strip
-            # (<=4 faces on coarse meshes, or <=32 faces with small area on subdivided/dense
-            # meshes) whose boundary meets neighbors smoothly (non-sharp, ang <= grow_rad)
-            # is a facet of a curved surface (cylinder, elbow, torus, loft), NOT a CAD plane.
-            # Release it so Pass 2 grows the entire smooth curved surface as one region.
-            if len(region_faces) <= 32:
-                reg_set = set(region_faces)
-                n_smooth_bnd = 0
-                n_sharp_bnd = 0
-                max_smooth_ang = -1.0
-                reg_area_p1 = 0.0
-                for u in region_faces:
-                    reg_area_p1 += areas_py[u]
-                    for v, ang, is_sharp in adj[u]:
-                        if v in reg_set:
+            # Group faces by component in O(M)
+            c_order = np.argsort(comp_ids, kind="mergesort")
+            c_counts = np.bincount(comp_ids, minlength=n_comp)
+            c_splits = np.cumsum(c_counts)[:-1]
+            comp_groups = np.split(c_order, c_splits)
+
+            # Identify which components contain at least one locally_planar seed
+            need_bfs_seeds: list[int] = []
+            for cid in range(n_comp):
+                cf = comp_groups[cid]
+                if not np.any(locally_planar_arr[cf]):
+                    continue
+                if cf.size == 1:
+                    u0 = int(cf[0])
+                    if adj is None:
+                        adj = _build_face_graph(mesh)
+                    if not _should_release_planar_region([u0], adj, areas_py, grow_rad, loft_max_ang, total_area_all):
+                        face_labels_py[u0] = current_label
+                        current_label += 1
+                    continue
+                # Check if entire component is strictly coplanar within cos_plane_dev
+                w_n = (mesh.face_normals[cf] * mesh.face_areas[cf, None]).sum(axis=0)
+                n_len = float(np.linalg.norm(w_n))
+                if n_len > 1e-12:
+                    mean_n = w_n / n_len
+                    min_dot = float(np.min(mesh.face_normals[cf] @ mean_n))
+                else:
+                    min_dot = 1.0
+
+                if min_dot >= cos_plane_dev:
+                    cf_list = cf.tolist()
+                    if len(cf_list) <= 32:
+                        if adj is None:
+                            adj = _build_face_graph(mesh)
+                        if _should_release_planar_region(
+                            cf_list, adj, areas_py, grow_rad, loft_max_ang, total_area_all
+                        ):
                             continue
-                        if is_sharp:
-                            n_sharp_bnd += 1
-                        elif ang <= grow_rad:
-                            n_smooth_bnd += 1
-                            if ang > max_smooth_ang:
-                                max_smooth_ang = ang
-                is_tiny_curved_facet = len(region_faces) <= 4 and n_smooth_bnd >= 2 and n_smooth_bnd >= n_sharp_bnd
-                is_subdivided_curved_strip = (
-                    4 < len(region_faces) <= 32
-                    and n_smooth_bnd >= 2
-                    and n_smooth_bnd >= n_sharp_bnd
-                    and max_smooth_ang >= 0.0
-                    and max_smooth_ang <= loft_max_ang
-                    and reg_area_p1 < total_area_all * 0.03
+                    for u in cf_list:
+                        face_labels_py[u] = current_label
+                    current_label += 1
+                else:
+                    # Gently curving component: fall back to exact seed-ordered BFS
+                    for u in cf[locally_planar_arr[cf]].tolist():
+                        need_bfs_seeds.append(u)
+
+            if need_bfs_seeds:
+                if adj is None:
+                    adj = _build_face_graph(mesh)
+                need_bfs_seeds.sort(key=lambda i: -areas_py[i])
+                for seed in need_bfs_seeds:
+                    if face_labels_py[seed] != -1:
+                        continue
+                    snx, sny, snz = normals_py[seed]
+                    sa = areas_py[seed]
+                    nsx, nsy, nsz = snx * sa, sny * sa, snz * sa
+                    queue = deque([seed])
+                    region_faces = [seed]
+                    face_labels_py[seed] = current_label
+                    while queue:
+                        u = queue.popleft()
+                        nlen = math.sqrt(nsx * nsx + nsy * nsy + nsz * nsz) + 1e-12
+                        mx, my, mz = nsx / nlen, nsy / nlen, nsz / nlen
+                        for v, a_val, is_s in adj[u]:
+                            if face_labels_py[v] != -1 or is_s or a_val > plane_rad:
+                                continue
+                            vnx, vny, vnz = normals_py[v]
+                            if vnx * mx + vny * my + vnz * mz >= cos_plane_dev:
+                                face_labels_py[v] = current_label
+                                region_faces.append(v)
+                                va = areas_py[v]
+                                nsx += vnx * va
+                                nsy += vny * va
+                                nsz += vnz * va
+                                queue.append(v)
+                    if _should_release_planar_region(
+                        region_faces, adj, areas_py, grow_rad, loft_max_ang, total_area_all
+                    ):
+                        for u in region_faces:
+                            face_labels_py[u] = -1
+                        continue
+                    current_label += 1
+
+        # Pass 2 (dense fast path): connected components on remaining unassigned faces
+        fl_arr = np.asarray(face_labels_py, dtype=np.int64)
+        unassigned = fl_arr == -1
+        if np.any(unassigned):
+            p2_edge_mask = not_sharp & (ang <= grow_rad) & unassigned[f0] & unassigned[f1]
+            p2_f0 = f0[p2_edge_mask]
+            p2_f1 = f1[p2_edge_mask]
+            unassigned_idx = np.flatnonzero(unassigned)
+            remap = np.full(num_faces, -1, dtype=np.int32)
+            remap[unassigned_idx] = np.arange(unassigned_idx.size, dtype=np.int32)
+            if p2_f0.size > 0:
+                r0 = remap[p2_f0]
+                r1 = remap[p2_f1]
+                rows = np.concatenate((r0, r1))
+                cols = np.concatenate((r1, r0))
+                graph_p2 = csr_matrix(
+                    (np.ones(rows.size, dtype=np.int8), (rows, cols)),
+                    shape=(unassigned_idx.size, unassigned_idx.size),
                 )
-                is_loft_flat_island = (
-                    len(region_faces) <= 24
-                    and n_sharp_bnd <= 1
-                    and n_smooth_bnd >= 3
-                    and max_smooth_ang >= 0.0
-                    and max_smooth_ang <= loft_max_ang
-                )
-                if is_tiny_curved_facet or is_subdivided_curved_strip or is_loft_flat_island:
+                n_c2, c2_ids = connected_components(graph_p2, directed=False)
+            else:
+                n_c2 = unassigned_idx.size
+                c2_ids = np.arange(unassigned_idx.size, dtype=np.int32)
+            fl_arr[unassigned_idx] = current_label + c2_ids.astype(np.int64)
+            current_label += int(n_c2)
+            face_labels_py = fl_arr.tolist()
+    else:
+        adj = _build_face_graph(mesh)
+        locally_planar_py = locally_planar_arr.tolist()
+        # Seed order: largest faces first for stable plane/curved anchoring
+        order_py: list[int] = np.argsort(-mesh.face_areas).tolist()
+
+        # Pass 1: Grow strictly planar regions first on clean CAD meshes
+        if not cfg.enable_denoising:
+            for seed in order_py:
+                if face_labels_py[seed] != -1 or not locally_planar_py[seed]:
+                    continue
+
+                snx, sny, snz = normals_py[seed]
+                sa = areas_py[seed]
+                nsx = snx * sa
+                nsy = sny * sa
+                nsz = snz * sa
+
+                queue = deque([seed])
+                region_faces = [seed]
+                face_labels_py[seed] = current_label
+
+                while queue:
+                    u = queue.popleft()
+                    nlen = math.sqrt(nsx * nsx + nsy * nsy + nsz * nsz) + 1e-12
+                    mx = nsx / nlen
+                    my = nsy / nlen
+                    mz = nsz / nlen
+                    for v, a_val, is_sharp in adj[u]:
+                        if face_labels_py[v] != -1 or is_sharp or a_val > plane_rad:
+                            continue
+                        vnx, vny, vnz = normals_py[v]
+                        if vnx * mx + vny * my + vnz * mz >= cos_plane_dev:
+                            face_labels_py[v] = current_label
+                            region_faces.append(v)
+                            va = areas_py[v]
+                            nsx += vnx * va
+                            nsy += vny * va
+                            nsz += vnz * va
+                            queue.append(v)
+
+                if _should_release_planar_region(
+                    region_faces, adj, areas_py, grow_rad, loft_max_ang, total_area_all
+                ):
                     for u in region_faces:
                         face_labels_py[u] = -1
                     continue
+                current_label += 1
+
+        # Pass 2: Grow remaining smooth curved regions (cylinders, cones, spheres)
+        for seed in order_py:
+            if face_labels_py[seed] != -1:
+                continue
+            queue = deque([seed])
+            face_labels_py[seed] = current_label
+            while queue:
+                u = queue.popleft()
+                for v, a_val, is_sharp in adj[u]:
+                    if face_labels_py[v] != -1 or is_sharp:
+                        continue
+                    if a_val <= grow_rad:
+                        face_labels_py[v] = current_label
+                        queue.append(v)
             current_label += 1
 
-    # Pass 2: Grow remaining smooth curved regions (cylinders, cones, spheres)
-    for seed in order_py:
-        if face_labels_py[seed] != -1:
-            continue
-        queue = deque([seed])
-        face_labels_py[seed] = current_label
-        while queue:
-            u = queue.popleft()
-            for v, ang, is_sharp in adj[u]:
-                if face_labels_py[v] != -1 or is_sharp:
-                    continue
-                if ang <= grow_rad:
-                    face_labels_py[v] = current_label
-                    queue.append(v)
-        current_label += 1
-
     # Pass 3: Merge tiny noise/fragment regions into best neighbor across non-sharp (or closest normal) edge
-    total_area = float(mesh.face_areas.sum())
+    total_area = total_area_all
     min_area = total_area * cfg.min_region_area_ratio
     min_reg_faces = cfg.min_region_faces
     enable_denoising = cfg.enable_denoising
 
     # Build O(M) label -> face list & area index
-    label_faces: dict[int, list[int]] = defaultdict(list)
-    label_areas: dict[int, float] = defaultdict(float)
-    for fi, lbl_val in enumerate(face_labels_py):
-        label_faces[lbl_val].append(fi)
-        label_areas[lbl_val] += areas_py[fi]
-
-    changed = True
-    while changed:
-        changed = False
-        if len(label_faces) <= 1:
-            break
-        for lbl in list(label_faces.keys()):
-            f_list = label_faces.get(lbl)
-            if not f_list:
-                continue
-            r_area = label_areas[lbl]
-            # On large/multi-part CAD assemblies, never force-merge valid small CAD faces (e.g. pipe end rings,
-            # thin plate side walls) just because total_area is huge; only merge tiny fragments across smooth edges!
-            if len(f_list) >= min_reg_faces and (r_area >= min_area or not enable_denoising):
-                continue
-            neighbor_scores: dict[int, float] = defaultdict(float)
-            for u in f_list:
-                for v, ang, is_sharp in adj[u]:
-                    if is_sharp and not enable_denoising:
-                        continue
-                    n_lbl = face_labels_py[v]
-                    if n_lbl == lbl:
-                        continue
-                    ca = math.cos(ang)
-                    weight = (0.2 if is_sharp else 2.0) + (ca if ca > 0.0 else 0.0)
-                    neighbor_scores[n_lbl] += weight
-            # On meshes with >=100 triangles, absorb isolated 1-triangle spike/noise fragments
-            # (area < 0.5% of total) even if all 3 incident edges exceed sharp_angle_deg.
-            if not neighbor_scores and len(f_list) == 1 and num_faces >= 100 and r_area < total_area * 0.005:
-                u0 = f_list[0]
-                for v, ang, _is_sharp in adj[u0]:
-                    n_lbl = face_labels_py[v]
-                    if n_lbl == lbl or len(label_faces.get(n_lbl, ())) < 4:
-                        continue
-                    neighbor_scores[n_lbl] += 1.0 + math.cos(ang)
-            if neighbor_scores:
-                best_nb = max(neighbor_scores, key=neighbor_scores.__getitem__)
-                for u in f_list:
-                    face_labels_py[u] = best_nb
-                label_faces[best_nb].extend(f_list)
-                label_areas[best_nb] += r_area
-                del label_faces[lbl]
-                del label_areas[lbl]
-                changed = True
-
-    # Re-index labels contiguously 0..R-1 in O(M)
     face_labels_arr = np.asarray(face_labels_py, dtype=np.int64)
-    unique_labels, inv = np.unique(face_labels_arr, return_inverse=True)
+    uniq_p3, inv_p3 = np.unique(face_labels_arr, return_inverse=True)
+    counts_p3 = np.bincount(inv_p3, minlength=len(uniq_p3))
+    areas_p3 = np.bincount(inv_p3, weights=mesh.face_areas, minlength=len(uniq_p3))
+    has_tiny = bool(
+        len(uniq_p3) > 1
+        and np.any(
+            (counts_p3 < min_reg_faces)
+            | (enable_denoising & (areas_p3 < min_area))
+        )
+    )
+
+    if has_tiny:
+        if adj is None:
+            adj = _build_face_graph(mesh)
+        label_faces: dict[int, list[int]] = defaultdict(list)
+        label_areas: dict[int, float] = defaultdict(float)
+        for fi, lbl_val in enumerate(face_labels_py):
+            label_faces[lbl_val].append(fi)
+            label_areas[lbl_val] += areas_py[fi]
+
+        changed = True
+        while changed:
+            changed = False
+            if len(label_faces) <= 1:
+                break
+            for lbl in list(label_faces.keys()):
+                f_list = label_faces.get(lbl)
+                if not f_list:
+                    continue
+                r_area = label_areas[lbl]
+                if len(f_list) >= min_reg_faces and (r_area >= min_area or not enable_denoising):
+                    continue
+                neighbor_scores: dict[int, float] = defaultdict(float)
+                for u in f_list:
+                    for v, a_val, is_sharp in adj[u]:
+                        if is_sharp and not enable_denoising:
+                            continue
+                        n_lbl = face_labels_py[v]
+                        if n_lbl == lbl:
+                            continue
+                        ca = math.cos(a_val)
+                        weight = (0.2 if is_sharp else 2.0) + (ca if ca > 0.0 else 0.0)
+                        neighbor_scores[n_lbl] += weight
+                if not neighbor_scores and len(f_list) == 1 and num_faces >= 100 and r_area < total_area * 0.005:
+                    u0 = f_list[0]
+                    for v, a_val, _is_sharp in adj[u0]:
+                        n_lbl = face_labels_py[v]
+                        if n_lbl == lbl or len(label_faces.get(n_lbl, ())) < 4:
+                            continue
+                        neighbor_scores[n_lbl] += 1.0 + math.cos(a_val)
+                if neighbor_scores:
+                    best_nb = max(neighbor_scores, key=neighbor_scores.__getitem__)
+                    for u in f_list:
+                        face_labels_py[u] = best_nb
+                    label_faces[best_nb].extend(f_list)
+                    label_areas[best_nb] += r_area
+                    del label_faces[lbl]
+                    del label_areas[lbl]
+                    changed = True
+
+        face_labels_arr = np.asarray(face_labels_py, dtype=np.int64)
+        unique_labels, inv = np.unique(face_labels_arr, return_inverse=True)
+    else:
+        unique_labels, inv = uniq_p3, inv_p3
+
     face_labels = inv.astype(np.int64, copy=False)
     num_regions = len(unique_labels)
 

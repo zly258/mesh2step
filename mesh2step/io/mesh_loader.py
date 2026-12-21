@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import trimesh
 
 from ..core.types import MeshData, PipelineConfig
-from .denoising import bilateral_denoise_mesh, fill_mesh_holes, remove_outlier_spikes
-from .fbx_loader import load_fbx_native
+
+if TYPE_CHECKING:
+    import trimesh
 
 SUPPORTED_DIRECT_FORMATS: frozenset[str] = frozenset({".stl", ".obj", ".ply", ".off", ".glb", ".gltf"})
 SUPPORTED_3MF_FORMATS: frozenset[str] = frozenset({".3mf"})
@@ -31,6 +33,190 @@ _3MF_UNIT_TO_MM: dict[str, float] = {
     "foot": 304.8,
     "meter": 1000.0,
 }
+
+_BINARY_STL_DTYPE = np.dtype(
+    [("normal", "<f4", (3,)), ("v", "<f4", (3, 3)), ("attr", "<u2")]
+)
+_ASCII_VERTEX_RE = re.compile(rb"\bvertex\s+(\S+)\s+(\S+)\s+(\S+)", re.IGNORECASE)
+
+
+def _parse_stl_triangles_fast(path: Path) -> np.ndarray | None:
+    """Parse binary or ASCII STL into an (N, 3, 3) float64 triangle array without importing trimesh."""
+    data = path.read_bytes()
+    n_bytes = len(data)
+    if n_bytes < 15:
+        return None
+
+    # Detect binary STL first: 80-byte header + uint32 count + count * 50 bytes
+    is_ascii_header = (
+        data[:5].lower() == b"solid"
+        and b"facet" in data[:512].lower()
+        and b"vertex" in data[:1024].lower()
+    )
+    if n_bytes >= 84 and not is_ascii_header:
+        n_tris = struct.unpack_from("<I", data, 80)[0]
+        if n_tris > 0 and n_bytes == 84 + n_tris * 50:
+            arr = np.frombuffer(data, dtype=_BINARY_STL_DTYPE, count=n_tris, offset=84)
+            tris = np.asarray(arr["v"], dtype=np.float64)
+            if np.all(np.isfinite(tris)):
+                return tris
+            return None
+
+    # ASCII STL fast path
+    matches = _ASCII_VERTEX_RE.findall(data)
+    if not matches or (len(matches) % 3) != 0:
+        return None
+    flat = np.asarray(matches, dtype=np.float64)
+    if flat.ndim != 2 or flat.shape[1] != 3 or not np.all(np.isfinite(flat)):
+        return None
+    return flat.reshape(-1, 3, 3)
+
+
+def _build_meshdata_from_triangles_fast(
+    tris: np.ndarray, cfg: PipelineConfig
+) -> MeshData | None:
+    """Convert raw (N, 3, 3) triangles to MeshData matching trimesh preprocessing, or None to fallback."""
+    if tris.ndim != 3 or tris.shape[1:] != (3, 3) or len(tris) == 0:
+        return None
+
+    # 1. Vertex welding matching trimesh.merge_vertices() (~1e-7 mm quantization)
+    flat = np.ascontiguousarray(tris.reshape(-1, 3), dtype=np.float64)
+    quant = np.ascontiguousarray(np.round(flat * 1e7).astype(np.int64))
+    quant_view = quant.view(np.dtype((np.void, quant.dtype.itemsize * 3))).ravel()
+    _, first_idx, inv = np.unique(quant_view, return_index=True, return_inverse=True)
+    # Preserve first-occurrence vertex order to match trimesh.merge_vertices() deterministically
+    order_first = np.argsort(first_idx)
+    inv_remap = np.empty_like(order_first)
+    inv_remap[order_first] = np.arange(len(order_first), dtype=order_first.dtype)
+    vertices = np.ascontiguousarray(flat[first_idx[order_first]], dtype=np.float64)
+    faces = inv_remap[inv].reshape(-1, 3).astype(np.int64, copy=False)
+
+    # 2. Remove degenerate / zero-area faces and unreferenced vertices
+    v0 = vertices[faces[:, 0]]
+    v1 = vertices[faces[:, 1]]
+    v2 = vertices[faces[:, 2]]
+    cross = np.cross(v1 - v0, v2 - v0)
+    cross_norm = np.linalg.norm(cross, axis=1)
+    face_areas = 0.5 * cross_norm
+    valid_mask = face_areas > 1e-10
+    if not np.all(valid_mask):
+        faces = faces[valid_mask]
+        face_areas = face_areas[valid_mask]
+        cross = cross[valid_mask]
+        cross_norm = cross_norm[valid_mask]
+        if len(faces) == 0:
+            return None
+        used_v, new_inv = np.unique(faces.ravel(), return_inverse=True)
+        vertices = np.ascontiguousarray(vertices[used_v], dtype=np.float64)
+        faces = new_inv.reshape(-1, 3).astype(np.int64, copy=False)
+
+    n_f = len(faces)
+    n_v = len(vertices)
+    if n_f == 0 or n_v < 3:
+        return None
+
+    # 3. Half-edge topology, manifoldness, winding consistency & watertightness
+    e_a = np.concatenate((faces[:, 0], faces[:, 1], faces[:, 2]))
+    e_b = np.concatenate((faces[:, 1], faces[:, 2], faces[:, 0]))
+    f_id = np.tile(np.arange(n_f, dtype=np.int64), 3)
+    lo = np.minimum(e_a, e_b)
+    hi = np.maximum(e_a, e_b)
+    is_fwd = e_a < e_b
+    stride = n_v + 1
+    keys = lo * stride + hi
+
+    order = np.argsort(keys, kind="quicksort")
+    ks = keys[order]
+
+    change = np.empty(ks.size + 1, dtype=bool)
+    change[0] = True
+    change[-1] = True
+    if ks.size > 1:
+        change[1:-1] = ks[1:] != ks[:-1]
+    starts = np.flatnonzero(change)
+    counts = np.diff(starts)
+
+    # Non-manifold edges -> fallback to trimesh
+    if counts.size == 0 or int(counts.max()) > 2:
+        return None
+
+    is_watertight = bool(np.all(counts == 2))
+
+    # Open mesh needing hole filling -> fallback to trimesh + fill_mesh_holes
+    if not is_watertight and cfg.fill_holes and n_f <= 20000:
+        return None
+
+    pair_mask = counts == 2
+    if np.any(pair_mask):
+        pair_starts = starts[:-1][pair_mask]
+        idx0 = order[pair_starts]
+        idx1 = order[pair_starts + 1]
+        # Inconsistent face winding across shared edge -> fallback to trimesh.repair.fix_winding
+        if np.any(is_fwd[idx0] == is_fwd[idx1]):
+            return None
+        face_adjacency = np.column_stack((f_id[idx0], f_id[idx1])).astype(np.int64, copy=False)
+        face_adjacency_edges = np.column_stack((lo[idx0], hi[idx0])).astype(np.int64, copy=False)
+    else:
+        face_adjacency = np.empty((0, 2), dtype=np.int64)
+        face_adjacency_edges = np.empty((0, 2), dtype=np.int64)
+
+    # 4. Outward normal orientation check via signed volume (matches trimesh.repair.fix_normals)
+    if is_watertight:
+        v0 = vertices[faces[:, 0]]
+        v1 = vertices[faces[:, 1]]
+        v2 = vertices[faces[:, 2]]
+        signed_vol = float(np.sum(np.einsum("ij,ij->i", v0, np.cross(v1, v2))) / 6.0)
+        if signed_vol < 0.0:
+            faces = np.ascontiguousarray(faces[:, [0, 2, 1]], dtype=np.int64)
+            cross = -cross
+
+    norms = np.where(cross_norm < 1e-12, 1.0, cross_norm)[:, None]
+    face_normals = np.ascontiguousarray(cross / norms, dtype=np.float64)
+    face_centroids = vertices[faces].mean(axis=1)
+
+    if len(face_adjacency) > 0:
+        n0 = face_normals[face_adjacency[:, 0]]
+        n1 = face_normals[face_adjacency[:, 1]]
+        dots = np.clip(np.einsum("ij,ij->i", n0, n1), -1.0, 1.0)
+        face_adjacency_angles = np.arccos(dots)
+    else:
+        face_adjacency_angles = np.zeros((0,), dtype=np.float64)
+
+    sharp_rad = np.deg2rad(cfg.sharp_angle_deg)
+    sharp_edge_mask = face_adjacency_angles >= sharp_rad
+
+    bbox_min = vertices.min(axis=0)
+    bbox_max = vertices.max(axis=0)
+    bbox_diag = float(np.linalg.norm(bbox_max - bbox_min))
+
+    return MeshData(
+        vertices=vertices,
+        faces=faces,
+        face_normals=face_normals,
+        face_areas=face_areas,
+        face_centroids=face_centroids,
+        face_adjacency=face_adjacency,
+        face_adjacency_angles=face_adjacency_angles,
+        face_adjacency_edges=face_adjacency_edges,
+        sharp_edge_mask=sharp_edge_mask,
+        bbox_diag=bbox_diag,
+        is_watertight=is_watertight,
+    )
+
+
+def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
+    """Fast pure-NumPy STL loader bypassing trimesh import; returns None on any fallback condition."""
+    if cfg.enable_denoising:
+        return None
+    if path.suffix.lower() != ".stl":
+        return None
+    try:
+        tris = _parse_stl_triangles_fast(path)
+        if tris is None:
+            return None
+        return _build_meshdata_from_triangles_fast(tris, cfg)
+    except Exception:
+        return None
 
 
 def _parse_3mf_transform(attr: str | None) -> np.ndarray:
@@ -53,6 +239,7 @@ def _load_3mf_native(path: Path) -> trimesh.Trimesh:
     """Zero-dependency native 3MF (ZIP + XML) loader with unit scaling and component transforms."""
     import xml.etree.ElementTree as ET
     import zipfile
+    import trimesh
 
     with zipfile.ZipFile(path, "r") as zf:
         model_names = [
@@ -175,6 +362,8 @@ def detect_fbx_backend() -> str | None:
 
 def _coerce_to_trimesh(loaded: Any, source_desc: str) -> trimesh.Trimesh:
     """Convert a trimesh.load result (Trimesh or Scene) into a single Trimesh."""
+    import trimesh
+
     if isinstance(loaded, trimesh.Trimesh):
         return loaded
     if isinstance(loaded, trimesh.Scene):
@@ -192,6 +381,7 @@ def _coerce_to_trimesh(loaded: Any, source_desc: str) -> trimesh.Trimesh:
 
 def _load_fbx_via_pyassimp(path: Path) -> trimesh.Trimesh:
     import pyassimp  # type: ignore[import-not-found]
+    import trimesh
 
     with pyassimp.load(str(path)) as scene:
         meshes: list[trimesh.Trimesh] = []
@@ -206,6 +396,8 @@ def _load_fbx_via_pyassimp(path: Path) -> trimesh.Trimesh:
 
 
 def _load_fbx_via_assimp_cli(path: Path) -> trimesh.Trimesh:
+    import trimesh
+
     assimp_bin = shutil.which("assimp")
     if assimp_bin is None:
         raise FBXBackendNotFoundError("assimp CLI executable not found in PATH.")
@@ -226,6 +418,8 @@ def _load_fbx_via_assimp_cli(path: Path) -> trimesh.Trimesh:
 
 
 def _load_fbx_via_fbx2gltf(path: Path) -> trimesh.Trimesh:
+    import trimesh
+
     cli_bin = shutil.which("fbx2gltf") or shutil.which("FBX2glTF")
     if cli_bin is None:
         raise FBXBackendNotFoundError("fbx2gltf / FBX2glTF executable not found in PATH.")
@@ -248,6 +442,7 @@ def _load_fbx_via_fbx2gltf(path: Path) -> trimesh.Trimesh:
 
 def _load_fbx_via_open3d(path: Path) -> trimesh.Trimesh:
     import open3d as o3d  # type: ignore[import-not-found]
+    import trimesh
 
     o3d_mesh = o3d.io.read_triangle_mesh(str(path))
     verts = np.asarray(o3d_mesh.vertices, dtype=np.float64)
@@ -273,6 +468,8 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
 
     ext = file_path.suffix.lower()
     if ext in SUPPORTED_DIRECT_FORMATS:
+        import trimesh
+
         loaded = trimesh.load(str(file_path), force="mesh", process=False)
         return _coerce_to_trimesh(loaded, str(file_path))
 
@@ -290,6 +487,8 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
         if backend == "open3d":
             return _load_fbx_via_open3d(file_path)
         try:
+            from .fbx_loader import load_fbx_native
+
             return load_fbx_native(file_path)
         except Exception:
             pass
@@ -313,6 +512,8 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
 
 def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData:
     """Preprocess an in-memory Trimesh component into MeshData (matching io_preprocess.py)."""
+    import trimesh
+
     mesh = mesh.copy()
     mesh.merge_vertices()
 
@@ -323,6 +524,8 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
         mesh.remove_unreferenced_vertices()
 
     if cfg.fill_holes and not mesh.is_watertight:
+        from .denoising import fill_mesh_holes
+
         fill_mesh_holes(mesh)
 
     try:
@@ -332,6 +535,8 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
         pass
 
     if cfg.enable_denoising:
+        from .denoising import bilateral_denoise_mesh
+
         mesh = bilateral_denoise_mesh(
             mesh,
             iterations=cfg.denoise_iterations,
@@ -388,7 +593,18 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
 def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> MeshData:
     """Load STL/OBJ/PLY mesh, optionally fill holes and denoise, unify normals, and flag sharp edges."""
     cfg = cfg or PipelineConfig()
-    mesh = load_mesh_with_fbx_bridge(path)
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Mesh file not found: {file_path}")
+
+    # Fast pure-NumPy binary/ASCII STL path (avoids ~1.3s trimesh cold import)
+    fast_data = _try_load_stl_fast(file_path, cfg)
+    if fast_data is not None:
+        return fast_data
+
+    import trimesh
+
+    mesh = load_mesh_with_fbx_bridge(file_path)
     if not isinstance(mesh, trimesh.Trimesh):
         raise ValueError(f"Expected a single triangle mesh from {path}, got {type(mesh).__name__}")
 
@@ -401,6 +617,8 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
         mesh.remove_unreferenced_vertices()
 
     if cfg.fill_holes and not mesh.is_watertight and len(mesh.faces) <= 20000:
+        from .denoising import fill_mesh_holes
+
         fill_mesh_holes(mesh)
 
     try:
@@ -410,6 +628,8 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
         pass
 
     if cfg.enable_denoising:
+        from .denoising import bilateral_denoise_mesh, remove_outlier_spikes
+
         mesh, _ = remove_outlier_spikes(mesh)
         mesh = bilateral_denoise_mesh(
             mesh,

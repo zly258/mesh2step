@@ -9,14 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.occ_compat import BACKEND
 from .core.types import PipelineConfig, PrimitiveType, ReconstructionReport
-from .export.step_exporter import export_step
-from .geometry.fitting import fit_region_primitive, merge_coplanar_regions
-from .geometry.regularization import regularize_primitives
-from .geometry.segmentation import segment_mesh
-from .io.mesh_loader import load_and_preprocess
-from .reconstructors.brep_builder import reconstruct_brep
 
 
 def _compute_vertex_fit_errors(mesh, regions, fits) -> np.ndarray:
@@ -64,6 +57,14 @@ def convert_mesh_to_step(
     qa_report_path: str | Path | None = None,
 ) -> ReconstructionReport:
     """Run full reverse engineering pipeline from STL/OBJ/PLY/OFF/FBX to STEP AP214."""
+    from .core.occ_compat import BACKEND
+    from .export.step_exporter import export_step
+    from .geometry.fitting import fit_region_primitive, merge_coplanar_regions
+    from .geometry.regularization import regularize_primitives
+    from .geometry.segmentation import segment_mesh
+    from .io.mesh_loader import load_and_preprocess
+    from .reconstructors.brep_builder import reconstruct_brep
+
     cfg = cfg or PipelineConfig()
     t0 = time.perf_counter()
 

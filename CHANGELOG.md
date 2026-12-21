@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.10.0] - 2026-12-21
+
+### Added
+- **算法原理文档扩展 (`docs/ALGORITHMS.md` 第 16 章)**：新增 v3.10 性能与并行架构原理，覆盖 PEP 562 惰性导入、纯 NumPy Binary/ASCII STL 解析与半边拓扑/有向体积校验、球/圆柱/圆锥/圆环解析雅可比推导、稠密网格稀疏连通分量分割、平面边界线批量化构造、`LoadS2` 偏差评估复用，以及常驻隔离批处理进程池的线程安全模型。
+- **模型测试文档 (`docs/MODEL_TESTING.md`)**：系统说明 48 个离线确定性模型的覆盖矩阵、成功/实体/解析率/BRep 偏差/耗时/冷启动/批处理等指标定义、复现命令、回归测试分层与验收门禁。
+- **README 文档导航**：补充算法原理、模型测试与 48 模型基准报告入口。
+
+### Performance (P0 Cold Start, Batch Throughput & Algorithm Hotspots) (P0 Cold Start, Batch Throughput & Algorithm Hotspots)
+- **Lazy Package & Pipeline Imports**: Converted `mesh2step.export`, `mesh2step.io`, `mesh2step.geometry`, and `mesh2step.reconstructors` `__init__.py` modules to PEP 562 `__getattr__` lazy exports, deferred heavy imports inside `mesh2step.pipeline.convert_mesh_to_step`, `mesh2step.io.mesh_loader`, and `mesh2step.geometry.fitting` (`scipy.optimize`), and synchronized `packaging/mesh2step.spec` `hiddenimports` for frozen PyInstaller builds.
+- **Pure-NumPy Binary & ASCII STL Fast Path**: Added a lightweight pure-NumPy STL reader in `mesh2step.io.mesh_loader` preserving first-occurrence vertex welding, degenerate-face removal, manifold/winding validation, and outward normal orientation parity with `trimesh`, with automatic fallback to `trimesh` for non-STL formats, open meshes requiring hole filling, non-manifold/inconsistent-winding meshes, or denoising mode.
+- **Persistent Crash-Isolated Batch Worker Pool**: Refactored `mesh2step.cli._cmd_batch` and added `BatchWorkerPool` / `--batch-worker` JSONL protocol in `mesh2step.safe_worker` so each isolated worker OS process imports OCCT/pipeline dependencies once and processes multiple files sequentially (preserving single-threaded OCCT process isolation, `--workers 1..4`, `--skip-existing`, `batch_report.json` schema, 3-tier crash fallback, timeout termination, and automatic worker respawn).
+- **Algorithm Hotspot Optimizations**:
+  - `mesh2step/geometry/fitting.py`: Added exact analytic Jacobians for sphere, cylinder, cone, and torus `scipy.optimize.least_squares` refinement.
+  - `mesh2step/geometry/segmentation.py`: Vectorized locally-planar face precomputation, added `scipy.sparse.csgraph.connected_components` fast paths for dense meshes (>=500 faces), and added a zero-pinch fast path in `extract_boundary_loops`.
+  - `mesh2step/reconstructors/analytic_faces.py`: Vectorized corner turning-angle detection and batched pure-polygon / polyline wire construction via `BRepBuilderAPI_MakePolygon` in `_build_plane_wire`; reused `BRepExtrema_DistShapeShape.LoadS2(shape)` across sample points for multi-face solids (>=8 faces) in `evaluate_brep_deviation`.
+- **Regression Tests**: Added `tests/test_v310_performance.py` covering lazy import isolation, binary/ASCII STL fast path parity & fallback, persistent batch worker crash/timeout recovery, and fitting/segmentation equivalence.
+
 ## [3.9.0] - 2026-12-20
 
 ### Added

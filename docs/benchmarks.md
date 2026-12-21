@@ -1,5 +1,7 @@
 # Mesh2STEP Large-Scale 48-Model CLI Benchmark
 
+> 测试方法、指标定义、复现命令与验收门禁见 [`docs/MODEL_TESTING.md`](./MODEL_TESTING.md)。
+
 Reproducible offline end-to-end CLI benchmark (`python -m mesh2step convert <in> <out.step> --json`) covering **48 deterministic models** (the original 15-model baseline `01_`–`15_` plus 33 new models `16_`–`48_` spanning basic analytics, mechanical/CAD features, topological stress cases, 56k-triangle dense meshes, non-ASCII paths, 3MF inch / OBJ formats, and freeform surfaces). Every generated STEP file is read back via OCCT `STEPControl_Reader` and inspected face-by-face with `BRepAdaptor_Surface` to verify face count and analytic surface coverage (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus`).
 
 ## How to Reproduce
