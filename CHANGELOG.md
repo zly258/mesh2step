@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.11.0] - 2026-12-21
+
+### Added
+- **偏差评估热点重采样与稳健指标**：新增 `geometry/eval_sampling.py` 两阶段采样器（分层均匀覆盖 + 拟合残差 Top-K 热点注入），修复旧版等距抽样漏检局部尖刺的问题；`ReconstructionReport` 新增 `brep_p95_mm` / `brep_p99_mm` / `eval_mode`；`evaluate_brep_deviation` 支持 `strict` 全量模式。
+- **规则特征识别与 features.json sidecar**：新增 `reconstructors/feature_recognizer.py`，自动识别同轴阶梯组、圆周螺栓圆（PCD）与线性/网格孔阵；转换成功后输出 `<name>.features.json`，JSON 报告新增 `recognized_features_summary`。基准验收：22/23/26/27 四类典型件识别成功，01/17 零误报。
+- **CLI `--config`（JSON/TOML）与 `watch` 子命令**：`convert`/`batch`/`watch` 支持配置文件覆盖（CLI 参数优先，未知字段快速失败）；`watch` 提供文件夹无人值守自动转换（轮询 + `--skip-existing` + 断点续转）。
+- **桌面端参数预设菜单**：工具栏新增「预设」下拉（应用内置预设含此前隐藏的 `noisy_scan`、保存当前参数为用户预设、导入预设 JSON）；`presets.py` 新增 `get_user_presets_dir` / `list_user_presets` / `save_user_preset`。
+- **CI 自动化门禁**：新增 `.github/workflows/ci.yml`（Ubuntu/Windows × Python 3.10/3.12 × OCP 7.7.2/8.0.1 矩阵 + 12 模型基准回归门禁）与 `scripts/ci_benchmark_gate.py`（success/solid/rms/耗时阈值校验，`--check-max` 严格模式）。
+
+### Fixed
+- **元数据漂移修复**：`pyproject.toml` description 更新为全格式/全 schema 描述；`vtk>=9.2` 从核心依赖移至 `[ui]` extra；`requirements.txt` 版本注释更新并拆分核心/UI/QA 分组；`packaging/build_nuitka.bat` 修正指向不存在 `mesh2step/ui/assets` 的失效数据路径。
+- **崩溃日志脱敏与轮转**：`mesh2step_crash.log` 写入前对用户主目录/用户名路径脱敏（`MESH2STEP_LOG_FULL_PATHS=1` 可临时关闭），并新增 2 MB 自动轮转（保留 1 个 `.1` 备份）。
+
+### Changed
+- **基准基线刷新**：`docs/benchmarks_extended.csv` 按热点采样口径重新生成（48/48 成功、48/48 Solid、平均解析面覆盖率 92.0% 不变；`brep_max_mm` 数值因漏检修复普遍更真实）；`docs/MODEL_TESTING.md` 新增第 8 章口径说明。
+
 ## [3.10.0] - 2026-12-21
 
 ### Added

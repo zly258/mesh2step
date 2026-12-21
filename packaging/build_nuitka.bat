@@ -7,7 +7,7 @@ python -m nuitka ^
     --standalone ^
     --windows-console-mode=disable ^
     --enable-plugin=pyside6 ^
-    --include-data-dir=mesh2step/ui/assets=mesh2step/ui/assets ^
+    --include-data-file=mesh2step/ui/logo.png=mesh2step/ui/logo.png ^
     --nofollow-import-to=torch,matplotlib,tkinter,pytest ^
     --output-dir=dist_nuitka ^
     --output-filename=Mesh2STEP.exe ^

@@ -420,6 +420,70 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_views.setMenu(view_menu)
         tb.addWidget(self.btn_views)
 
+        # 参数预设 menu: apply built-in/user presets & save/load current parameters
+        self.btn_presets = QtWidgets.QToolButton(self)
+        self.btn_presets.setText("预设")
+        self.btn_presets.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.btn_presets.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn_presets.setToolTip("应用内置/用户参数预设，或保存当前参数")
+        preset_menu = QtWidgets.QMenu(self.btn_presets)
+        from ..core.presets import UI_PRESET_LABELS
+        for key, label in UI_PRESET_LABELS.items():
+            preset_menu.addAction(
+                label,
+                lambda _c=False, k=key: self._apply_named_preset(k),
+            )
+        preset_menu.addSeparator()
+        preset_menu.addAction("保存当前参数为预设…", lambda _c=False: self._save_user_preset())
+        preset_menu.addAction("导入预设 JSON…", lambda _c=False: self._import_user_preset())
+        self.btn_presets.setMenu(preset_menu)
+        tb.addWidget(self.btn_presets)
+
+
+    def _apply_named_preset(self, preset_key: str) -> None:
+        """Apply a built-in preset (incl. previously hidden noisy_scan) to the parameter panel."""
+        from ..core.presets import apply_preset_to_config
+
+        apply_preset_to_config(self.session.cfg, preset_key)
+        self._sync_param_panel()
+        self.status_label.setText(f"已应用预设：{preset_key}")
+
+    def _sync_param_panel(self) -> None:
+        """Push current session.cfg values back into the parameter spin boxes."""
+        self.spin_sharp.setValue(self.session.cfg.sharp_angle_deg)
+        self.spin_rms.setValue(self.session.cfg.rms_threshold_mm)
+        self.spin_sew.setValue(self.session.cfg.sewing_tolerance_mm)
+
+    def _save_user_preset(self) -> None:
+        """Save current parameter-panel settings as a named user preset JSON."""
+        from ..core.presets import export_config_json, get_user_presets_dir
+
+        name, ok = QtWidgets.QInputDialog.getText(self, "保存预设", "预设名称：")
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        cfg = self._collect_cfg()
+        target = get_user_presets_dir() / f"{name}.json"
+        export_config_json(cfg, target)
+        QtWidgets.QMessageBox.information(self, "预设已保存", f"已保存到：{target}")
+
+    def _import_user_preset(self) -> None:
+        """Import a preset JSON file and apply it to the parameter panel."""
+        from ..core.presets import import_config_json
+
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "导入预设 JSON", "", "Pipeline Config (*.json);;All Files (*)"
+        )
+        if not path:
+            return
+        try:
+            import_config_json(path, base=self.session.cfg, strict=True)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "导入失败", str(exc))
+            return
+        self._sync_param_panel()
+        self.status_label.setText(f"已导入预设：{path}")
+
 
     def _build_step_compare_group(self) -> QtWidgets.QGroupBox:
         """Compact STEP-vs-Mesh visual comparison controls (mode + opacity + clear)."""

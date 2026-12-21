@@ -952,6 +952,40 @@ def _try_build_intersecting_cylinder_solid(
     volume_properties(fused, gp_v)
     return fused, True, True, float(abs(gp_v.Mass()))
 
+def _region_fit_residuals(mesh, regions, fits) -> np.ndarray | None:
+    """Per-vertex max primitive-fitting residual (mm); None when no analytic fits exist."""
+    try:
+        residuals = np.zeros(len(mesh.vertices), dtype=np.float64)
+        has_any = False
+        for reg in regions:
+            fit = fits.get(reg.region_id)
+            if fit is None or float(fit.rms_error) <= 0.0:
+                continue
+            v_idx = np.unique(mesh.faces[reg.face_indices].ravel())
+            v_idx = v_idx[(v_idx >= 0) & (v_idx < len(residuals))]
+            if v_idx.size == 0:
+                continue
+            residuals[v_idx] = np.maximum(residuals[v_idx], float(fit.rms_error))
+            has_any = True
+        return residuals if has_any else None
+    except Exception:
+        return None
+
+
+def _unpack_eval_stats(eval_stats) -> tuple[float, float, dict[str, float]]:
+    """Normalize evaluate_brep_deviation output into (rms, max, full-stats) triple."""
+    from ..geometry.eval_sampling import robust_deviation_stats
+
+    if isinstance(eval_stats, dict):
+        full = eval_stats
+        return float(full.get("rms_mm", float("nan"))), float(full.get("max_mm", float("nan"))), full
+    rms, mx = eval_stats
+    full = robust_deviation_stats(np.asarray([rms, mx], dtype=np.float64)) if np.isfinite(rms) else {
+        "rms_mm": float(rms), "max_mm": float(mx), "p95_mm": float("nan"), "p99_mm": float("nan"),
+    }
+    return float(rms), float(mx), full
+
+
 def reconstruct_brep(
     mesh: MeshData,
     regions: list[FaceRegion],
@@ -985,15 +1019,18 @@ def reconstruct_brep(
                             fits[fc.region_id].ptype = PrimitiveType.FILLET
                         vol_props = GProp_GProps()
                         volume_properties(filleted, vol_props)
-                        brep_rms, brep_max = evaluate_brep_deviation(
-                            filleted, mesh.vertices, cfg.eval_sample_points
+                        eval_stats = evaluate_brep_deviation(
+                            filleted, mesh.vertices, cfg.eval_sample_points,
+                            fit_residuals=_region_fit_residuals(mesh, regions, fits),
                         )
+                        brep_rms, brep_max, extra_stats = _unpack_eval_stats(eval_stats)
                         return filleted, {
                             "brep_valid": True,
                             "is_solid": True,
                             "volume_mm3": float(abs(vol_props.Mass())),
                             "brep_rms_mm": brep_rms,
                             "brep_max_mm": brep_max,
+                            "brep_stats": extra_stats,
                             "fillets_rebuilt": n_applied,
                             "warnings": [],
                         }
@@ -1006,15 +1043,24 @@ def reconstruct_brep(
     )
     if progress_cb is not None:
         progress_cb(95, "正在评估重建实体几何偏差...")
+    fit_residuals = _region_fit_residuals(mesh, regions, fits)
+    eval_stats = None
     if len(regions) > 40 or len(mesh.vertices) > 3000:
         from .multi_body import fast_brep_deviation_kdtree
-        eval_verts = mesh.vertices
+        from ..geometry.eval_sampling import hotspot_sample_vertices, robust_deviation_stats
+
         max_kdtree_pts = max(2000, int(cfg.eval_sample_points) * 8)
-        if len(eval_verts) > max_kdtree_pts:
-            eval_verts = eval_verts[np.linspace(0, len(eval_verts) - 1, max_kdtree_pts, dtype=int)]
-        brep_rms, brep_max, _ = fast_brep_deviation_kdtree(final_shape, eval_verts, linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005)))
+        eval_verts = hotspot_sample_vertices(mesh.vertices, max_kdtree_pts, fit_residuals=fit_residuals)
+        brep_rms, brep_max, dists = fast_brep_deviation_kdtree(
+            final_shape, eval_verts, linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005))
+        )
+        if np.isfinite(brep_rms) and np.isfinite(brep_max):
+            eval_stats = robust_deviation_stats(dists)
     else:
-        brep_rms, brep_max = evaluate_brep_deviation(final_shape, mesh.vertices, cfg.eval_sample_points)
+        eval_stats = evaluate_brep_deviation(
+            final_shape, mesh.vertices, cfg.eval_sample_points, fit_residuals=fit_residuals
+        )
+    brep_rms, brep_max, extra_stats = _unpack_eval_stats(eval_stats)
 
     return final_shape, {
         "brep_valid": brep_valid,
@@ -1022,6 +1068,8 @@ def reconstruct_brep(
         "volume_mm3": volume_mm3,
         "brep_rms_mm": brep_rms,
         "brep_max_mm": brep_max,
+        "brep_stats": extra_stats,
+        "eval_mode": "strict" if eval_stats is not None and isinstance(eval_stats, dict) and eval_stats.get("eval_mode") == "strict" else "hotspot",
         "fillets_rebuilt": fillets_rebuilt,
         "warnings": warnings,
     }

@@ -1133,19 +1133,34 @@ def _build_torus_face(
 
 
 def evaluate_brep_deviation(
-    shape: TopoDS_Shape, vertices: np.ndarray, max_samples: int = 200
-) -> tuple[float, float]:
-    """Compute RMS and max Euclidean distance from sampled mesh vertices to reconstructed B-Rep.
+    shape: TopoDS_Shape,
+    vertices: np.ndarray,
+    max_samples: int = 200,
+    fit_residuals: np.ndarray | None = None,
+    strict: bool = False,
+) -> tuple[float, float] | dict[str, float]:
+    """Compute deviation statistics from sampled mesh vertices to reconstructed B-Rep.
 
     Uses exact OCCT ``BRepExtrema_DistShapeShape`` for small analytic shapes, and automatically
     switches to vectorized tessellated KDTree point-to-triangle projection for B-Spline or
     high-face-count shapes (10-100x faster on organic NURBS with <0.01 mm evaluation error).
+
+    Sampling uses two-stage hotspot selection (spatially-stratified coverage + Top-K
+    highest-fitting-residual vertices) so localized spikes are never missed by uniform
+    subsampling. Pass ``strict=True`` to evaluate every vertex (QA / acceptance mode).
+
+    Returns
+    -------
+    tuple[float, float] | dict[str, float]
+        ``(rms_mm, max_mm)`` by default; a dict with ``rms_mm/p95_mm/p99_mm/max_mm``
+        keys when ``strict=True`` or ``fit_residuals`` is provided (full statistics).
     """
     if len(vertices) == 0:
         return 0.0, 0.0
 
     # Detect B-Spline faces or high face count where per-point BRepExtrema is slow
     from ..core.occ_compat import TopAbs_FACE, TopExp_Explorer, as_face
+    from ..geometry.eval_sampling import hotspot_sample_vertices
 
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import (
@@ -1187,22 +1202,32 @@ def evaluate_brep_deviation(
             verts_arr = np.asarray(vertices, dtype=np.float64)
             diag = float(np.linalg.norm(verts_arr.max(axis=0) - verts_arr.min(axis=0)))
             lin_defl = max(0.008, min(0.08, diag * 0.0006))
-            if len(verts_arr) > max(max_samples * 4, 800):
-                idx = np.linspace(0, len(verts_arr) - 1, max(max_samples * 4, 800), dtype=int)
-                eval_pts = verts_arr[idx]
-            else:
+            if strict:
                 eval_pts = verts_arr
-            rms_mm, max_mm, _ = fast_brep_deviation_kdtree(
+            else:
+                eval_pts = hotspot_sample_vertices(
+                    verts_arr,
+                    max(max_samples * 4, 800),
+                    fit_residuals=fit_residuals,
+                )
+            rms_mm, max_mm, dists = fast_brep_deviation_kdtree(
                 shape, eval_pts, linear_deflection=lin_defl
             )
             if np.isfinite(rms_mm) and np.isfinite(max_mm):
+                if strict or fit_residuals is not None:
+                    from ..geometry.eval_sampling import robust_deviation_stats
+
+                    return robust_deviation_stats(dists)
                 return rms_mm, max_mm
         except Exception:
             pass
 
-    if len(vertices) > max_samples:
-        idx = np.linspace(0, len(vertices) - 1, max_samples, dtype=int)
-        sample_pts = vertices[idx]
+    if strict:
+        sample_pts = vertices
+    elif len(vertices) > max_samples:
+        sample_pts = hotspot_sample_vertices(
+            vertices, max_samples, fit_residuals=fit_residuals
+        )
     else:
         sample_pts = vertices
 
@@ -1226,6 +1251,10 @@ def evaluate_brep_deviation(
     if not dists:
         return float("nan"), float("nan")
     arr = np.asarray(dists, dtype=np.float64)
+    if strict or fit_residuals is not None:
+        from ..geometry.eval_sampling import robust_deviation_stats
+
+        return robust_deviation_stats(arr)
     return float(np.sqrt(np.mean(arr * arr))), float(np.max(arr))
 
 

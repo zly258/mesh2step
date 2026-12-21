@@ -156,3 +156,14 @@ python -m pytest -q -m "not industrial_benchmark" \
 2. 当前 BRep 偏差评估对大网格可能采用顶点采样（`≤2000` 顶点），后续可增加分层自适应采样与真值体积/Hausdorff 对比。
 3. `peak_rss_mb` 在 Windows 上可能为空（缺少 `os.wait4`），大规模内存回归建议在 Linux CI 上采样。
 4. 后续可增加：真实工业件准入集、fuzz 退化输入集、UI 端到端耗时、跨 OCCT 7.x / 8.x 兼容矩阵与自动性能基线门槛。
+
+---
+
+## 8. v3.11.0 测量口径变更说明（重要）
+
+自 v3.11.0 起，BRep 偏差评估采用**两阶段热点采样**（分层均匀覆盖 + 按拟合残差 Top-K 注入热点顶点），修复了旧版 `np.linspace` 等距抽样（≤2000 点）系统性漏检局部尖刺的问题。因此：
+
+1. **`brep_max_mm` 语义更真实**：旧基线中的 max 值存在漏检（如 `07_elbow_90deg` 旧报 1.29 mm，实际存在 2.59 mm 的局部误差顶点）；新数值普遍更保守。对比精度请以 `brep_p95_mm` / `brep_p99_mm` 为准（它们不受个别尖刺主导）。
+2. `ReconstructionReport` 新增 `brep_p95_mm` / `brep_p99_mm` / `eval_mode` 字段；`scripts/run_extended_benchmark.py` 输出的 CSV 已刷新为本口径基线。
+3. **特征识别 sidecar**：转换成功后会自动在同目录写出 `<name>.features.json`（孔阵/螺栓圆/同轴阶梯分组），JSON 报告同步新增 `recognized_features_summary` 字段。
+4. `pyproject.toml` 中 `vtk` 移入 `[ui]` extra：纯 CLI/服务端安装不再强制下载 VTK（`pip install -e .` 即可）。

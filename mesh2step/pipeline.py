@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import time
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
+from typing import Any
 
 from .core.types import PipelineConfig, PrimitiveType, ReconstructionReport
 
@@ -99,6 +101,15 @@ def convert_mesh_to_step(
         reg_stats = regularize_primitives(mesh, regions, fits, cfg)
         reg_summary = dataclasses.asdict(reg_stats)
 
+    # Rule-based feature recognition (hole arrays / bolt circles / coaxial groups)
+    recognized_features: dict[str, Any] = {}
+    try:
+        from .reconstructors.feature_recognizer import recognize_features
+
+        recognized_features = recognize_features(regions, fits, mesh.bbox_diag)
+    except Exception:
+        recognized_features = {}
+
     weighted_sq_err = 0.0
     total_area = 0.0
     max_fit_err = 0.0
@@ -129,6 +140,9 @@ def convert_mesh_to_step(
         fit_max_mm=max_fit_err,
         brep_rms_mm=brep_info["brep_rms_mm"],
         brep_max_mm=brep_info["brep_max_mm"],
+        brep_p95_mm=float(brep_info.get("brep_stats", {}).get("p95_mm", 0.0) or 0.0),
+        brep_p99_mm=float(brep_info.get("brep_stats", {}).get("p99_mm", 0.0) or 0.0),
+        eval_mode=str(brep_info.get("eval_mode", "hotspot")),
         brep_valid=brep_info["brep_valid"],
         is_solid=brep_info["is_solid"],
         volume_mm3=brep_info["volume_mm3"],
@@ -136,8 +150,19 @@ def convert_mesh_to_step(
         regularization_summary=reg_summary,
         fillets_rebuilt=brep_info.get("fillets_rebuilt", 0),
         freeform_faces=prim_counts.get(PrimitiveType.FREEFORM.value, 0),
+        recognized_features_summary=dict(recognized_features.get("feature_counts", {})),
         warnings=brep_info["warnings"],
     )
+
+    if recognized_features.get("features"):
+        try:
+            sidecar = Path(output_step).with_suffix(".features.json")
+            sidecar.write_text(
+                json.dumps(recognized_features, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
 
     if qa_report_path:
         from .export.qa_report import export_qa_report_html

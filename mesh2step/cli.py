@@ -19,10 +19,46 @@ def _resolve_output_path(args: argparse.Namespace) -> str:
     return out
 
 
+def _load_config_file(args: argparse.Namespace, cfg: PipelineConfig) -> PipelineConfig:
+    """Apply --config JSON/TOML overrides to *cfg*.
+
+    Precedence: explicit CLI flags > --config file > --preset > PipelineConfig defaults.
+    Unknown fields fail fast with a clear error; missing file raises SystemExit.
+    """
+    config_path = getattr(args, "config", None)
+    if not config_path:
+        return cfg
+    from .core.presets import import_config_json
+
+    path = Path(config_path)
+    if not path.is_file():
+        raise SystemExit(f"[ERROR] config file not found: {path}")
+    if path.suffix.lower() in (".toml", ".tml"):
+        try:
+            import tomllib
+        except ImportError:  # Python 3.10 fallback
+            import tomli as tomllib  # type: ignore[no-redef]
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = data.get("pipeline", data)
+        valid = {f.name for f in dataclasses.fields(PipelineConfig)}
+        unknown = sorted(set(data) - valid)
+        if unknown:
+            raise SystemExit(
+                f"[ERROR] Unknown PipelineConfig field(s) in {path.name}: {', '.join(unknown)}"
+            )
+        for key, value in data.items():
+            setattr(cfg, key, value)
+    else:
+        import_config_json(path, base=cfg, strict=True)
+    print(f"[CONFIG] loaded overrides from {path}")
+    return cfg
+
+
 def _cmd_convert(args: argparse.Namespace) -> int:
     cfg = PipelineConfig()
     if args.preset:
         apply_preset_to_config(cfg, args.preset)
+    _load_config_file(args, cfg)
     if args.sharp_angle is not None:
         cfg.sharp_angle_deg = args.sharp_angle
     if args.rms_threshold is not None:
@@ -146,6 +182,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     cfg = PipelineConfig()
     if args.preset:
         apply_preset_to_config(cfg, args.preset)
+    _load_config_file(args, cfg)
     cfg.step_export_style = args.step_style
     cfg.step_schema = getattr(args, "step_schema", "AP214")
     if args.denoise:
@@ -209,6 +246,77 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     print(f"Batch done: total={len(files)}, valid={n_ok}, skipped={n_skip}, failed={n_fail} | report={report_path}")
     return 0 if n_fail == 0 else 1
 
+def _cmd_watch(args: argparse.Namespace) -> int:
+    """Unattended folder watcher: convert new mesh files as they appear (polling based)."""
+    import time as _time
+
+    from .io.mesh_loader import SUPPORTED_MESH_EXTS
+
+    in_dir = Path(args.input_dir)
+    if not in_dir.is_dir():
+        print(f"Input directory not found: {in_dir}")
+        return 1
+    out_dir = Path(args.output_dir) if args.output_dir else (in_dir / "step_out")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    cfg = PipelineConfig()
+    if args.preset:
+        apply_preset_to_config(cfg, args.preset)
+    _load_config_file(args, cfg)
+    cfg.step_export_style = args.step_style
+    cfg.step_schema = getattr(args, "step_schema", "AP214")
+
+    it = in_dir.rglob("*") if args.recursive else in_dir.iterdir()
+    initial = sorted(f for f in it if f.is_file() and f.suffix.lower() in SUPPORTED_MESH_EXTS)
+    seen: set[Path] = {f.resolve() for f in initial}
+    print(
+        f"Watching {in_dir} -> {out_dir} (interval={args.interval}s, "
+        f"initial={len(seen)} files, skip_existing={args.skip_existing}). Ctrl+C to stop."
+    )
+
+    from .safe_worker import safe_reconstruct_to_step
+
+    def _scan_new() -> list[Path]:
+        it = in_dir.rglob("*") if args.recursive else in_dir.iterdir()
+        return sorted(
+            f for f in it
+            if f.is_file() and f.suffix.lower() in SUPPORTED_MESH_EXTS and f.resolve() not in seen
+        )
+
+    def _convert_one(src: Path) -> bool:
+        rel = src.relative_to(in_dir)
+        dst = out_dir / rel.with_suffix(".stp")
+        if args.skip_existing and dst.is_file() and dst.stat().st_size > 0:
+            return True
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            rep = safe_reconstruct_to_step(src, dst, cfg)
+            ok = bool(rep.get("brep_valid"))
+            print(f"[WATCH] {rel} -> {'OK' if ok else 'WARN'} ({float(rep.get('elapsed_sec', 0.0)):.2f}s)")
+            return ok
+        except Exception as exc:
+            print(f"[WATCH] {rel} -> FAILED: {exc}")
+            return False
+
+    for src in initial:
+        if args.skip_existing:
+            rel = src.relative_to(in_dir)
+            dst = out_dir / rel.with_suffix(".stp")
+            if dst.is_file() and dst.stat().st_size > 0:
+                continue
+        _convert_one(src)
+
+    try:
+        while True:
+            _time.sleep(max(0.5, float(args.interval)))
+            for src in _scan_new():
+                seen.add(src.resolve())
+                _convert_one(src)
+    except KeyboardInterrupt:
+        print("[WATCH] stopped by user")
+        return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     from .ui import launch_desktop_app
     return launch_desktop_app(args.input)
@@ -226,6 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_conv.add_argument("output_pos", nargs="?", default=None, help="Optional positional output STEP file path")
     p_conv.add_argument("-o", "--output", default=None, help="Output STEP file path (defaults to <input>.stp)")
     p_conv.add_argument("--preset", choices=tuple(PRESET_LABELS.keys()), default=None, help="Engineering preset")
+    p_conv.add_argument("--config", default=None, help="JSON/TOML PipelineConfig override file (CLI flags take precedence)")
     p_conv.add_argument("--sharp-angle", type=float, default=None, help="Sharp feature dihedral angle threshold (deg)")
     p_conv.add_argument("--rms-threshold", type=float, default=None, help="Primitive fitting RMS threshold (mm)")
     p_conv.add_argument("--sewing-tol", type=float, default=None, help="OCCT sewing tolerance (mm)")
@@ -260,6 +369,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--no-fillet-strip", action="store_true")
     p_bench.set_defaults(func=_cmd_benchmark)
 
+    p_watch = sub.add_parser("watch", help="Watch an input folder and auto-convert new mesh files to STEP")
+    p_watch.add_argument("input_dir", help="Folder to watch for mesh files")
+    p_watch.add_argument("-o", "--output-dir", default=None, help="Output folder (defaults to <input_dir>/step_out)")
+    p_watch.add_argument("--interval", type=float, default=2.0, help="Polling interval in seconds")
+    p_watch.add_argument("-r", "--recursive", action="store_true", help="Recursively watch subfolders")
+    p_watch.add_argument("--preset", choices=tuple(PRESET_LABELS.keys()), default=None, help="Engineering preset")
+    p_watch.add_argument("--config", default=None, help="JSON/TOML PipelineConfig override file")
+    p_watch.add_argument("--skip-existing", action="store_true", help="Skip files whose output .stp already exists")
+    p_watch.add_argument(
+        "--step-style",
+        choices=["editable_regions", "split_bodies", "single_solid"],
+        default="single_solid",
+        help="STEP export style",
+    )
+    p_watch.add_argument(
+        "--step-schema",
+        choices=["AP214", "AP203", "AP242"],
+        default="AP214",
+        help="STEP schema protocol",
+    )
+    p_watch.set_defaults(func=_cmd_watch)
+
     p_ui = sub.add_parser("ui", aliases=["gui"], help="Launch Qt Fusion desktop workbench")
     p_ui.add_argument("input", nargs="?", default=None, help="Optional initial mesh file to open")
     p_ui.set_defaults(func=_cmd_ui)
@@ -270,6 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_batch.add_argument("-o", "--output-dir", default=None, help="Output folder (defaults to <input_dir>/step_out)")
     p_batch.add_argument("-r", "--recursive", action="store_true", help="Recursively scan subdirectories")
     p_batch.add_argument("--preset", choices=tuple(PRESET_LABELS.keys()), default=None, help="Engineering preset")
+    p_batch.add_argument("--config", default=None, help="JSON/TOML PipelineConfig override file (CLI flags take precedence)")
     p_batch.add_argument(
         "--step-style",
         choices=["editable_regions", "split_bodies", "single_solid"],

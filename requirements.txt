@@ -1,12 +1,15 @@
-# Mesh2STEP v2.0.0 Python Dependencies
+# Mesh2STEP v3.10.0 Python Dependencies (full desktop install)
 # Install: pip install -r requirements.txt
+# Core engine only (no UI): pip install -e .  — vtk/PySide6 are optional [ui] extras.
 # OpenCASCADE binding: cadquery-ocp (OCP) only.
 
 numpy>=1.24
 scipy>=1.10
 trimesh>=4.0
 cadquery-ocp>=7.7.2,<8.1
+# --- Desktop UI extras ---
 PySide6>=6.5
 vtk>=9.2
+# --- QA report extras ---
 matplotlib>=3.7
 pytest>=7.0

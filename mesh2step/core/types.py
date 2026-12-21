@@ -122,7 +122,11 @@ class ReconstructionReport:
     is_solid: bool
     volume_mm3: float
     elapsed_sec: float
+    brep_p95_mm: float = 0.0
+    brep_p99_mm: float = 0.0
+    eval_mode: str = "hotspot"
     regularization_summary: dict[str, Any] = field(default_factory=dict)
     fillets_rebuilt: int = 0
     freeform_faces: int = 0
+    recognized_features_summary: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)

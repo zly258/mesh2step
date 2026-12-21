@@ -20,6 +20,7 @@ PRESET_LABELS: dict[str, str] = {
 UI_PRESET_LABELS: dict[str, str] = {
     "steel_piping": "工业建筑 / 厂房 / 钢结构 / 管道",
     "precision_machined": "精密机械零件",
+    "noisy_scan": "扫描噪声网格（去噪+补洞）",
 }
 
 PRESET_DESCRIPTIONS: dict[str, str] = {
@@ -107,6 +108,27 @@ def _resolve_preset_overrides(name: str) -> dict[str, Any]:
         valid = ", ".join(sorted(_PRESET_OVERRIDES))
         raise ValueError(f"Unknown preset '{name}'. Available presets: {valid}")
     return overrides
+
+
+def get_user_presets_dir() -> Path:
+    """Return (and create) the user preset directory (~/.mesh2step/presets)."""
+    base = Path.home() / ".mesh2step" / "presets"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def list_user_presets() -> list[Path]:
+    """List saved user preset JSON files (sorted by name)."""
+    return sorted(get_user_presets_dir().glob("*.json"))
+
+
+def save_user_preset(name: str, cfg: PipelineConfig) -> Path:
+    """Save a PipelineConfig as a named user preset; returns the written path."""
+    if not name.strip():
+        raise ValueError("预设名称不能为空")
+    target = get_user_presets_dir() / f"{name.strip()}.json"
+    export_config_json(cfg, target)
+    return target
 
 
 def apply_preset_to_config(cfg: PipelineConfig, name: str) -> PipelineConfig:

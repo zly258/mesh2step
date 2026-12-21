@@ -24,6 +24,7 @@ import faulthandler
 import json
 import os
 import pickle
+import re
 import queue
 import shutil
 import signal
@@ -162,14 +163,58 @@ def _emit_child_progress(pct: int, msg: str) -> None:
         pass
 
 
+_CRASH_LOG_MAX_BYTES = 2 * 1024 * 1024  # 2 MB per file, one .1 backup
+
+
+def _redact_paths(text: str) -> str:
+    """Redact user-identifying path prefixes from crash log text.
+
+    Enabled by default; set MESH2STEP_LOG_FULL_PATHS=1 to temporarily log full
+    paths for local debugging. Home directory, Windows user-profile and POSIX
+    home prefixes are replaced with <HOME>/<USER>.
+    """
+    if os.environ.get("MESH2STEP_LOG_FULL_PATHS", "").strip() == "1":
+        return text
+    redacted = text
+    try:
+        home = str(Path.home())
+        if home and len(home) > 3:
+            redacted = redacted.replace(home, "<HOME>")
+    except Exception:
+        pass
+    # Windows user profile pattern: X:\Users\<name>\  (drive letter kept)
+    redacted = re.sub(
+        r"([A-Za-z]:\\Users\\)[^\\/:*?\"<>|,\s]+",
+        r"\1<USER>",
+        redacted,
+    )
+    # POSIX home pattern: /home/<name>/
+    redacted = re.sub(r"(/home/)[^/\s]+", r"\1<USER>", redacted)
+    return redacted
+
+
+def _rotate_crash_log(log_path: Path) -> None:
+    """Rotate the crash log when it exceeds the size cap (keep one .1 backup)."""
+    try:
+        if log_path.is_file() and log_path.stat().st_size >= _CRASH_LOG_MAX_BYTES:
+            backup = log_path.with_suffix(log_path.suffix + ".1")
+            if backup.exists():
+                backup.unlink()
+            log_path.replace(backup)
+    except OSError:
+        pass
+
+
 def _append_crash_log(tag: str, target: str, reason: str, details: str = "") -> None:
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    entry = f"[{ts}] [{tag}] {target} | {reason}\n"
+    entry = f"[{ts}] [{tag}] {_redact_paths(target)} | {_redact_paths(reason)}\n"
     if details:
-        entry += details.rstrip() + "\n"
+        entry += _redact_paths(details.rstrip()) + "\n"
     for base in (Path.cwd(), Path(tempfile.gettempdir())):
+        log_path = base / "mesh2step_crash.log"
         try:
-            with open(base / "mesh2step_crash.log", "a", encoding="utf-8") as fh:
+            _rotate_crash_log(log_path)
+            with open(log_path, "a", encoding="utf-8") as fh:
                 fh.write(entry)
             return
         except OSError:
