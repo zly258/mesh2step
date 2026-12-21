@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed & Improved
+- `multi_body.py`: Added exact fallback check against huge planar-like triangles (`> max(40*lin_defl, 0.10*bbox_diag)`) inside `fast_brep_deviation_kdtree` for points exceeding `linear_deflection`, preventing dense curved-edge samples from starving large planar faces out of `cKDTree` top-`k`. Fixed `46_wavy_ripple_pad` reported error from `brep_rms=0.09969 mm / max=1.51087 mm` to `0.02003 mm / 0.08014 mm` (-80% RMS / -95% max), matching exact `BRepExtrema_DistShapeShape`. Also switched `_extract_brep_triangulation` to bound `Coord()` calls.
+- `segmentation.py`: Vectorized Pass 1 seed-component pre-filtering (`np.logical_or.at`) and direct NumPy slice label assignment (`fl_arr_p1[cf] = current_label`) to cut Python `.tolist()` overhead on dense meshes.
+- `feature_surfaces.py`: Vectorized duplicate-point filtering in `_try_build_multi_section_loft_faces::_make_closed_wire`.
+- `feature_recognizer.py`: Added coaxial dual-radius inner hole recognition as `"counterbore"` (e.g. `22_counterbore_plate`) while preserving all existing feature types (`coaxial_group`, `bolt_circle`, `linear_hole_array`).
+- `tests/test_v311_features.py`: Added regression tests for `counterbore` recognition and `fast_brep_deviation_kdtree` large planar face accuracy.
+
 ## [3.11.0] - 2026-12-21
 
 ### Added
@@ -10,6 +19,7 @@
 - **CI 自动化门禁**：新增 `.github/workflows/ci.yml`（Ubuntu/Windows × Python 3.10/3.12 × OCP 7.7.2/8.0.1 矩阵 + 12 模型基准回归门禁）与 `scripts/ci_benchmark_gate.py`（success/solid/rms/耗时阈值校验，`--check-max` 严格模式）。
 
 ### Fixed
+- **基准门禁抖动加固**：`ci_benchmark_gate.py` 对 <100ms 的微小模型增加 0.10s 绝对耗时容差，避免 Windows 调度抖动误报回归（相对阈值 25% 仍保留）。
 - **元数据漂移修复**：`pyproject.toml` description 更新为全格式/全 schema 描述；`vtk>=9.2` 从核心依赖移至 `[ui]` extra；`requirements.txt` 版本注释更新并拆分核心/UI/QA 分组；`packaging/build_nuitka.bat` 修正指向不存在 `mesh2step/ui/assets` 的失效数据路径。
 - **崩溃日志脱敏与轮转**：`mesh2step_crash.log` 写入前对用户主目录/用户名路径脱敏（`MESH2STEP_LOG_FULL_PATHS=1` 可临时关闭），并新增 2 MB 自动轮转（保留 1 个 `.1` 备份）。
 

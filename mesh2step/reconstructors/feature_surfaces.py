@@ -619,13 +619,14 @@ def _try_build_multi_section_loft_faces(
         def _make_closed_wire(ring: np.ndarray):
             # Uniform 1-edge closed B-Spline wire across ALL rings so BRepOffsetAPI_ThruSections
             # never encounters mismatched edge-count wire compatibility faults (0xC0000005).
-            dedup = [ring[0]]
-            for pt in ring[1:]:
-                if float(np.linalg.norm(pt - dedup[-1])) > 1e-4:
-                    dedup.append(pt)
+            diffs = np.linalg.norm(np.diff(ring, axis=0), axis=1)
+            keep = np.empty(len(ring), dtype=bool)
+            keep[0] = True
+            keep[1:] = diffs > 1e-4
+            dedup = ring[keep]
             if len(dedup) < 6:
                 return None
-            closed_pts = np.vstack([np.asarray(dedup, dtype=np.float64), dedup[0:1]])
+            closed_pts = np.vstack([dedup, dedup[0:1]])
             a1 = _Arr1PntML(1, len(closed_pts))
             for ii, pt in enumerate(closed_pts, start=1):
                 a1.SetValue(ii, _to_pnt(pt))

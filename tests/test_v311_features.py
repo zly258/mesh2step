@@ -273,3 +273,52 @@ def test_metadata_files_consistent() -> None:
     nuitka = (root / "packaging" / "build_nuitka.bat").read_text(encoding="utf-8")
     assert "mesh2step/ui/assets" not in nuitka
     assert "mesh2step/ui/logo.png" in nuitka
+
+
+def test_feature_recognizer_counterbore() -> None:
+    """Coaxial dual-radius inner holes should be recognized as counterbore."""
+    from mesh2step.core.types import FaceRegion, PrimitiveFit, PrimitiveType
+    from mesh2step.reconstructors.feature_recognizer import recognize_features
+
+    regions = [
+        FaceRegion(region_id=10, face_indices=np.array([0], dtype=np.int64),
+                   mean_normal=np.array([1.0, 0.0, 0.0]), area=10.0, boundary_loops=[]),
+        FaceRegion(region_id=11, face_indices=np.array([1], dtype=np.int64),
+                   mean_normal=np.array([1.0, 0.0, 0.0]), area=20.0, boundary_loops=[]),
+    ]
+    fits = {
+        10: PrimitiveFit(region_id=10, ptype=PrimitiveType.CYLINDER,
+                         params={"origin": np.array([0.0, 0.0, 0.0]),
+                                 "axis": np.array([0.0, 0.0, 1.0]), "radius": 4.0, "outward": False},
+                         rms_error=0.0, max_error=0.0, inlier_ratio=1.0),
+        11: PrimitiveFit(region_id=11, ptype=PrimitiveType.CYLINDER,
+                         params={"origin": np.array([0.0, 0.0, 8.0]),
+                                 "axis": np.array([0.0, 0.0, 1.0]), "radius": 7.5, "outward": False},
+                         rms_error=0.0, max_error=0.0, inlier_ratio=1.0),
+    }
+    res = recognize_features(regions, fits, bbox_diag=100.0)
+    cbs = [f for f in res["features"] if f["type"] == "counterbore"]
+    assert len(cbs) == 1
+    assert cbs[0]["hole_radius_mm"] == 4.0
+    assert cbs[0]["bore_radius_mm"] == 7.5
+    assert cbs[0]["region_ids"] == [10, 11]
+
+
+def test_fast_brep_deviation_kdtree_large_planar_face() -> None:
+    """Points on a large planar face near corners must never get starved out of top-k."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+    from mesh2step.reconstructors.multi_body import fast_brep_deviation_kdtree
+
+    box = BRepPrimAPI_MakeBox(gp_Pnt(-20.0, -16.0, 0.0), gp_Pnt(20.0, 16.0, 10.0)).Shape()
+    # Points right near corners on z=0 bottom plane
+    pts = np.array([
+        [-18.519, -14.609, 0.0],
+        [-18.519,  14.609, 0.0],
+        [ 18.519, -14.609, 0.0],
+        [ 18.519,  14.609, 0.0],
+        [  0.0,     0.0,   0.0],
+    ], dtype=np.float64)
+    rms, mx, _ = fast_brep_deviation_kdtree(box, pts, linear_deflection=0.05)
+    assert mx < 1e-6, f"Expected exact zero on bottom plane, got max={mx}"
+    assert rms < 1e-6

@@ -269,6 +269,7 @@ def segment_mesh(
     normals_py = mesh.face_normals.tolist()
     current_label = 0
     adj: list[list[tuple[int, float, bool]]] | None = None
+    fl_arr_p1: np.ndarray | None = None
 
     if use_csgraph:
         from scipy.sparse import csr_matrix
@@ -296,51 +297,61 @@ def segment_mesh(
                 n_comp = num_faces
                 comp_ids = np.arange(num_faces, dtype=np.int32)
 
-            # Group faces by component in O(M)
+            # Group faces by component in O(M) and vectorize seed-component filtering
             c_order = np.argsort(comp_ids, kind="mergesort")
             c_counts = np.bincount(comp_ids, minlength=n_comp)
             c_splits = np.cumsum(c_counts)[:-1]
             comp_groups = np.split(c_order, c_splits)
 
+            # Vectorized pre-filter: skip components with zero locally_planar faces
+            comp_has_seed = np.zeros(n_comp, dtype=bool)
+            np.logical_or.at(comp_has_seed, comp_ids, locally_planar_arr)
+            active_cids = np.flatnonzero(comp_has_seed)
+
+            face_normals = mesh.face_normals
+            face_areas = mesh.face_areas
+            fl_arr_p1 = np.full(num_faces, -1, dtype=np.int64)
+
             # Identify which components contain at least one locally_planar seed
             need_bfs_seeds: list[int] = []
-            for cid in range(n_comp):
+            for cid in active_cids:
                 cf = comp_groups[cid]
-                if not np.any(locally_planar_arr[cf]):
-                    continue
                 if cf.size == 1:
                     u0 = int(cf[0])
                     if adj is None:
                         adj = _build_face_graph(mesh)
                     if not _should_release_planar_region([u0], adj, areas_py, grow_rad, loft_max_ang, total_area_all):
-                        face_labels_py[u0] = current_label
+                        fl_arr_p1[u0] = current_label
                         current_label += 1
                     continue
                 # Check if entire component is strictly coplanar within cos_plane_dev
-                w_n = (mesh.face_normals[cf] * mesh.face_areas[cf, None]).sum(axis=0)
+                fn_cf = face_normals[cf]
+                w_n = (fn_cf * face_areas[cf, None]).sum(axis=0)
                 n_len = float(np.linalg.norm(w_n))
                 if n_len > 1e-12:
                     mean_n = w_n / n_len
-                    min_dot = float(np.min(mesh.face_normals[cf] @ mean_n))
+                    min_dot = float(np.min(fn_cf @ mean_n))
                 else:
                     min_dot = 1.0
 
                 if min_dot >= cos_plane_dev:
-                    cf_list = cf.tolist()
-                    if len(cf_list) <= 32:
+                    if cf.size <= 32:
                         if adj is None:
                             adj = _build_face_graph(mesh)
                         if _should_release_planar_region(
-                            cf_list, adj, areas_py, grow_rad, loft_max_ang, total_area_all
+                            cf.tolist(), adj, areas_py, grow_rad, loft_max_ang, total_area_all
                         ):
                             continue
-                    for u in cf_list:
-                        face_labels_py[u] = current_label
+                    fl_arr_p1[cf] = current_label
                     current_label += 1
                 else:
                     # Gently curving component: fall back to exact seed-ordered BFS
-                    for u in cf[locally_planar_arr[cf]].tolist():
-                        need_bfs_seeds.append(u)
+                    need_bfs_seeds.extend(cf[locally_planar_arr[cf]].tolist())
+
+            if need_bfs_seeds:
+                face_labels_py = fl_arr_p1.tolist()
+            else:
+                face_labels_py = None
 
             if need_bfs_seeds:
                 if adj is None:
@@ -380,7 +391,7 @@ def segment_mesh(
                     current_label += 1
 
         # Pass 2 (dense fast path): connected components on remaining unassigned faces
-        fl_arr = np.asarray(face_labels_py, dtype=np.int64)
+        fl_arr = fl_arr_p1 if (face_labels_py is None and fl_arr_p1 is not None) else np.asarray(face_labels_py, dtype=np.int64)
         unassigned = fl_arr == -1
         if np.any(unassigned):
             p2_edge_mask = not_sharp & (ang <= grow_rad) & unassigned[f0] & unassigned[f1]
@@ -477,7 +488,7 @@ def segment_mesh(
     enable_denoising = cfg.enable_denoising
 
     # Build O(M) label -> face list & area index
-    face_labels_arr = np.asarray(face_labels_py, dtype=np.int64)
+    face_labels_arr = fl_arr_p1 if (face_labels_py is None and fl_arr_p1 is not None) else np.asarray(face_labels_py, dtype=np.int64)
     uniq_p3, inv_p3 = np.unique(face_labels_arr, return_inverse=True)
     counts_p3 = np.bincount(inv_p3, minlength=len(uniq_p3))
     areas_p3 = np.bincount(inv_p3, weights=mesh.face_areas, minlength=len(uniq_p3))

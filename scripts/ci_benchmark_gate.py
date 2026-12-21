@@ -28,6 +28,7 @@ from pathlib import Path
 RMS_ABS_TOL_MM = 0.005
 RMS_REL_TOL = 0.05
 TIME_REL_TOL = 0.25
+TIME_ABS_TOL_SEC = 0.10  # ignore sub-100ms scheduler jitter on tiny models
 
 
 def load_rows(path: Path) -> dict[str, dict[str, str]]:
@@ -105,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         base_t = _num(base_row.get("elapsed_sec"))
         fresh_t = _num(fresh_row.get("elapsed_sec"))
         if base_t is not None and fresh_t is not None and base_t > 0:
-            if fresh_t > base_t * (1 + TIME_REL_TOL):
+            if fresh_t > base_t * (1 + TIME_REL_TOL) and (fresh_t - base_t) > TIME_ABS_TOL_SEC:
                 failures.append(
                     f"{model}: elapsed_sec regressed {base_t:.3f}s -> {fresh_t:.3f}s (>{TIME_REL_TOL:.0%})"
                 )

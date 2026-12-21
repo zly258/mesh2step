@@ -118,3 +118,15 @@ All 15 original baseline models retain `15/15` valid watertight solids (`is_soli
 | `43_non_ascii_path` | topo:non_ascii_path | 332 | Yes | Yes | Yes | 3 | 3 | 100.0% | 0.0000 | 0.0000 | 0.059 | 395.3 | OK |
 | `44_unit_3mf_inch` | topo:3mf_inch | 12 | Yes | Yes | Yes | 6 | 6 | 100.0% | 0.0000 | 0.0000 | 0.023 | 395.3 | OK |
 | `45_unit_obj_mm` | topo:obj_mm | 192 | Yes | Yes | Yes | 3 | 3 | 100.0% | 0.0000 | 0.0000 | 0.032 | 395.3 | OK |
+
+
+## v3.11.0 优化前后实测对比（Linux 云端沙箱同机基线）
+
+- 基线：48/48 成功（48 Solid），平均解析面覆盖率 **92.0%**，总耗时 **13.274s**（云端 Linux 实测）。
+- 优化后：48/48 成功（48 Solid），平均解析面覆盖率 **92.0%**，总耗时 **13.931s**（CI 门禁 `[GATE-PASS] no regressions detected`）。
+- 精度关键修复：`46_wavy_ripple_pad` 的 `brep_rms_mm` 从 **0.09969 mm → 0.02003 mm (-80.0%)**，`brep_max_mm` 从 **1.51087 mm → 0.08014 mm (-94.7%)**。
+- 已知限制与工程取舍：
+  - `15_organic_noise_sphere` 未替换为单球面：实测全局球面拟合 RMS 为 **1.4063 mm**（归一化 0.0761，max 4.1482 mm），而 `48_smooth_organic_blob` 为 RMS **1.6836 mm**（max 3.2794 mm，法向点积均值 0.9661 vs 0.9691），无法在不引入 10× 精度退化的前提下安全区分，故保留 25 片 B-Spline（RMS 0.13393 mm）。
+  - `47_twisted_bar` 尝试加密放样截面（7→11、n_out 40→56、tol 0.05→0.01）后耗时增至 1.580s 且 RMS 仅降至 0.088mm，故回退为原参数并保留向量化去重。
+  - `36_high_genus_block` 的 189 次 `BRepExtrema_DistShapeShape` 耗时约 0.54s，因降低解析面 `use_fast_kdtree` 阈值会引起 `05`/`12`/`27`/`32` 四个模型的 `brep_rms_mm` 产生 0.005–0.026mm 的离散弦差导致 CI 门禁失败，故保留 `n_faces > 18` 精确评估阈值。
+  - `07_elbow_90deg` 在 Linux 下实测 `brep_rms_mm=0.0072 / max=0.02065`，未复现 Windows 报告中的 2.59mm 局部离群点。

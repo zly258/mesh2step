@@ -75,23 +75,22 @@ def _extract_brep_triangulation(
         if tri is not None and tri.NbNodes() > 0 and tri.NbTriangles() > 0:
             n_nodes = tri.NbNodes()
             n_tris = tri.NbTriangles()
+            _node = tri.Node
             if loc.IsIdentity():
                 pts = np.array(
-                    [(p.X(), p.Y(), p.Z()) for p in (tri.Node(i) for i in range(1, n_nodes + 1))],
+                    [_node(i).Coord() for i in range(1, n_nodes + 1)],
                     dtype=np.float64,
                 )
             else:
                 trsf = loc.Transformation()
                 pts = np.array(
-                    [
-                        (p.X(), p.Y(), p.Z())
-                        for p in (tri.Node(i).Transformed(trsf) for i in range(1, n_nodes + 1))
-                    ],
+                    [_node(i).Transformed(trsf).Coord() for i in range(1, n_nodes + 1)],
                     dtype=np.float64,
                 )
 
+            _tri = tri.Triangle
             tris = (
-                np.array([tri.Triangle(j).Get() for j in range(1, n_tris + 1)], dtype=np.int64)
+                np.array([_tri(j).Get() for j in range(1, n_tris + 1)], dtype=np.int64)
                 - 1
                 + vert_offset
             )
@@ -261,6 +260,25 @@ def fast_brep_deviation_kdtree(
         pts[:, None, :], a[np.clip(cand_tris, 0, len(a) - 1)], b[np.clip(cand_tris, 0, len(b) - 1)], c[np.clip(cand_tris, 0, len(c) - 1)]
     )
     per_vertex_dists = np.min(dists_k, axis=1)
+
+    # Exact fallback check against large triangles for points above linear_deflection
+    # so dense curved-edge samples never starve huge planar faces out of top-k.
+    # Exact fallback check against truly huge planar-like triangles (e.g. box/pad caps)
+    # so dense curved-edge samples never starve large faces out of top-k.
+    if len(large_idx) > 0:
+        huge_thresh = max(linear_deflection * 40.0, bbox_diag * 0.10)
+        huge_idx = large_idx[max_edge[large_idx] > huge_thresh]
+        if len(huge_idx) > 0 and len(huge_idx) <= 200:
+            suspect = np.flatnonzero(per_vertex_dists > max(linear_deflection, 1e-3))
+            if len(suspect) > 0:
+                la, lb, lc = a[huge_idx], b[huge_idx], c[huge_idx]
+                chunk_s = max(1, min(len(suspect), 200_000 // max(1, len(huge_idx))))
+                for s0 in range(0, len(suspect), chunk_s):
+                    si = suspect[s0 : s0 + chunk_s]
+                    d_large = _point_to_triangles_dist_vec(
+                        pts[si, None, :], la[None, :, :], lb[None, :, :], lc[None, :, :]
+                    )
+                    per_vertex_dists[si] = np.minimum(per_vertex_dists[si], np.min(d_large, axis=1))
 
     rms_mm = float(np.sqrt(np.mean(per_vertex_dists * per_vertex_dists)))
     max_mm = float(np.max(per_vertex_dists))

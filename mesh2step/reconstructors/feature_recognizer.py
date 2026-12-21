@@ -295,6 +295,19 @@ def recognize_features(
 
     for group in _coaxial_groups(entries, bbox_diag):
         features.append(group)
+        if group["stepped"] and len(group["radius_variants_mm"]) == 2:
+            r_ids = group["region_ids"]
+            entry_map = {int(e["region_id"]): e for e in entries}
+            if all(rid in entry_map and _is_inner_hole(entry_map[rid], fits) for rid in r_ids):
+                r_small, r_large = group["radius_variants_mm"]
+                features.append({
+                    "type": "counterbore",
+                    "axis": group["axis"],
+                    "hole_radius_mm": r_small,
+                    "bore_radius_mm": r_large,
+                    "segment_count": group["segment_count"],
+                    "region_ids": r_ids,
+                })
 
     holes = [e for e in entries if e["fit_type"] == PrimitiveType.CYLINDER.value]
     claimed: set[int] = set()
