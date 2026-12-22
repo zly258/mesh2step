@@ -627,15 +627,16 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
     except Exception:
         pass
 
-    if cfg.enable_denoising:
+    if cfg.enable_denoising or cfg.enable_spike_removal:
         from .denoising import bilateral_denoise_mesh, remove_outlier_spikes
 
-        mesh, _ = remove_outlier_spikes(mesh)
-        mesh = bilateral_denoise_mesh(
-            mesh,
-            iterations=cfg.denoise_iterations,
-            sigma_r_deg=cfg.denoise_sigma_r_deg,
-        )
+        mesh, _ = remove_outlier_spikes(mesh, mad_thresh=cfg.spike_mad_thresh)
+        if cfg.enable_denoising:
+            mesh = bilateral_denoise_mesh(
+                mesh,
+                iterations=cfg.denoise_iterations,
+                sigma_r_deg=cfg.denoise_sigma_r_deg,
+            )
         try:
             trimesh.repair.fix_normals(mesh)
         except Exception:

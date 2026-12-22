@@ -592,6 +592,8 @@ def _build_solid_from_regions(
     _safe_tol_cap = max(1e-5, _scale_ref * 0.02)
     _eff_base_tol = min(float(cfg.sewing_tolerance_mm), _safe_tol_cap)
 
+    _solid_metrics_cache: dict[int, tuple[float, bool]] = {}
+
     def _run_sewing_pass(tol: float):
         eff_tol = min(float(tol), _safe_tol_cap)
         eff_min = min(1e-4, eff_tol * 0.05)
@@ -638,9 +640,12 @@ def _build_solid_from_regions(
                             sol = as_solid(se.Current())
                         gp = GProp_GProps()
                         volume_properties(sol, gp)
-                        if gp.Mass() < 0.0:
+                        vol_val = float(gp.Mass())
+                        if vol_val < 0.0:
                             sol.Reverse()
-                        if BRepCheck_Analyzer(sol).IsValid():
+                        is_sol_valid = bool(BRepCheck_Analyzer(sol).IsValid())
+                        if is_sol_valid:
+                            _solid_metrics_cache[id(sol)] = (abs(vol_val), True)
                             promoted = sol
                 except Exception:
                     promoted = None
@@ -729,10 +734,14 @@ def _build_solid_from_regions(
     else:
         final_shape = sewed
 
-    vol_props = GProp_GProps()
-    volume_properties(final_shape, vol_props)
-    volume_mm3 = float(abs(vol_props.Mass()))
-    brep_valid = bool(BRepCheck_Analyzer(final_shape).IsValid())
+    cached_metrics = _solid_metrics_cache.get(id(final_shape))
+    if cached_metrics is not None:
+        volume_mm3, brep_valid = cached_metrics
+    else:
+        vol_props = GProp_GProps()
+        volume_properties(final_shape, vol_props)
+        volume_mm3 = float(abs(vol_props.Mass()))
+        brep_valid = bool(BRepCheck_Analyzer(final_shape).IsValid())
     return final_shape, brep_valid, is_solid, volume_mm3, warnings
 
 

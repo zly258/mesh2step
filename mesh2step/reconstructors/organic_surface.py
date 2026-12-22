@@ -193,8 +193,8 @@ def _partition_organic_region(
     # Balanced patch count: compact enough for fast OCCT B-Rep evaluation & clean CAD topology,
     # while fine enough to keep every patch strictly height-field representable.
     if spread >= 0.45:
-        k_init = int(round(10 + 14 * spread + m / 1000.0))
-        k_init = max(12, min(k_init, 30, max(1, m // 20)))
+        k_init = int(round(8 + 8 * spread + m / 1200.0))
+        k_init = max(10, min(k_init, 22, max(1, m // 20)))
     else:
         k_init = int(round(4 + 12 * spread + m / 850.0))
         k_init = max(4, min(k_init, 20, max(1, m // 20)))
@@ -779,7 +779,11 @@ def _heal_and_validate_face(
     def _check_area(f: Any) -> bool:
         try:
             gp_props = GProp_GProps()
-            surface_properties(f, gp_props)
+            try:
+                from OCP.BRepGProp import BRepGProp
+                BRepGProp.SurfaceProperties_s(f, gp_props, 1e-2)
+            except Exception:
+                surface_properties(f, gp_props)
             f_area = abs(float(gp_props.Mass()))
             return 0.40 * patch_area <= f_area <= 2.35 * patch_area
         except Exception:

@@ -130,3 +130,27 @@ All 15 original baseline models retain `15/15` valid watertight solids (`is_soli
   - `47_twisted_bar` 尝试加密放样截面（7→11、n_out 40→56、tol 0.05→0.01）后耗时增至 1.580s 且 RMS 仅降至 0.088mm，故回退为原参数并保留向量化去重。
   - `36_high_genus_block` 的 189 次 `BRepExtrema_DistShapeShape` 耗时约 0.54s，因降低解析面 `use_fast_kdtree` 阈值会引起 `05`/`12`/`27`/`32` 四个模型的 `brep_rms_mm` 产生 0.005–0.026mm 的离散弦差导致 CI 门禁失败，故保留 `n_faces > 18` 精确评估阈值。
   - `07_elbow_90deg` 在 Linux 下实测 `brep_rms_mm=0.0072 / max=0.02065`，未复现 Windows 报告中的 2.59mm 局部离群点。
+
+## Round-2 Optimization Notes (`v3.11.0`, Linux Sandbox Verified)
+
+- **`46_wavy_ripple_pad` CSV refresh**: `docs/benchmarks_extended.csv` row 46 updated from pre-KDTree-fix `0.09973 / 1.51087 mm` to verified post-fix `0.02003 / 0.08014 mm` (RMS **-79.9%**, max **-94.7%**).
+- **Organic multi-patch B-Spline efficiency (`15_organic_noise_sphere`, `48_smooth_organic_blob`)**:
+  - Reduced closed-sculpture initial Lloyd k-means patch count (`_partition_organic_region` in `organic_surface.py`: `[12, 30]` → `[10, 22]`, producing **17** faces instead of **25** on both 15 and 48).
+  - Used `BRepGProp.SurfaceProperties_s(f, gp_props, 1e-2)` for coarse face-area sanity checks inside `_heal_and_validate_face` (5–9× faster with `< 0.005%` area difference).
+  - Cached `(volume_mm3, brep_valid)` on promoted solids inside `brep_builder._run_sewing_pass` to eliminate redundant `VolumeProperties_s` and `BRepCheck_Analyzer` calls on the unchanged single-solid output.
+- **Before vs. After (Linux Sandbox, 48 models)**:
+
+| Model | Before (Faces / RMS / Max / Time) | After (Faces / RMS / Max / Time) | Delta |
+|---|---|---|---|
+| `15_organic_noise_sphere` | 25 / 0.13393 / 0.41870 / 0.791 s | **17 / 0.12894 / 0.36548 / 0.609 s** | **-23.0% time, -3.7% RMS, -12.7% max** |
+| `48_smooth_organic_blob` | 25 / 0.11134 / 0.31104 / 0.774 s | **17 / 0.10414 / 0.28106 / 0.581 s** | **-24.9% time, -6.5% RMS, -9.6% max** |
+| `46_wavy_ripple_pad` | 6 / 0.02003 / 0.08014 / 0.796 s | **6 / 0.02003 / 0.08014 / 0.675 s** | **-15.2% time** |
+| `47_twisted_bar` | 3 / 0.09411 / 0.25412 / 1.127 s | **3 / 0.09411 / 0.25412 / 0.964 s** | **-14.5% time** |
+| `36_high_genus_block` | 12 / 0.00000 / 0.00000 / 1.005 s | **12 / 0.00000 / 0.00000 / 0.875 s** | **-12.9% time** |
+| `42_dense_mesh_60k` | 10 / 0.00869 / 0.02781 / 0.579 s | **10 / 0.00869 / 0.02781 / 0.514 s** | **-11.2% time** |
+| **Total (48 models)** | **14.042 s (48/48 Solid, 92.0%)** | **12.882 s (48/48 Solid, 92.0%)** | **-1.160 s (-8.3%)** |
+
+- **Investigations & intentional non-switches**:
+  - **KDTree vs. exact `BRepExtrema_DistShapeShape` (`n_faces < 8`)**: On `46_wavy_ripple_pad`, true `BRepExtrema` yields `0.00137 / 0.00647 mm` while KDTree (`lin_defl=0.0319`) yields `0.02096 / 0.07151 mm` (+1005% max diff dominated by tessellation sagitta). On `07_elbow_90deg`, exact strict yields `0.00562 / 0.02071 mm` vs. KDTree `0.01173 / 0.02856 mm` (+37.9%). Lowering `use_fast_kdtree` to `n_faces >= 12` was also reverted after introducing `0.056 mm` max deviation on `05_chamfered_filleted_box` and `0.031 mm` on `27_flange_bolt_circle`.
+  - **`07_elbow_90deg` cross-platform discrepancy**: Linux (`OCP 8.0.1.1`) reproduces `0.00720 / 0.02065 mm` (strict exact `0.00562 / 0.02071 mm`), with all 3 faces valid (`GeomAbs_Plane`, `GeomAbs_Torus` full `U/V=[0, 2π]`, `GeomAbs_Plane`) and every vertex within `0.02071 mm` of the torus face. Windows CSV (`0.18631 / 2.59415 mm`) did not reproduce on Linux.
+  - **`41_noisy_spiked_cylinder` optional spike removal**: Added `PipelineConfig.enable_spike_removal: bool = False` (enabled in `noisy_scan` preset only; default benchmark behavior unchanged) and a normal-projection MAD supplement in `remove_outlier_spikes` for anisotropic meshes. The 3 injected spikes on model 41 lie directly on the 90° top/bottom cylinder rims (`ext_coherence=0.638–0.704 < 0.80`), so they remain intentionally protected by the sharp-edge/corner guard.

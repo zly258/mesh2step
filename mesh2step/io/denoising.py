@@ -267,7 +267,31 @@ def remove_outlier_spikes(
         effective_mad = max(mad, 1e-4 * bbox_diag)
         dist_cutoff = med + mad_thresh * effective_mad
 
-        candidates = np.where(valid_mask & (d_vals > dist_cutoff))[0]
+        cand_mask = valid_mask & (d_vals > dist_cutoff)
+        # On anisotropic meshes (e.g. long cylinder strips + fine caps), raw 1-ring
+        # centroid distance has a huge MAD that masks isolated normal-direction spikes.
+        # Supplement with an orthogonal displacement check against the 1-ring vertex-normal.
+        if mad > 0.25 * max(med, 1e-12):
+            h_vals = np.zeros(num_verts, dtype=np.float64)
+            for i in range(num_verts):
+                if not valid_mask[i]:
+                    continue
+                inc_f = v_faces[i]
+                if len(inc_f) < 3:
+                    continue
+                vn = face_normals[inc_f].mean(axis=0)
+                vnn = float(np.linalg.norm(vn))
+                if vnn > 1e-9:
+                    h_vals[i] = abs(float(np.dot(vertices[i] - centroids[i], vn / vnn)))
+            valid_h = h_vals[valid_mask]
+            if len(valid_h) >= 4:
+                h_med = float(np.median(valid_h))
+                h_mad = float(np.median(np.abs(valid_h - h_med)))
+                h_eff_mad = max(h_mad, 1e-4 * bbox_diag)
+                h_cutoff = h_med + mad_thresh * h_eff_mad
+                cand_mask = cand_mask | (valid_mask & (h_vals > h_cutoff))
+
+        candidates = np.where(cand_mask)[0]
         if len(candidates) == 0:
             break
 

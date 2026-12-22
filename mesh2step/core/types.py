@@ -41,6 +41,8 @@ class PipelineConfig:
     enable_denoising: bool = False
     denoise_iterations: int = 4
     denoise_sigma_r_deg: float = 20.0
+    enable_spike_removal: bool = False
+    spike_mad_thresh: float = 4.5
     fill_holes: bool = True
     enable_regularization: bool = True
     regularize_angle_tol_deg: float = 3.0

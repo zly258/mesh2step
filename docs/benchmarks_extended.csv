@@ -44,6 +44,6 @@ model,category,in_tris,num_regions,step_read_ok,brep_valid,is_solid,success,erro
 43_non_ascii_path,topo:non_ascii_path,256,3,True,True,True,True,,3,3,1.0,0.0,0.0,0.0,0.286,,0,
 44_unit_3mf_inch,topo:3mf_inch,12,6,True,True,True,True,,6,6,1.0,0.0,0.0,0.0,0.907,,0,
 45_unit_obj_mm,topo:obj_mm,192,3,True,True,True,True,,3,3,1.0,0.0,0.0,0.0,0.916,,0,
-46_wavy_ripple_pad,freeform:wavy_ripple,2684,6,True,True,True,True,,6,5,0.8333,0.0,0.09973,1.51087,1.876,,0,
+46_wavy_ripple_pad,freeform:wavy_ripple,2684,6,True,True,True,True,,6,5,0.8333,0.0,0.02003,0.08014,1.876,,0,
 47_twisted_bar,freeform:twisted_bar,1536,3,True,True,True,True,,3,2,0.6667,0.0,0.09357,0.25412,2.254,,0,
 48_smooth_organic_blob,freeform:organic_blob,1280,1,True,True,True,True,,25,0,0.0,0.0,0.11105,0.31104,1.835,,0,

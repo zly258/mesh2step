@@ -88,6 +88,7 @@ _PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "enable_denoising": True,
         "denoise_iterations": 6,
         "denoise_sigma_r_deg": 25.0,
+        "enable_spike_removal": True,
         "fill_holes": True,
         "enable_regularization": True,
         "regularize_angle_tol_deg": 4.5,
