@@ -333,7 +333,7 @@ def split_and_reconstruct_assembly(
     # Fast pure-NumPy/SciPy STL splitting (avoids trimesh load/split & networkx overhead)
     raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path))
     if raw_vf_components is None:
-        raw_mesh = load_mesh_with_fbx_bridge(input_path)
+        raw_mesh = load_mesh_with_fbx_bridge(input_path, cfg.input_unit)
         # STL/OBJ files may store unshared per-triangle vertices; merge before splitting
         raw_mesh.merge_vertices()
         raw_tm_components = list(raw_mesh.split(only_watertight=False, repair=False))

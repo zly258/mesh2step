@@ -58,6 +58,9 @@ class PipelineConfig:
     coplanar_offset_tol_mm: float = 0.08
     unify_same_domain: bool = False
 
+    # File length unit before conversion into millimeters: "auto" | "mm" | "cm" | "m".
+    # auto uses the FBX UnitScaleFactor when present, and treats STL/OBJ/PLY as millimeters.
+    input_unit: str = "auto"
     # STEP export style: "editable_regions" | "split_bodies" | "single_solid"
     step_export_style: str = "single_solid"
     step_schema: str = "AP214"  # "AP214" | "AP203" | "AP242"

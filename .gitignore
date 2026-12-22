@@ -43,6 +43,8 @@ htmlcov/
 TestResults/
 *.log
 *.tmp
+.tmp/
+mesh2step_crash.log
 
 # ------------------------------------------------------------------------------
 # Local CAD / Mesh Test Outputs

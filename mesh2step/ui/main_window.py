@@ -855,6 +855,19 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow("拟合阈值", self.spin_rms)
         form.addRow("缝合容差", self.spin_sew)
 
+        self.cmb_unit = QtWidgets.QComboBox(param_grp)
+        self.cmb_unit.addItem("自动（FBX 标注）", "auto")
+        self.cmb_unit.addItem("毫米", "mm")
+        self.cmb_unit.addItem("厘米", "cm")
+        self.cmb_unit.addItem("米", "m")
+        saved_unit = str(self._settings.value("ui/input_unit", "auto") or "auto")
+        unit_idx = self.cmb_unit.findData(saved_unit)
+        self.cmb_unit.setCurrentIndex(unit_idx if unit_idx >= 0 else 0)
+        self.cmb_unit.setToolTip("打开和重建时把模型坐标换成毫米。自动只信任 FBX 文件头，其它格式按毫米。")
+        auto_fit_combo(self.cmb_unit)
+        self.cmb_unit.currentIndexChanged.connect(self._on_input_unit_changed)
+        form.addRow("模型单位", self.cmb_unit)
+
         stp_btn_row = QtWidgets.QHBoxLayout()
         stp_btn_row.setContentsMargins(0, 2, 0, 0)
         stp_btn_row.setSpacing(6)
@@ -937,7 +950,19 @@ class MainWindow(QtWidgets.QMainWindow):
         cfg.enable_regularization = True
         cfg.enable_freeform_fallback = True
         cfg.step_export_style = "single_solid"
+        if hasattr(self, "cmb_unit"):
+            cfg.input_unit = str(self.cmb_unit.currentData() or "auto")
         return cfg
+
+    def _on_input_unit_changed(self, _index: int = 0) -> None:
+        """Remember the length unit and reload the open file so the scale is not stale."""
+        unit = str(self.cmb_unit.currentData() or "auto")
+        self._settings.setValue("ui/input_unit", unit)
+        self._settings.sync()
+        if self._busy or not self.session.input_path:
+            return
+        self.log_console.log(f"模型单位已改为 {self.cmb_unit.currentText()}，正在按新单位重新打开。", "INFO")
+        self.load_mesh_file(self.session.input_path)
 
 
     def _set_busy(self, busy: bool, status_text: str = "") -> None:

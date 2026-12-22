@@ -77,6 +77,8 @@ def _cmd_convert(args: argparse.Namespace) -> int:
         cfg.merge_coplanar_planes = False
     cfg.step_export_style = args.step_style
     cfg.step_schema = getattr(args, "step_schema", "AP214")
+    if getattr(args, "length_unit", None):
+        cfg.input_unit = args.length_unit
 
     out_path = _resolve_output_path(args)
 
@@ -354,6 +356,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["AP214", "AP203", "AP242"],
         default="AP214",
         help="STEP schema protocol: AP214 (default) | AP203 | AP242",
+    )
+    p_conv.add_argument(
+        "--length-unit",
+        choices=["auto", "mm", "cm", "m"],
+        default="auto",
+        help="Input length unit. auto reads the FBX header; mm/cm/m override it. STL/OBJ auto means millimeters.",
     )
     p_conv.add_argument("--assembly", action="store_true", help="Auto-split disconnected multi-body mesh into STEP assembly")
     p_conv.add_argument("--qa-report", default=None, help="Export self-contained HTML QA inspection report")

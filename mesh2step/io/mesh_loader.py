@@ -642,7 +642,42 @@ def _load_fbx_via_open3d(path: Path) -> trimesh.Trimesh:
     return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
 
-def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
+_LENGTH_UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
+
+
+def length_scale_for_unit(path: str | Path, unit: str | None) -> float | None:
+    """Return an explicit millimeters-per-file-unit, or None to keep the loader default.
+
+    ``auto`` / empty keeps FBX UnitScaleFactor and leaves STL/OBJ/PLY unchanged.
+    ``mm`` / ``cm`` / ``m`` always override the file header.
+    """
+    key = (unit or "auto").strip().lower()
+    if key in ("", "auto"):
+        return None
+    if key not in _LENGTH_UNIT_TO_MM:
+        raise ValueError(f"Unknown length unit '{unit}'. Use auto, mm, cm, or m.")
+    return _LENGTH_UNIT_TO_MM[key]
+
+
+def _scale_meshdata(mesh, scale: float | None):
+    """Scale an already-built MeshData when the user overrides the file unit."""
+    if scale in (None, 1.0):
+        return mesh
+    s = float(scale)
+    mesh.vertices = np.asarray(mesh.vertices, dtype=np.float64) * s
+    mesh.face_areas = np.asarray(mesh.face_areas, dtype=np.float64) * (s * s)
+    mesh.face_centroids = np.asarray(mesh.face_centroids, dtype=np.float64) * s
+    mesh.bbox_diag = float(mesh.bbox_diag) * s
+    return mesh
+
+
+def _apply_vertex_scale(mesh: trimesh.Trimesh, scale: float) -> trimesh.Trimesh:
+    if scale != 1.0:
+        mesh.vertices = np.asarray(mesh.vertices, dtype=np.float64) * float(scale)
+    return mesh
+
+
+def load_mesh_with_fbx_bridge(path: str | Path, length_unit: str | None = "auto") -> trimesh.Trimesh:
     """Load a triangle mesh from STL/OBJ/PLY/OFF/GLB/GLTF directly or FBX via backend bridge.
 
     Supported direct formats (via ``trimesh``):
@@ -657,31 +692,54 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
         raise FileNotFoundError(f"Mesh file not found: {file_path}")
 
     ext = file_path.suffix.lower()
+    explicit_scale = length_scale_for_unit(file_path, length_unit)
     if ext in SUPPORTED_DIRECT_FORMATS:
         import trimesh
 
         loaded = trimesh.load(str(file_path), force="mesh", process=False)
-        return _coerce_to_trimesh(loaded, str(file_path))
+        loaded = _coerce_to_trimesh(loaded, str(file_path))
+        if explicit_scale not in (None, 1.0):
+            _apply_vertex_scale(loaded, explicit_scale)
+        return loaded
 
     if ext in SUPPORTED_3MF_FORMATS:
-        return _load_3mf_native(file_path)
+        loaded = _load_3mf_native(file_path)
+        if explicit_scale not in (None, 1.0):
+            _apply_vertex_scale(loaded, explicit_scale)
+        return loaded
 
     if ext in SUPPORTED_BRIDGE_FORMATS:
         backend = detect_fbx_backend()
         if backend == "pyassimp":
-            return _load_fbx_via_pyassimp(file_path)
-        if backend == "assimp":
-            return _load_fbx_via_assimp_cli(file_path)
-        if backend == "fbx2gltf":
-            return _load_fbx_via_fbx2gltf(file_path)
-        if backend == "open3d":
-            return _load_fbx_via_open3d(file_path)
-        try:
-            from .fbx_loader import load_fbx_native
+            loaded = _load_fbx_via_pyassimp(file_path)
+        elif backend == "assimp":
+            loaded = _load_fbx_via_assimp_cli(file_path)
+        elif backend == "fbx2gltf":
+            loaded = _load_fbx_via_fbx2gltf(file_path)
+        elif backend == "open3d":
+            loaded = _load_fbx_via_open3d(file_path)
+        else:
+            loaded = None
+        if loaded is None:
+            try:
+                from .fbx_loader import load_fbx_native
 
-            return load_fbx_native(file_path)
-        except Exception:
-            pass
+                return load_fbx_native(file_path, scale_to_mm=explicit_scale)
+            except Exception:
+                pass
+        else:
+            # External bridges keep file units. Apply an explicit choice, or the FBX header in auto mode.
+            from .fbx_loader import _ascii_unit_scale_to_mm, _binary_unit_scale_to_mm, _BINARY_MAGIC
+
+            scale = explicit_scale
+            if scale is None:
+                raw = file_path.read_bytes()
+                scale = (
+                    _binary_unit_scale_to_mm(raw)
+                    if raw.startswith(_BINARY_MAGIC)
+                    else _ascii_unit_scale_to_mm(raw.decode("utf-8", errors="ignore"))
+                )
+            return _apply_vertex_scale(loaded, scale if scale else 1.0)
         raise FBXBackendNotFoundError(
             f"Cannot load FBX file '{file_path.name}': no FBX bridge backend found "
             "(checked: pyassimp, assimp CLI, fbx2gltf, open3d). "
@@ -800,11 +858,12 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
     # Fast pure-NumPy binary/ASCII STL path (avoids ~1.3s trimesh cold import)
     fast_data = _try_load_stl_fast(file_path, cfg)
     if fast_data is not None:
+        _scale_meshdata(fast_data, length_scale_for_unit(file_path, cfg.input_unit))
         return fast_data
 
     import trimesh
 
-    mesh = load_mesh_with_fbx_bridge(file_path)
+    mesh = load_mesh_with_fbx_bridge(file_path, cfg.input_unit)
     if not isinstance(mesh, trimesh.Trimesh):
         raise ValueError(f"Expected a single triangle mesh from {path}, got {type(mesh).__name__}")
 

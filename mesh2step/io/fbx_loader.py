@@ -417,9 +417,24 @@ def _load_ascii_fbx(text: str) -> trimesh.Trimesh:
     return trimesh.Trimesh(vertices=np.vstack(all_v) * scale, faces=np.vstack(all_f), process=False)
 
 
-def load_fbx_native(path: str | Path) -> trimesh.Trimesh:
-    """Load Binary (v7.1-7.7) or ASCII FBX file natively in pure Python with zero external dependencies."""
+def load_fbx_native(path: str | Path, scale_to_mm: float | None = None) -> trimesh.Trimesh:
+    """Load Binary (v7.1-7.7) or ASCII FBX natively.
+
+    ``scale_to_mm`` overrides the file's UnitScaleFactor. ``None`` keeps the
+    declared unit (1 = already millimeters, 10 = centimeters, 1000 = meters).
+    """
     raw = Path(path).read_bytes()
     if raw.startswith(_BINARY_MAGIC):
-        return _load_binary_fbx(raw)
-    return _load_ascii_fbx(raw.decode("utf-8", errors="ignore"))
+        mesh = _load_binary_fbx(raw)
+        declared = _binary_unit_scale_to_mm(raw)
+    else:
+        text = raw.decode("utf-8", errors="ignore")
+        mesh = _load_ascii_fbx(text)
+        declared = _ascii_unit_scale_to_mm(text)
+    # _load_* already applied the declared scale. Replace it when the caller overrides.
+    if scale_to_mm is not None and declared not in (0.0, scale_to_mm):
+        if declared > 0.0:
+            mesh.vertices *= float(scale_to_mm) / declared
+        else:
+            mesh.vertices *= float(scale_to_mm)
+    return mesh

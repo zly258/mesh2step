@@ -1,6 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [4.0.0] - 2026-12-22
+
+### Added
+- 右侧「模型单位」：自动（FBX 文件头）、毫米、厘米、米。显式选项覆盖文件头，避免单位标错时把管子压成线。命令行对应 `--length-unit`。
+- 一键重建状态栏显示已用时间和预计剩余时间。
+
+### Changed
+- 桌面端使用 Qt Fusion，不附加自定义样式表。
+- 关于对话框去掉「相关项目」，加大行距，图标改为 512 像素并减少留白。
+- 大型装配转换：307 体设备由约 8.5 秒降到约 2.2 秒。直管、弯头和有机曲面的偏差评估更真实。
 
 ### Fixed & Improved
 - Round-3 accuracy/speed: torus parameter frame rotated to the trim start so the periodic seam no longer produces a Windows-only 2.59 mm outlier on `07_elbow_90deg` (max 2.594 → 0.041 mm, RMS 0.186 → 0.022). Organic shared seams use tangential Laplacian smoothing (15/48 RMS about −25%). Twisted-bar loft sections are phase-aligned (RMS 0.094 → 0.068, max 0.254 → 0.204). Segmentation and helical spine extraction were vectorized. New `scripts/benchmark_large_mesh_stress.py`: local 100k faces 0.60 s, 300k faces 1.87 s, both valid solids.

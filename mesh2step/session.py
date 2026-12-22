@@ -54,7 +54,7 @@ class ReverseEngineeringSession:
         self.input_path = str(path)
         from .io.mesh_loader import load_mesh_with_fbx_bridge
 
-        raw = load_mesh_with_fbx_bridge(path)
+        raw = load_mesh_with_fbx_bridge(path, self.cfg.input_unit)
         v = np.asarray(raw.vertices, dtype=np.float64)
         f = np.asarray(raw.faces, dtype=np.int64)
         v0, v1, v2 = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
