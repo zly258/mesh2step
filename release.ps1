@@ -152,7 +152,8 @@ Mesh2STEP reverse-engineers an offline triangle mesh into an editable STEP solid
 Download the single asset below, extract it, and run ``Mesh2STEP.exe``.
 "@
 }
-$notesBody = @"
+if ($notesBody -notmatch '## 下载 / Download') {
+    $notesBody = @"
 $notesBody
 
 ---
@@ -166,6 +167,7 @@ $notesBody
 | SHA256 | ``$Sha256`` |
 | 说明 Note | 每个版本只有这一个附件。Each release has exactly one asset. |
 "@
+}
 $notesFile = Join-Path $ProjectRoot ".tmp\release_notes\release_notes_$Tag.md"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $notesFile) | Out-Null
 Set-Content -Path $notesFile -Value $notesBody -Encoding UTF8
