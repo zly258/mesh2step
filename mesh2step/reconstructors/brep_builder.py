@@ -233,7 +233,7 @@ def _build_solid_from_regions(
                         reg_diag_u = float(np.linalg.norm(reg_pts_u.max(axis=0) - reg_pts_u.min(axis=0)))
                         if BRepCheck_Analyzer(gp_face).IsValid() and _face_within_region_bbox(gp_face, reg_pts_u, margin=max(15.0, reg_diag_u * 0.2)):
                             gp_props_u = GProp_GProps()
-                            surface_properties(gp_face, gp_props_u)
+                            surface_properties(gp_face, gp_props_u, 1e-2)
                             if reg.area > 1e-3 and abs(float(gp_props_u.Mass()) - reg.area) / reg.area <= 0.08:
                                 faces.append(gp_face)
                                 region_faces_map[reg.region_id] = [gp_face]
@@ -276,6 +276,12 @@ def _build_solid_from_regions(
                     if BRepCheck_Analyzer(tr_solid).IsValid():
                         direct_solids.append(tr_solid)
                         region_faces_map[reg.region_id] = [tr_solid]
+                        continue
+                if len(reg.boundary_loops) == 2:
+                    te_faces = try_build_torus_elbow_faces(reg, mesh, refined_verts)
+                    if te_faces:
+                        faces.extend(te_faces)
+                        region_faces_map[reg.region_id] = te_faces
                         continue
                 face = _build_torus_face(reg, fit, mesh, refined_verts)
             elif fit.ptype == PrimitiveType.FREEFORM:
@@ -354,7 +360,7 @@ def _build_solid_from_regions(
                             face = sff_g.Face()
                         if BRepCheck_Analyzer(face).IsValid():
                             gp_g = GProp_GProps()
-                            surface_properties(face, gp_g)
+                            surface_properties(face, gp_g, 1e-2)
                             if reg.area <= 2.0 or abs(abs(float(gp_g.Mass())) - reg.area) / reg.area <= 0.15:
                                 loft4_ok = True
                     except Exception:
@@ -410,7 +416,7 @@ def _build_solid_from_regions(
                 # Reject over-extended / untrimmed analytic or GeomPlate faces whose area deviates >18% from source region
                 if face_ok and reg.area > 2.0:
                     gp_chk = GProp_GProps()
-                    surface_properties(face, gp_chk)
+                    surface_properties(face, gp_chk, 1e-2)
                     if abs(abs(float(gp_chk.Mass())) - reg.area) / reg.area > 0.18:
                         face_ok = False
             if not face_ok:
@@ -639,7 +645,7 @@ def _build_solid_from_regions(
                         if se.More():
                             sol = as_solid(se.Current())
                         gp = GProp_GProps()
-                        volume_properties(sol, gp)
+                        volume_properties(sol, gp, 1e-3)
                         vol_val = float(gp.Mass())
                         if vol_val < 0.0:
                             sol.Reverse()
@@ -682,7 +688,7 @@ def _build_solid_from_regions(
                 bb_fast.Add(comp_fast, f_keep)
                 n_kept += 1
         vol_props = GProp_GProps()
-        volume_properties(comp_fast, vol_props)
+        volume_properties(comp_fast, vol_props, 1e-2)
         fast_valid = True if n_kept > 1200 else bool(BRepCheck_Analyzer(comp_fast).IsValid())
         warnings.append(
             f"高密度缝合快路径：面数={n_kept}，bbox_diag={_mesh_diag:.4f}，已跳过全局单体 Sewing 直接封装为 Compound，避免 OCCT 缝合卡死并保留全部重构曲面。"
@@ -739,7 +745,7 @@ def _build_solid_from_regions(
         volume_mm3, brep_valid = cached_metrics
     else:
         vol_props = GProp_GProps()
-        volume_properties(final_shape, vol_props)
+        volume_properties(final_shape, vol_props, 1e-3)
         volume_mm3 = float(abs(vol_props.Mass()))
         brep_valid = bool(BRepCheck_Analyzer(final_shape).IsValid())
     return final_shape, brep_valid, is_solid, volume_mm3, warnings
@@ -952,13 +958,13 @@ def _try_build_intersecting_cylinder_solid(
 
     # Verify surface area matches mesh within 8% (guards against hollow pipes / missing cutouts)
     gp_a = GProp_GProps()
-    surface_properties(fused, gp_a)
+    surface_properties(fused, gp_a, 1e-2)
     f_area = abs(float(gp_a.Mass()))
     if abs(f_area - total_area) / total_area > 0.08:
         return None
 
     gp_v = GProp_GProps()
-    volume_properties(fused, gp_v)
+    volume_properties(fused, gp_v, 1e-3)
     return fused, True, True, float(abs(gp_v.Mass()))
 
 def _region_fit_residuals(mesh, regions, fits) -> np.ndarray | None:
@@ -1027,7 +1033,7 @@ def reconstruct_brep(
                         for fc in fillet_cands:
                             fits[fc.region_id].ptype = PrimitiveType.FILLET
                         vol_props = GProp_GProps()
-                        volume_properties(filleted, vol_props)
+                        volume_properties(filleted, vol_props, 1e-3)
                         eval_stats = evaluate_brep_deviation(
                             filleted, mesh.vertices, cfg.eval_sample_points,
                             fit_residuals=_region_fit_residuals(mesh, regions, fits),

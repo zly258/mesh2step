@@ -242,7 +242,7 @@ def split_tangent_plane_cylinder_regions(
          semi-cylinders), merges any tiny fragments, and rebuilds `regions, rag, face_labels`.
     """
     cfg = cfg or PipelineConfig()
-    adj = _build_face_graph(mesh)
+    adj = None
     coplanar_rad = float(np.deg2rad(coplanar_angle_deg))
     normal_dev_rad = float(np.deg2rad(coplanar_angle_deg * 1.5))
 
@@ -270,6 +270,8 @@ def split_tangent_plane_cylinder_regions(
         ):
             continue
 
+        if adj is None:
+            adj = _build_face_graph(mesh)
         fset = set(int(x) for x in f_indices)
 
         # Compute per-face max in-region non-sharp dihedral angle

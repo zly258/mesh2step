@@ -60,7 +60,13 @@ def build_curves_3d(shape: TopoDS_Shape) -> bool:
     return bool(BRepLib.BuildCurves3d_s(shape))
 
 
-def volume_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
+def volume_properties(shape: TopoDS_Shape, props: GProp_GProps, eps: float | None = None) -> None:
+    if eps is not None:
+        try:
+            BRepGProp.VolumeProperties_s(shape, props, float(eps))
+            return
+        except Exception:
+            pass
     BRepGProp.VolumeProperties_s(shape, props)
 
 
@@ -209,8 +215,14 @@ def as_face(shape: TopoDS_Shape):
     return TopoDS.Face_s(shape) if hasattr(TopoDS, "Face_s") else TopoDS.Face(shape)
 
 
-def surface_properties(shape: TopoDS_Shape, props: GProp_GProps) -> None:
+def surface_properties(shape: TopoDS_Shape, props: GProp_GProps, eps: float | None = None) -> None:
     """Compute surface area properties."""
+    if eps is not None:
+        try:
+            BRepGProp.SurfaceProperties_s(shape, props, float(eps))
+            return
+        except Exception:
+            pass
     BRepGProp.SurfaceProperties_s(shape, props)
 
 

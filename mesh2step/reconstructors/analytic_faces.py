@@ -1121,11 +1121,13 @@ def _build_torus_face(
     gaps = np.diff(np.concatenate([u_sorted, [u_sorted[0] + 2.0 * np.pi]]))
     max_gap_idx = int(np.argmax(gaps))
     u_start = float(u_sorted[(max_gap_idx + 1) % len(u_sorted)])
-    u_span = float(2.0 * np.pi - gaps[max_gap_idx])
-    if u_start < 0.0:
-        u_start += 2.0 * np.pi
+    u_span = float(np.clip(2.0 * np.pi - gaps[max_gap_idx], 1e-3, 2.0 * np.pi))
+    # Rotate torus reference X-axis to u_start so parameter range is strictly [0, u_span]
+    # and never straddles the periodic u=2*pi seam across OCCT builds.
+    x_rot = np.cos(u_start) * x_ax + np.sin(u_start) * y_ax
+    geom_torus_rot = Geom_ToroidalSurface(gp_Ax3(_to_pnt(center), _to_dir(z_ax), _to_dir(x_rot)), R, r)
     face = BRepBuilderAPI_MakeFace(
-        geom_torus, u_start, u_start + u_span, 0.0, 2.0 * np.pi, 1e-6
+        geom_torus_rot, 0.0, u_span, 0.0, 2.0 * np.pi, 1e-6
     ).Face()
     if not outward:
         face.Reverse()

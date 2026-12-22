@@ -523,7 +523,9 @@ def _try_build_multi_section_loft_faces(
     reg_diag = float(np.linalg.norm(reg_pts.max(axis=0) - reg_pts.min(axis=0)))
     proj = (reg_pts - c0) @ axis
 
-    def _order_and_resample_ring(ring_pts: np.ndarray, n_out: int = 40) -> np.ndarray | None:
+    def _order_and_resample_ring(
+        ring_pts: np.ndarray, n_out: int = 40, ang_offset: float = 0.0
+    ) -> np.ndarray | None:
         if len(ring_pts) < 6:
             return None
         rc = ring_pts.mean(axis=0)
@@ -532,8 +534,8 @@ def _try_build_multi_section_loft_faces(
         order = np.argsort(ang)
         ang_s = ang[order]
         pts_s = ring_pts[order]
-        # Resample uniformly in angle [-pi, pi) using periodic linear interpolation
-        target_ang = np.linspace(-np.pi, np.pi, n_out, endpoint=False)
+        # Resample uniformly in angle starting at -pi + ang_offset (wrapped to [-pi, pi))
+        target_ang = ((np.linspace(-np.pi, np.pi, n_out, endpoint=False) + ang_offset + np.pi) % (2.0 * np.pi)) - np.pi
         # Pad ends for periodicity
         ang_ext = np.concatenate([ang_s - 2.0 * np.pi, ang_s, ang_s + 2.0 * np.pi])
         pts_ext = np.vstack([pts_s, pts_s, pts_s])
@@ -550,25 +552,30 @@ def _try_build_multi_section_loft_faces(
         ])
         return out
 
-    # Collect ordered resampled cross-section rings from t=0 to t=1
-    rings: list[np.ndarray] = []
-    r0 = _order_and_resample_ring(pts0, n_out=40)
-    r_end = _order_and_resample_ring(pts1, n_out=40)
-    if r0 is None or r_end is None:
-        return None
-    rings.append(r0)
+    def _ring_principal_angle(ring_pts: np.ndarray) -> float | None:
+        if len(ring_pts) < 6:
+            return None
+        rel = ring_pts - ring_pts.mean(axis=0)
+        xy = np.column_stack([rel @ u_dir, rel @ v_dir])
+        cov = xy.T @ xy
+        vals, vecs = np.linalg.eigh(cov)
+        if vals[1] <= vals[0] * 1.08 or vals[1] < 1e-8:
+            return None
+        v = vecs[:, 1]
+        return float(np.arctan2(v[1], v[0]))
 
     # Precompute region triangle vertices and axial projections for exact plane-triangle slicing
     tri_idx = mesh.faces[region.face_indices]
     tri_p = refined_verts[tri_idx]  # (F, 3, 3)
     tri_h = np.einsum("fki,i->fk", tri_p - c0[None, None, :], axis)  # (F, 3)
+    tri_h_min = tri_h.min(axis=1)
+    tri_h_max = tri_h.max(axis=1)
+    tri_h_span_ok = (tri_h_max - tri_h_min) > 1e-9
     edges_pair = ((0, 1), (1, 2), (2, 0))
 
     def _slice_plane_exact(tk: float) -> np.ndarray | None:
         # Intersect all region triangles with plane (p - c0) . axis == tk
-        h_min = tri_h.min(axis=1)
-        h_max = tri_h.max(axis=1)
-        hit = (h_min <= tk) & (h_max >= tk) & ((h_max - h_min) > 1e-9)
+        hit = (tri_h_min <= tk) & (tri_h_max >= tk) & tri_h_span_ok
         if not np.any(hit):
             return None
         tp = tri_p[hit]
@@ -586,6 +593,8 @@ def _try_build_multi_section_loft_faces(
             return None
         return np.vstack(pts_chunks)
 
+    # Collect raw cross-section rings from t=0 to t=1
+    raw_sections: list[np.ndarray] = [pts0]
     n_mid = max(2, int(n_sections) - 2)
     band_half = span / (2.0 * (n_mid + 1)) * 0.35
     for k in range(1, n_mid + 1):
@@ -596,10 +605,29 @@ def _try_build_multi_section_loft_faces(
             if int(mask.sum()) < 8:
                 continue
             slice_pts = reg_pts[mask]
-        rk = _order_and_resample_ring(slice_pts, n_out=40)
-        if rk is not None:
-            rings.append(rk)
-    rings.append(r_end)
+        raw_sections.append(slice_pts)
+    raw_sections.append(pts1)
+
+    # Continuous 2D PCA principal-axis unwrapping for twisted lofts (aligns rulings with helical twist)
+    p_angs = [_ring_principal_angle(sec) for sec in raw_sections]
+    use_phase_align = False
+    cum_offs = [0.0] * len(raw_sections)
+    if all(a is not None for a in p_angs) and len(p_angs) >= 3:
+        offs = [0.0]
+        for idx_s in range(1, len(p_angs)):
+            da = float(p_angs[idx_s]) - float(p_angs[idx_s - 1])
+            da = ((da + 0.5 * np.pi) % np.pi) - 0.5 * np.pi
+            offs.append(offs[-1] + da)
+        if abs(float(np.rad2deg(offs[-1]))) >= 12.0:
+            use_phase_align = True
+            cum_offs = offs
+
+    rings: list[np.ndarray] = []
+    for sec_pts, ang_off in zip(raw_sections, cum_offs):
+        rk = _order_and_resample_ring(sec_pts, n_out=40, ang_offset=ang_off if use_phase_align else 0.0)
+        if rk is None:
+            return None
+        rings.append(rk)
 
     if len(rings) < 3:
         return None
@@ -647,7 +675,7 @@ def _try_build_multi_section_loft_faces(
             wires.append(w)
 
         loft = BRepOffsetAPI_ThruSections(False, False, 1e-3)
-        loft.CheckCompatibility(True)
+        loft.CheckCompatibility(not use_phase_align)
         for w in wires:
             loft.AddWire(w)
         loft.Build()

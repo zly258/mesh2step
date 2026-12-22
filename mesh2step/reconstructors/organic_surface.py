@@ -385,7 +385,11 @@ def _trace_patch_boundary_loops(
     return loops
 
 
-def _smooth_chain_points(pts: np.ndarray, is_shared_interior: bool) -> np.ndarray:
+def _smooth_chain_points(
+    pts: np.ndarray,
+    is_shared_interior: bool,
+    vertex_normals: np.ndarray | None = None,
+) -> np.ndarray:
     """Smooth seam chain interior points while preserving endpoints and sharp exterior corners."""
     out = pts.astype(np.float64, copy=True)
     n = len(out)
@@ -393,10 +397,15 @@ def _smooth_chain_points(pts: np.ndarray, is_shared_interior: bool) -> np.ndarra
         return out
 
     if is_shared_interior:
-        # 2-pass gentle Laplacian smoothing on shared interior seams reduces mesh zigzag
+        # 2-pass tangential-only Laplacian smoothing removes mesh zigzag without radial shrinkage
+        n_int = vertex_normals[1:-1] if (vertex_normals is not None and len(vertex_normals) == n) else None
         for _ in range(2):
             mid = 0.5 * (out[:-2] + out[2:])
-            out[1:-1] = 0.70 * out[1:-1] + 0.30 * mid
+            delta = mid - out[1:-1]
+            if n_int is not None:
+                dn = np.einsum("ij,ij->i", delta, n_int)[:, None] * n_int
+                delta = delta - dn
+            out[1:-1] = out[1:-1] + 0.30 * delta
     elif n >= 5:
         # Open exterior boundary: preserve sharp corners (turning angle > 40 deg) and smooth lightly
         v_prev = out[1:-1] - out[:-2]
@@ -447,6 +456,7 @@ def _build_shared_seam_network(
     patch_loops: dict[int, list[list[int]]],
     verts: np.ndarray,
     diag: float,
+    vertex_normals: np.ndarray | None = None,
 ) -> tuple[
     dict[int, list[list[tuple[tuple[int, ...], bool]]]],
     dict[tuple[int, ...], tuple[Any | None, np.ndarray, np.ndarray, np.ndarray]],
@@ -539,7 +549,12 @@ def _build_shared_seam_network(
         if not (np.all(np.isfinite(verts[v0])) and np.all(np.isfinite(verts[v1]))):
             continue
 
-        pts = _smooth_chain_points(verts[vids], is_shared_interior=(chain_use_count.get(canon_key, 2) >= 2))
+        v_nrm = vertex_normals[vids] if vertex_normals is not None else None
+        pts = _smooth_chain_points(
+            verts[vids],
+            is_shared_interior=(chain_use_count.get(canon_key, 2) >= 2),
+            vertex_normals=v_nrm,
+        )
 
         keep = [0]
         for i in range(1, len(pts) - 1):
@@ -1072,7 +1087,14 @@ def try_build_organic_bspline_faces(
         patch_loops[pid] = _trace_patch_boundary_loops(tris[p_idx])
 
     # 3. Build shared lightweight C2 3D B-Spline seam curve network across all patches
-    patch_loop_chains, seam_curve_map = _build_shared_seam_network(patch_loops, verts, diag)
+    vert_normals = np.zeros_like(verts)
+    w_fn = normals * areas[:, None]
+    np.add.at(vert_normals, tris[:, 0], w_fn)
+    np.add.at(vert_normals, tris[:, 1], w_fn)
+    np.add.at(vert_normals, tris[:, 2], w_fn)
+    vn_len = np.linalg.norm(vert_normals, axis=1, keepdims=True)
+    vert_normals = np.where(vn_len > 1e-12, vert_normals / np.maximum(vn_len, 1e-12), 0.0)
+    patch_loop_chains, seam_curve_map = _build_shared_seam_network(patch_loops, verts, diag, vertex_normals=vert_normals)
 
     # 4. Fit bicubic Geom_BSplineSurface per patch (with per-patch crash isolation & fallback)
     result_faces: list[TopoDS_Shape] = []

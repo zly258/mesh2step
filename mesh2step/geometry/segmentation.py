@@ -264,9 +264,9 @@ def segment_mesh(
     locally_planar_arr = _compute_locally_planar_mask(mesh, plane_rad)
     use_csgraph = num_faces >= 500 and len(mesh.face_adjacency) > 0
 
-    face_labels_py: list[int] = [-1] * num_faces
-    areas_py: list[float] = mesh.face_areas.tolist()
-    normals_py = mesh.face_normals.tolist()
+    face_labels_py: list[int] | None = None
+    areas_py: list[float] | None = None
+    normals_py: list[list[float]] | None = None
     current_label = 0
     adj: list[list[tuple[int, float, bool]]] | None = None
     fl_arr_p1: np.ndarray | None = None
@@ -278,7 +278,8 @@ def segment_mesh(
         f0 = mesh.face_adjacency[:, 0]
         f1 = mesh.face_adjacency[:, 1]
         ang = mesh.face_adjacency_angles
-        not_sharp = ~mesh.sharp_edge_mask
+        sharp_mask = mesh.sharp_edge_mask
+        not_sharp = ~sharp_mask
 
         # Pass 1 (dense fast path): connected components on smooth-planar edges
         if not cfg.enable_denoising:
@@ -312,16 +313,63 @@ def segment_mesh(
             face_areas = mesh.face_areas
             fl_arr_p1 = np.full(num_faces, -1, dtype=np.int64)
 
+            # Vectorized _should_release_planar_region for all small active components (avoids _build_face_graph)
+            small_active = active_cids[c_counts[active_cids] <= 32]
+            should_release_comp = np.zeros(n_comp, dtype=bool)
+            if small_active.size > 0:
+                c0 = comp_ids[f0]
+                c1 = comp_ids[f1]
+                bnd_e = c0 != c1
+                if np.any(bnd_e):
+                    bc0 = c0[bnd_e]
+                    bc1 = c1[bnd_e]
+                    b_sharp = sharp_mask[bnd_e]
+                    b_ang = ang[bnd_e]
+                    b_smooth = (~b_sharp) & (b_ang <= grow_rad)
+
+                    n_sharp_bnd = np.zeros(n_comp, dtype=np.int32)
+                    if np.any(b_sharp):
+                        np.add.at(n_sharp_bnd, bc0[b_sharp], 1)
+                        np.add.at(n_sharp_bnd, bc1[b_sharp], 1)
+
+                    n_smooth_bnd = np.zeros(n_comp, dtype=np.int32)
+                    max_smooth_ang = np.full(n_comp, -1.0, dtype=np.float64)
+                    if np.any(b_smooth):
+                        sc0 = bc0[b_smooth]
+                        sc1 = bc1[b_smooth]
+                        sa_v = b_ang[b_smooth]
+                        np.add.at(n_smooth_bnd, sc0, 1)
+                        np.add.at(n_smooth_bnd, sc1, 1)
+                        np.maximum.at(max_smooth_ang, sc0, sa_v)
+                        np.maximum.at(max_smooth_ang, sc1, sa_v)
+
+                    comp_area = np.bincount(comp_ids, weights=face_areas, minlength=n_comp)
+                    sz = c_counts[small_active]
+                    nsm = n_smooth_bnd[small_active]
+                    nsh = n_sharp_bnd[small_active]
+                    msa = max_smooth_ang[small_active]
+                    ca = comp_area[small_active]
+
+                    is_tiny_cf = (sz <= 4) & (nsm >= 2) & (nsm >= nsh)
+                    is_strip_cf = (
+                        (sz > 4) & (sz <= 32)
+                        & (nsm >= 2) & (nsm >= nsh)
+                        & (msa >= 0.0) & (msa <= loft_max_ang)
+                        & (ca < total_area_all * 0.03)
+                    )
+                    is_island_cf = (
+                        (sz <= 24) & (nsh <= 1) & (nsm >= 3)
+                        & (msa >= 0.0) & (msa <= loft_max_ang)
+                    )
+                    should_release_comp[small_active] = is_tiny_cf | is_strip_cf | is_island_cf
+
             # Identify which components contain at least one locally_planar seed
             need_bfs_seeds: list[int] = []
             for cid in active_cids:
                 cf = comp_groups[cid]
                 if cf.size == 1:
-                    u0 = int(cf[0])
-                    if adj is None:
-                        adj = _build_face_graph(mesh)
-                    if not _should_release_planar_region([u0], adj, areas_py, grow_rad, loft_max_ang, total_area_all):
-                        fl_arr_p1[u0] = current_label
+                    if not should_release_comp[cid]:
+                        fl_arr_p1[cf[0]] = current_label
                         current_label += 1
                     continue
                 # Check if entire component is strictly coplanar within cos_plane_dev
@@ -335,13 +383,8 @@ def segment_mesh(
                     min_dot = 1.0
 
                 if min_dot >= cos_plane_dev:
-                    if cf.size <= 32:
-                        if adj is None:
-                            adj = _build_face_graph(mesh)
-                        if _should_release_planar_region(
-                            cf.tolist(), adj, areas_py, grow_rad, loft_max_ang, total_area_all
-                        ):
-                            continue
+                    if cf.size <= 32 and should_release_comp[cid]:
+                        continue
                     fl_arr_p1[cf] = current_label
                     current_label += 1
                 else:
@@ -356,6 +399,10 @@ def segment_mesh(
             if need_bfs_seeds:
                 if adj is None:
                     adj = _build_face_graph(mesh)
+                if areas_py is None:
+                    areas_py = mesh.face_areas.tolist()
+                if normals_py is None:
+                    normals_py = mesh.face_normals.tolist()
                 need_bfs_seeds.sort(key=lambda i: -areas_py[i])
                 for seed in need_bfs_seeds:
                     if face_labels_py[seed] != -1:
@@ -391,7 +438,10 @@ def segment_mesh(
                     current_label += 1
 
         # Pass 2 (dense fast path): connected components on remaining unassigned faces
-        fl_arr = fl_arr_p1 if (face_labels_py is None and fl_arr_p1 is not None) else np.asarray(face_labels_py, dtype=np.int64)
+        if face_labels_py is None:
+            fl_arr = fl_arr_p1 if fl_arr_p1 is not None else np.full(num_faces, -1, dtype=np.int64)
+        else:
+            fl_arr = np.asarray(face_labels_py, dtype=np.int64)
         unassigned = fl_arr == -1
         if np.any(unassigned):
             p2_edge_mask = not_sharp & (ang <= grow_rad) & unassigned[f0] & unassigned[f1]
@@ -415,8 +465,12 @@ def segment_mesh(
                 c2_ids = np.arange(unassigned_idx.size, dtype=np.int32)
             fl_arr[unassigned_idx] = current_label + c2_ids.astype(np.int64)
             current_label += int(n_c2)
-            face_labels_py = fl_arr.tolist()
+        fl_arr_p1 = fl_arr
+        face_labels_py = None
     else:
+        face_labels_py = [-1] * num_faces
+        areas_py = mesh.face_areas.tolist()
+        normals_py = mesh.face_normals.tolist()
         adj = _build_face_graph(mesh)
         locally_planar_py = locally_planar_arr.tolist()
         # Seed order: largest faces first for stable plane/curved anchoring
@@ -503,6 +557,10 @@ def segment_mesh(
     if has_tiny:
         if adj is None:
             adj = _build_face_graph(mesh)
+        if face_labels_py is None:
+            face_labels_py = face_labels_arr.tolist()
+        if areas_py is None:
+            areas_py = mesh.face_areas.tolist()
         label_faces: dict[int, list[int]] = defaultdict(list)
         label_areas: dict[int, float] = defaultdict(float)
         for fi, lbl_val in enumerate(face_labels_py):

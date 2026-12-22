@@ -246,10 +246,10 @@ def _build_meshdata_from_vf_fast(
         face_adjacency_edges = np.empty((0, 2), dtype=np.int64)
 
     # 3. Outward normal orientation check via signed volume (matches trimesh.repair.fix_normals)
+    v0 = vertices[faces[:, 0]]
+    v1 = vertices[faces[:, 1]]
+    v2 = vertices[faces[:, 2]]
     if is_watertight:
-        v0 = vertices[faces[:, 0]]
-        v1 = vertices[faces[:, 1]]
-        v2 = vertices[faces[:, 2]]
         signed_vol = float(np.sum(np.einsum("ij,ij->i", v0, np.cross(v1, v2))) / 6.0)
         if signed_vol < 0.0:
             faces = np.ascontiguousarray(faces[:, [0, 2, 1]], dtype=np.int64)
@@ -257,7 +257,7 @@ def _build_meshdata_from_vf_fast(
 
     norms = np.where(cross_norm < 1e-12, 1.0, cross_norm)[:, None]
     face_normals = np.ascontiguousarray(cross / norms, dtype=np.float64)
-    face_centroids = vertices[faces].mean(axis=1)
+    face_centroids = (v0 + v1 + v2) * (1.0 / 3.0)
 
     if len(face_adjacency) > 0:
         n0 = face_normals[face_adjacency[:, 0]]

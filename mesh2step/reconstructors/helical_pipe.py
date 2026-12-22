@@ -121,54 +121,90 @@ def _extract_bfs_spine(
     c1: np.ndarray,
 ) -> np.ndarray | None:
     """Propagate topological BFS rings from loop0 to loop1 and return ordered ring centers."""
-    adj: dict[int, set[int]] = {}
-    for a, b, c in tris:
-        ia, ib, ic = int(a), int(b), int(c)
-        adj.setdefault(ia, set()).update((ib, ic))
-        adj.setdefault(ib, set()).update((ia, ic))
-        adj.setdefault(ic, set()).update((ia, ib))
+    if len(tris) == 0:
+        return None
+    # Remap region vertices to compact [0, n_local) indices for O(E) CSR BFS
+    uniq_v, inv = np.unique(tris.ravel(), return_inverse=True)
+    n_local = len(uniq_v)
+    local_tris = inv.reshape(-1, 3)
 
-    dist: dict[int, int] = {}
+    src = np.concatenate((
+        local_tris[:, 0], local_tris[:, 1], local_tris[:, 2],
+        local_tris[:, 1], local_tris[:, 2], local_tris[:, 0],
+    ))
+    dst = np.concatenate((
+        local_tris[:, 1], local_tris[:, 2], local_tris[:, 0],
+        local_tris[:, 0], local_tris[:, 1], local_tris[:, 2],
+    ))
+    order = np.argsort(src, kind="quicksort")
+    src_s = src[order]
+    dst_s = dst[order].tolist()
+    counts = np.bincount(src_s, minlength=n_local)
+    offsets = np.empty(n_local + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(counts, out=offsets[1:])
+    offsets_list = offsets.tolist()
+
+    # Map loop0 and loop1 vertices to local indices
+    pos0 = np.searchsorted(uniq_v, loop0_vids)
+    valid0 = (pos0 < n_local) & (uniq_v[np.minimum(pos0, n_local - 1)] == loop0_vids)
+    seed_local = pos0[valid0].tolist()
+    if not seed_local:
+        return None
+
+    pos1 = np.searchsorted(uniq_v, loop1_vids)
+    valid1 = (pos1 < n_local) & (uniq_v[np.minimum(pos1, n_local - 1)] == loop1_vids)
+    target_local = pos1[valid1]
+    if len(target_local) == 0:
+        return None
+
+    dist_arr = [-1] * n_local
     queue: deque[int] = deque()
-    for v in loop0_vids:
-        iv = int(v)
-        if iv not in dist:
-            dist[iv] = 0
-            queue.append(iv)
+    for u in seed_local:
+        if dist_arr[u] == -1:
+            dist_arr[u] = 0
+            queue.append(u)
 
     while queue:
         u = queue.popleft()
-        du = dist[u]
-        for nb in adj.get(u, ()):
-            if nb not in dist:
-                dist[nb] = du + 1
+        nd = dist_arr[u] + 1
+        for idx in range(offsets_list[u], offsets_list[u + 1]):
+            nb = dst_s[idx]
+            if dist_arr[nb] == -1:
+                dist_arr[nb] = nd
                 queue.append(nb)
 
-    l1_dists = [dist[int(v)] for v in loop1_vids if int(v) in dist]
-    if not l1_dists:
+    dist_np = np.asarray(dist_arr, dtype=np.int32)
+    l1_dists = dist_np[target_local]
+    l1_dists = l1_dists[l1_dists >= 0]
+    if len(l1_dists) == 0:
         return None
 
-    l1_min_d = min(l1_dists)
+    l1_min_d = int(l1_dists.min())
     if l1_min_d < 5:
         return None
 
-    max_d = max(dist.values())
-    layers: list[list[int]] = [[] for _ in range(max_d + 1)]
-    for v, d in dist.items():
-        layers[d].append(v)
-
-    non_empty_sizes = [len(layer) for layer in layers[: l1_min_d + 1] if layer]
-    if not non_empty_sizes:
+    # Compute per-layer vertex counts & centroids vectorized via np.bincount
+    in_range = (dist_np >= 0) & (dist_np <= l1_min_d)
+    d_valid = dist_np[in_range]
+    v_valid = verts[uniq_v[in_range]]
+    layer_counts = np.bincount(d_valid, minlength=l1_min_d + 1)
+    non_empty = layer_counts[layer_counts > 0]
+    if len(non_empty) == 0:
         return None
-    med_size = float(np.median(non_empty_sizes))
+    med_size = float(np.median(non_empty))
     min_ring_verts = max(4, int(0.4 * med_size))
+
+    sum_x = np.bincount(d_valid, weights=v_valid[:, 0], minlength=l1_min_d + 1)
+    sum_y = np.bincount(d_valid, weights=v_valid[:, 1], minlength=l1_min_d + 1)
+    sum_z = np.bincount(d_valid, weights=v_valid[:, 2], minlength=l1_min_d + 1)
 
     pts_spine: list[np.ndarray] = [c0]
     for d in range(1, l1_min_d):
-        layer = layers[d]
-        if len(layer) < min_ring_verts:
+        cnt = int(layer_counts[d])
+        if cnt < min_ring_verts:
             continue
-        cent = verts[layer].mean(axis=0)
+        cent = np.array([sum_x[d] / cnt, sum_y[d] / cnt, sum_z[d] / cnt], dtype=np.float64)
         if float(np.linalg.norm(cent - pts_spine[-1])) > 1e-4:
             pts_spine.append(cent)
     if float(np.linalg.norm(c1 - pts_spine[-1])) > 1e-4:
@@ -213,7 +249,7 @@ def _prepare_spine_points(
     if len(spine) >= 3:
         seg_lens = np.linalg.norm(np.diff(spine, axis=0), axis=1)
         med_seg = float(np.median(seg_lens))
-        if med_seg > 1e-6:
+        if med_seg > 1e-6 and bool(np.any(seg_lens > med_seg * 2.5)):
             new_pts: list[np.ndarray] = [spine[0]]
             for i in range(len(spine) - 1):
                 sl = float(seg_lens[i])

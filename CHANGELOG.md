@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed & Improved
+- Round-3 accuracy/speed: torus parameter frame rotated to the trim start so the periodic seam no longer produces a Windows-only 2.59 mm outlier on `07_elbow_90deg` (max 2.594 → 0.041 mm, RMS 0.186 → 0.022). Organic shared seams use tangential Laplacian smoothing (15/48 RMS about −25%). Twisted-bar loft sections are phase-aligned (RMS 0.094 → 0.068, max 0.254 → 0.204). Segmentation and helical spine extraction were vectorized. New `scripts/benchmark_large_mesh_stress.py`: local 100k faces 0.60 s, 300k faces 1.87 s, both valid solids.
 - `multi_body.py`: Added exact fallback check against huge planar-like triangles (`> max(40*lin_defl, 0.10*bbox_diag)`) inside `fast_brep_deviation_kdtree` for points exceeding `linear_deflection`, preventing dense curved-edge samples from starving large planar faces out of `cKDTree` top-`k`. Fixed `46_wavy_ripple_pad` reported error from `brep_rms=0.09969 mm / max=1.51087 mm` to `0.02003 mm / 0.08014 mm` (-80% RMS / -95% max), matching exact `BRepExtrema_DistShapeShape`. Also switched `_extract_brep_triangulation` to bound `Coord()` calls.
 - `segmentation.py`: Vectorized Pass 1 seed-component pre-filtering (`np.logical_or.at`) and direct NumPy slice label assignment (`fl_arr_p1[cf] = current_label`) to cut Python `.tolist()` overhead on dense meshes.
 - `feature_surfaces.py`: Vectorized duplicate-point filtering in `_try_build_multi_section_loft_faces::_make_closed_wire`.
