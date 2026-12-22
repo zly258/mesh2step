@@ -154,7 +154,7 @@ python -m pytest -q -m "not industrial_benchmark" \
 
 1. 当前 48 模型以**合成/规则网格**为主，尚未纳入大规模真实扫描点云/含噪工业件与跨版本 OCCT 对照集。
 2. 当前 BRep 偏差评估对大网格可能采用顶点采样（`≤2000` 顶点），后续可增加分层自适应采样与真值体积/Hausdorff 对比。
-3. `peak_rss_mb` 在 Windows 上可能为空（缺少 `os.wait4`），大规模内存回归建议在 Linux CI 上采样。
+3. `peak_rss_mb` 在 Windows 上可能为空（缺少 `os.wait4`），大规模内存回归建议在 Linux 上采样。
 4. 后续可增加：真实工业件准入集、fuzz 退化输入集、UI 端到端耗时、跨 OCCT 7.x / 8.x 兼容矩阵与自动性能基线门槛。
 
 ---

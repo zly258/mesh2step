@@ -16,7 +16,7 @@
 - **规则特征识别与 features.json sidecar**：新增 `reconstructors/feature_recognizer.py`，自动识别同轴阶梯组、圆周螺栓圆（PCD）与线性/网格孔阵；转换成功后输出 `<name>.features.json`，JSON 报告新增 `recognized_features_summary`。基准验收：22/23/26/27 四类典型件识别成功，01/17 零误报。
 - **CLI `--config`（JSON/TOML）与 `watch` 子命令**：`convert`/`batch`/`watch` 支持配置文件覆盖（CLI 参数优先，未知字段快速失败）；`watch` 提供文件夹无人值守自动转换（轮询 + `--skip-existing` + 断点续转）。
 - **桌面端参数预设菜单**：工具栏新增「预设」下拉（应用内置预设含此前隐藏的 `noisy_scan`、保存当前参数为用户预设、导入预设 JSON）；`presets.py` 新增 `get_user_presets_dir` / `list_user_presets` / `save_user_preset`。
-- **CI 自动化门禁**：新增 `.github/workflows/ci.yml`（Ubuntu/Windows × Python 3.10/3.12 × OCP 7.7.2/8.0.1 矩阵 + 12 模型基准回归门禁）与 `scripts/ci_benchmark_gate.py`（success/solid/rms/耗时阈值校验，`--check-max` 严格模式）。
+- **基准回归门禁脚本**：新增 `scripts/ci_benchmark_gate.py`（success/solid/rms/耗时阈值校验，`--check-max` 严格模式；GitHub Actions 矩阵因 cadquery-ocp PyPI 版本号不符与 7.7.2 兼容差异暂缓，门禁以本地/云端手动执行为准）。
 
 ### Fixed
 - **基准门禁抖动加固**：`ci_benchmark_gate.py` 对 <100ms 的微小模型增加 0.10s 绝对耗时容差，避免 Windows 调度抖动误报回归（相对阈值 25% 仍保留）。
