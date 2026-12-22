@@ -1,10 +1,5 @@
 # Changelog
 
-## [4.0.1] - 2026-12-22
-
-### Fixed
-- Windows 安装包不再打入 conda 的整套 Intel MKL。NumPy/SciPy 继续使用自带 OpenBLAS。`package.ps1` 若发现 `mkl_*.dll`，或 7z 超过 140 MB，会直接失败。v4.0.0 的包因此从 197 MB 回到与 v3.10 相近的体积。
-
 ## [4.0.0] - 2026-12-22
 
 ### Added
@@ -17,6 +12,7 @@
 - 大型装配转换：307 体设备由约 8.5 秒降到约 2.2 秒。直管、弯头和有机曲面的偏差评估更真实。
 
 ### Fixed & Improved
+- Windows 安装包不再打入 conda 的整套 Intel MKL。NumPy/SciPy 继续使用自带 OpenBLAS。`package.ps1` 若发现 `mkl_*.dll`，或 7z 超过 140 MB，会直接失败。
 - Round-3 accuracy/speed: torus parameter frame rotated to the trim start so the periodic seam no longer produces a Windows-only 2.59 mm outlier on `07_elbow_90deg` (max 2.594 → 0.041 mm, RMS 0.186 → 0.022). Organic shared seams use tangential Laplacian smoothing (15/48 RMS about −25%). Twisted-bar loft sections are phase-aligned (RMS 0.094 → 0.068, max 0.254 → 0.204). Segmentation and helical spine extraction were vectorized. New `scripts/benchmark_large_mesh_stress.py`: local 100k faces 0.60 s, 300k faces 1.87 s, both valid solids.
 - `multi_body.py`: Added exact fallback check against huge planar-like triangles (`> max(40*lin_defl, 0.10*bbox_diag)`) inside `fast_brep_deviation_kdtree` for points exceeding `linear_deflection`, preventing dense curved-edge samples from starving large planar faces out of `cKDTree` top-`k`. Fixed `46_wavy_ripple_pad` reported error from `brep_rms=0.09969 mm / max=1.51087 mm` to `0.02003 mm / 0.08014 mm` (-80% RMS / -95% max), matching exact `BRepExtrema_DistShapeShape`. Also switched `_extract_brep_triangulation` to bound `Coord()` calls.
 - `segmentation.py`: Vectorized Pass 1 seed-component pre-filtering (`np.logical_or.at`) and direct NumPy slice label assignment (`fl_arr_p1[cf] = current_label`) to cut Python `.tolist()` overhead on dense meshes.
