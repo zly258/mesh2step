@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable
@@ -85,6 +86,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pending_done_cb: Callable[[Any], None] | None = None
         self._cancel_event = threading.Event()
         self._busy = False
+        self._task_t0: float | None = None
+        self._task_pct: int = 0
         self._closing = False
         self._default_state: QtCore.QByteArray | None = None
         self._settings = QtCore.QSettings("Mesh2STEP", "Mesh2STEP")
@@ -904,6 +907,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_pct.setVisible(False)
         sb.addWidget(self.status_pct)
 
+        self.status_time = QtWidgets.QLabel("")
+        self.status_time.setVisible(False)
+        sb.addWidget(self.status_time)
+
+        self._task_clock = QtCore.QTimer(self)
+        self._task_clock.setInterval(500)
+        self._task_clock.timeout.connect(self._refresh_task_clock)
+
         self.btn_cancel_task = QtWidgets.QPushButton("取消")
         self.btn_cancel_task.setVisible(False)
         self.btn_cancel_task.clicked.connect(self._on_cancel_task)
@@ -933,13 +944,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self._busy = busy
         self._sync_workflow_buttons()
         if busy:
+            self._task_t0 = time.perf_counter()
+            self._task_pct = 0
             if self.status_spinner is not None:
                 self.status_spinner.setVisible(True)
                 self.status_spinner.start()
             self.status_pct.setVisible(True)
+            self.status_time.setVisible(True)
             self.progress_bar.setVisible(True)
             self.progress_bar.setRange(0, 0)
             self.status_pct.setText("...")
+            self._refresh_task_clock()
+            self._task_clock.start()
             self.status_label.setText(status_text or "正在处理...")
             self.btn_cancel_task.setEnabled(True)
             self.btn_cancel_task.setVisible(True)
@@ -949,7 +965,12 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.status_spinner is not None:
                 self.status_spinner.stop()
                 self.status_spinner.setVisible(False)
+            self._task_clock.stop()
+            self._task_t0 = None
+            self._task_pct = 0
             self.status_pct.setVisible(False)
+            self.status_time.setVisible(False)
+            self.status_time.setText("")
             self.progress_bar.setRange(0, 1)
             self.progress_bar.setValue(0)
             self.progress_bar.setVisible(False)
@@ -988,10 +1009,36 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_worker_progress(self, pct: int, msg: str) -> None:
         if self._closing:
             return
+        self._task_pct = max(0, min(100, int(pct)))
         self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(int(pct))
-        self.status_pct.setText(f"{int(pct)}%")
+        self.progress_bar.setValue(self._task_pct)
+        self.status_pct.setText(f"{self._task_pct}%")
+        self._refresh_task_clock()
         self.status_label.setText(msg)
+
+    def _refresh_task_clock(self) -> None:
+        """Show elapsed time and a linear ETA next to the rebuild progress."""
+        if self._task_t0 is None:
+            return
+        elapsed = max(0.0, time.perf_counter() - self._task_t0)
+        pct = self._task_pct
+        if pct >= 3:
+            remain = elapsed * (100.0 - pct) / float(pct)
+            eta = self._format_duration(remain)
+        else:
+            eta = "计算中"
+        self.status_time.setText(f"已用 {self._format_duration(elapsed)} · 剩余 {eta}")
+
+    @staticmethod
+    def _format_duration(seconds: float) -> str:
+        total = max(0, int(round(seconds)))
+        minutes, secs = divmod(total, 60)
+        if minutes >= 60:
+            hours, minutes = divmod(minutes, 60)
+            return f"{hours}:{minutes:02d}:{secs:02d}"
+        if minutes:
+            return f"{minutes}:{secs:02d}"
+        return f"{secs}s"
 
     @Slot(object)
     def _on_worker_ok(self, res: Any) -> None:
@@ -1414,18 +1461,17 @@ class MainWindow(QtWidgets.QMainWindow):
             dlg.setWindowIcon(QtGui.QIcon(str(_logo_p)))
 
         outer = QtWidgets.QVBoxLayout(dlg)
-        outer.setContentsMargins(18, 18, 18, 14)
-        outer.setSpacing(14)
+        outer.setContentsMargins(22, 20, 22, 14)
+        outer.setSpacing(16)
 
         body_row = QtWidgets.QHBoxLayout()
-        body_row.setSpacing(16)
+        body_row.setSpacing(18)
         body_row.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
 
-        # Left: Mesh2STEP own application icon (logo.png)
         if _logo_p.is_file():
             lbl_ico = QtWidgets.QLabel(dlg)
             dpr = max(1.0, float(dlg.devicePixelRatioF()))
-            px = int(round(56 * dpr))
+            px = int(round(96 * dpr))
             pix = QtGui.QPixmap(str(_logo_p)).scaled(
                 px,
                 px,
@@ -1437,37 +1483,51 @@ class MainWindow(QtWidgets.QMainWindow):
             lbl_ico.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignHCenter)
             body_row.addWidget(lbl_ico, 0, QtCore.Qt.AlignmentFlag.AlignTop)
 
-        # Right: structured rich text info matching reference layout
-        info_html = (
-            f"<div style='line-height:1.5;'>"
-            f"<div style='font-size:10.5pt; font-weight:700; margin-bottom:8px;'>"
-            f"Mesh2STEP 离线三维网格逆向 STEP 工作台 v{MESH2STEP_VERSION}"
-            f"</div>"
-            f"<div style='margin-bottom:8px;'>"
-            f"• 核心引擎：OpenCASCADE ({BACKEND}) 精确解析 B-Rep + 多片双三次 NURBS 有机曲面兜底<br>"
-            f"• 支持格式：STL / OBJ / PLY / OFF / FBX 离线三角网格一键逆向 STEP AP214 (.stp)<br>"
-            f"• 核心能力：解析基元拟合、相交柱面与螺旋管扫掠、装配体实例去重、人物/动物等有机自由曲面拟合、STEP 偏差对比、文件夹并发批量转换。"
-            f"</div>"
-            f"<div style='margin-bottom:8px;'>"
-            f"<b>项目与作者信息：</b><br>"
-            f"• 作者：zly258 (zhangly1403)<br>"
-            f"• 开源仓库：<a href='https://github.com/zly258/mesh2step'>https://github.com/zly258/mesh2step</a><br>"
-            f"• 相关项目：<a href='https://github.com/zly258/SteelStructureSuite'>SteelStructureSuite</a><br>"
-            f"• 联系邮箱：<a href='mailto:zhangly1403@qq.com'>zhangly1403@qq.com</a><br>"
-            f"• 开源协议：GNU General Public License v3.0 (GPL-3.0)<br>"
-            f"• 赞助支持：<a href='https://ifdian.net/a/zhangly1403'>爱发电主页</a>"
-            f"</div>"
-            f"<div>Copyright (c) 2026 zhangly1403 · 欢迎试用与提交 Issue 反馈！</div>"
-            f"</div>"
-        )
-        lbl_info = QtWidgets.QLabel(info_html, dlg)
-        lbl_info.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        lbl_info.setWordWrap(True)
-        lbl_info.setOpenExternalLinks(True)
-        lbl_info.setTextInteractionFlags(
-            QtCore.Qt.TextInteractionFlag.TextBrowserInteraction
-        )
-        body_row.addWidget(lbl_info, 1)
+        text_col = QtWidgets.QVBoxLayout()
+        text_col.setSpacing(10)
+        text_col.setContentsMargins(0, 0, 0, 0)
+
+        title = QtWidgets.QLabel(f"Mesh2STEP 离线三维网格逆向 STEP 工作台 v{MESH2STEP_VERSION}", dlg)
+        title_font = title.font()
+        title_font.setBold(True)
+        title_font.setPointSizeF(title_font.pointSizeF() + 1.0)
+        title.setFont(title_font)
+        title.setWordWrap(True)
+        text_col.addWidget(title)
+
+        def _about_line(html: str) -> QtWidgets.QLabel:
+            lab = QtWidgets.QLabel(html, dlg)
+            lab.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            lab.setWordWrap(True)
+            lab.setOpenExternalLinks(True)
+            lab.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)
+            return lab
+
+        for html in (
+            f"• 核心引擎：OpenCASCADE ({BACKEND}) 精确解析 B-Rep + 多片双三次 NURBS 有机曲面兜底",
+            "• 支持格式：STL / OBJ / PLY / OFF / FBX 离线三角网格一键逆向 STEP AP214 (.stp)",
+            "• 核心能力：解析基元拟合、相交柱面与螺旋管扫掠、装配体实例去重、人物/动物等有机自由曲面拟合、STEP 偏差对比、文件夹并发批量转换。",
+        ):
+            text_col.addWidget(_about_line(html))
+
+        section = QtWidgets.QLabel("项目与作者信息：", dlg)
+        section_font = section.font()
+        section_font.setBold(True)
+        section.setFont(section_font)
+        text_col.addSpacing(6)
+        text_col.addWidget(section)
+        for html in (
+            "• 作者：zly258 (zhangly1403)",
+            "• 开源仓库：<a href='https://github.com/zly258/mesh2step'>https://github.com/zly258/mesh2step</a>",
+            "• 联系邮箱：<a href='mailto:zhangly1403@qq.com'>zhangly1403@qq.com</a>",
+            "• 开源协议：GNU General Public License v3.0 (GPL-3.0)",
+            "• 赞助支持：<a href='https://ifdian.net/a/zhangly1403'>爱发电主页</a>",
+        ):
+            text_col.addWidget(_about_line(html))
+        text_col.addSpacing(4)
+        text_col.addWidget(_about_line("Copyright (c) 2026 zhangly1403 · 欢迎试用与提交 Issue 反馈！"))
+
+        body_row.addLayout(text_col, 1)
         outer.addLayout(body_row)
 
         btn_row = QtWidgets.QHBoxLayout()

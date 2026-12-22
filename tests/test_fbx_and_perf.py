@@ -85,6 +85,21 @@ def _write_minimal_binary_fbx_box(path: Path) -> None:
     path.write_bytes(magic + n_objects + (b"\x00" * 13))
 
 
+def test_fbx_unit_scale_meters_to_mm() -> None:
+    """UnitScaleFactor is centimeters per file unit: 100 means meters → ×1000."""
+    import struct
+
+    from mesh2step.io.fbx_loader import _ascii_unit_scale_to_mm, _binary_unit_scale_to_mm
+
+    raw = b"prefixUnitScaleFactor" + b"\x00" * 8 + b"D" + struct.pack("<d", 100.0)
+    assert _binary_unit_scale_to_mm(raw) == 1000.0
+    skipped = b"OriginalUnitScaleFactor" + b"D" + struct.pack("<d", 1.0)
+    assert _binary_unit_scale_to_mm(skipped) == 1.0
+    text = 'P: "UnitScaleFactor", "double", "Number", "",100'
+    assert _ascii_unit_scale_to_mm(text) == 1000.0
+    assert _ascii_unit_scale_to_mm("no unit here") == 1.0
+
+
 def test_native_binary_fbx_to_step(tmp_path: Path):
     """Real zlib-compressed Binary FBX 7.4 -> native pure-Python parser -> valid Solid STEP."""
     fbx_path = tmp_path / "binary_box.fbx"

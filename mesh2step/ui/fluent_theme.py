@@ -1,4 +1,4 @@
-"""Native OS Qt styling helpers for Mesh2STEP (zero QSS, default platform style)."""
+"""Qt Fusion styling helpers for Mesh2STEP (Fusion style, zero custom QSS)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def ensure_svg_assets() -> Path:
 
 
 def build_fluent_stylesheet() -> str:
-    """Return empty stylesheet: application uses pure default OS native Qt style."""
+    """Return an empty stylesheet. The workbench uses Fusion with no custom QSS."""
     return ""
 
 
@@ -49,7 +49,10 @@ def install_qt_zh_cn_translator(app: QtWidgets.QApplication) -> QtCore.QTranslat
 
 
 def configure_fluent_app(app: QtWidgets.QApplication) -> None:
-    """Keep default OS native Qt style & palette; install zh_CN translations and no-wheel guard."""
+    """Apply the Qt Fusion style with no custom QSS, plus zh_CN and the no-wheel guard."""
+    fusion = QtWidgets.QStyleFactory.create("Fusion")
+    if fusion is not None:
+        app.setStyle(fusion)
     install_qt_zh_cn_translator(app)
     install_no_wheel_guard(app)
 

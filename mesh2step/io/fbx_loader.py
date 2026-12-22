@@ -15,6 +15,46 @@ import trimesh
 _BINARY_MAGIC = b"Kaydara FBX Binary  \x00\x1a\x00"
 
 
+def _fbx_unit_scale_to_mm(factor_cm: float | None) -> float:
+    """Convert an FBX UnitScaleFactor (centimeters per file unit) into millimeters.
+
+    1 → centimeters, 100 → meters, 0.1 → millimeters. Missing or invalid → 1
+    (coordinates are already millimeters, matching the built-in test boxes).
+    """
+    if factor_cm is None or not math.isfinite(factor_cm) or factor_cm <= 0.0:
+        return 1.0
+    return float(factor_cm) * 10.0
+
+
+def _binary_unit_scale_to_mm(data: bytes) -> float:
+    """Read GlobalSettings UnitScaleFactor from a binary FBX, ignoring OriginalUnitScaleFactor."""
+    start = 0
+    key = b"UnitScaleFactor"
+    while True:
+        idx = data.find(key, start)
+        if idx < 0:
+            return 1.0
+        if idx >= 8 and data[idx - 8 : idx] == b"Original":
+            start = idx + len(key)
+            continue
+        window = data[idx : idx + 64]
+        dtype_at = window.find(b"D")
+        if dtype_at < 0 or dtype_at + 9 > len(window):
+            return 1.0
+        factor = struct.unpack_from("<d", window, dtype_at + 1)[0]
+        return _fbx_unit_scale_to_mm(float(factor))
+
+
+def _ascii_unit_scale_to_mm(text: str) -> float:
+    for line in text.splitlines():
+        if "UnitScaleFactor" not in line or "OriginalUnitScaleFactor" in line:
+            continue
+        nums = re.findall(r"[-+]?(?:\d+\.\d*|\d+)(?:[eE][-+]?\d+)?", line)
+        if nums:
+            return _fbx_unit_scale_to_mm(float(nums[-1]))
+    return 1.0
+
+
 def _read_array_prop(data: bytes, offset: int, dtype: str, elem_size: int) -> tuple[np.ndarray, int]:
     arr_len, encoding, comp_len = struct.unpack_from("<III", data, offset)
     offset += 12
@@ -234,7 +274,8 @@ def _load_binary_fbx(data: bytes) -> trimesh.Trimesh:
 
     if not all_v:
         raise ValueError("No triangle mesh geometry found inside binary FBX file.")
-    return trimesh.Trimesh(vertices=np.vstack(all_v), faces=np.vstack(all_f), process=False)
+    scale = _binary_unit_scale_to_mm(data)
+    return trimesh.Trimesh(vertices=np.vstack(all_v) * scale, faces=np.vstack(all_f), process=False)
 
 
 def _extract_braced_blocks(text: str, header_pattern: str) -> list[tuple[re.Match, str]]:
@@ -349,7 +390,8 @@ def _load_ascii_fbx(text: str) -> trimesh.Trimesh:
                 all_f.append(tris + v_off)
                 v_off += len(v_tf)
         if all_v:
-            return trimesh.Trimesh(vertices=np.vstack(all_v), faces=np.vstack(all_f), process=False)
+            scale = _ascii_unit_scale_to_mm(text)
+            return trimesh.Trimesh(vertices=np.vstack(all_v) * scale, faces=np.vstack(all_f), process=False)
 
     # Legacy FBX 6.x ASCII fallback without object IDs
     v_blocks = re.findall(r"Vertices:\s*\*?\d*\s*\{?\s*(?:a:\s*)?([0-9eE.+\-,\s]+?)(?:\n\s*[A-Za-z]|\})", text)
@@ -371,7 +413,8 @@ def _load_ascii_fbx(text: str) -> trimesh.Trimesh:
 
     if not all_v:
         raise ValueError("No triangle mesh geometry found inside ASCII FBX file.")
-    return trimesh.Trimesh(vertices=np.vstack(all_v), faces=np.vstack(all_f), process=False)
+    scale = _ascii_unit_scale_to_mm(text)
+    return trimesh.Trimesh(vertices=np.vstack(all_v) * scale, faces=np.vstack(all_f), process=False)
 
 
 def load_fbx_native(path: str | Path) -> trimesh.Trimesh:
