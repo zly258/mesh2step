@@ -166,8 +166,21 @@ with py7zr.SevenZipFile(out, 'w') as zf:
     }
 }
 
-$SizeMB = [Math]::Round((Get-Item $ArchivePath).Length / 1MB, 2)
-$Sha256 = (Get-FileHash -Algorithm SHA256 $ArchivePath).Hash
+	# Fail closed if conda MKL was traced in again. NumPy/SciPy use the OpenBLAS
+	# copies in numpy.libs / scipy.libs; the full oneAPI set is about 100 MB extra.
+	$mklHits = @(Get-ChildItem -Path $AppDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+		$_.Name -match '^(mkl_|libiomp|impi\.dll)'
+	})
+	if ($mklHits.Count -gt 0) {
+		$shown = ($mklHits | Select-Object -First 8 | ForEach-Object { $_.Name }) -join ', '
+		throw "打包混入了 Intel MKL（$shown）。这些库不应进入发行包，见 packaging/mesh2step.spec 的 _DROP_BINARY_PREFIXES。"
+	}
+
+	$SizeMB = [Math]::Round((Get-Item $ArchivePath).Length / 1MB, 2)
+	if ($SizeMB -gt 140) {
+		throw "7z 体积 $SizeMB MB 超过 140 MB 上限。v3.6–v3.10 约为 94 MB；体积暴涨通常表示又打进了整套 MKL。"
+	}
+	$Sha256 = (Get-FileHash -Algorithm SHA256 $ArchivePath).Hash
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Green

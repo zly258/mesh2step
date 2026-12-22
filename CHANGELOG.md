@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.0.1] - 2026-12-22
+
+### Fixed
+- Windows 安装包不再打入 conda 的整套 Intel MKL。NumPy/SciPy 继续使用自带 OpenBLAS。`package.ps1` 若发现 `mkl_*.dll`，或 7z 超过 140 MB，会直接失败。v4.0.0 的包因此从 197 MB 回到与 v3.10 相近的体积。
+
 ## [4.0.0] - 2026-12-22
 
 ### Added

@@ -67,7 +67,7 @@ def _make_grid_mesh(nx: int = 24, ny: int = 24, scale: float = 100.0) -> tuple[M
 
 
 def test_version_is_380():
-    assert __version__ == "4.0.0"
+    assert __version__ == "4.0.1"
 
 
 def test_ascii_temp_path_unicode_roundtrip(tmp_path: Path):

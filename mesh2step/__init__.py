@@ -1,4 +1,4 @@
-"""Mesh2STEP v4.0.0 — Offline 3D triangle mesh to editable STEP AP214/AP242 reverse engineering engine."""
+"""Mesh2STEP v4.0.1 — Offline 3D triangle mesh to editable STEP AP214/AP242 reverse engineering engine."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .core.types import (
     ReconstructionReport,
 )
 
-__version__ = "4.0.0"
+__version__ = "4.0.1"
 
 __all__ = [
     "__version__",

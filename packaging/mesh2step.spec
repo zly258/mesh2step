@@ -250,6 +250,15 @@ _DROP_BINARY_PREFIXES = (
     "libtkqadraw",
     "libtkxsdraw",
     "libtkivtkdraw",
+    # Conda Library\bin Intel oneAPI MKL. NumPy/SciPy already ship OpenBLAS
+    # under numpy.libs and scipy.libs. Collecting MKL pulls every CPU kernel
+    # (def/mc3/avx2/avx512/avx10), both thread runtimes, and ScaLAPACK, and
+    # roughly doubles the 7z (v4.0.0 was 197 MB versus ~94 MB).
+    "mkl_",
+    "mkl-",
+    "libiomp",
+    "impi.dll",
+    "impi.",
     # Unused Qt & software OpenGL rasterizer DLLs
     "qt6webengine",
     "qt6qml",
