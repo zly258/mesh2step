@@ -229,6 +229,7 @@ def export_step(
     use_xde: bool = True,
     export_style: str = "single_solid",
     step_schema: str = "AP214",
+    prebuilt_xde_groups: list[tuple[TopoDS_Shape, list]] | None = None,
 ) -> None:
     """Export TopoDS_Shape to strict standard STEP AP214 (.stp) in millimeters (Windows Unicode-path safe).
 
@@ -262,6 +263,17 @@ def export_step(
                 specs = _decompose_shape_to_editable_xde_specs(clean_shape)
                 if len(specs) >= 2:
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable", step_schema=step_schema)
+                    return
+
+            if prebuilt_xde_groups and export_style != "editable_regions":
+                specs = []
+                for proto_shape, trsf_list in prebuilt_xde_groups:
+                    sem_name, cat_key = infer_component_semantics(proto_shape)
+                    color = CATEGORY_COLORS.get(cat_key, CATEGORY_COLORS["freeform"])
+                    inst_trfs = trsf_list if len(trsf_list) > 1 else None
+                    specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=inst_trfs))
+                if specs:
+                    export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
                     return
 
             if export_style == "split_bodies" or clean_shape.ShapeType() == TopAbs_COMPOUND:

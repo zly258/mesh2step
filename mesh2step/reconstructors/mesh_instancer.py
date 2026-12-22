@@ -51,6 +51,9 @@ for _p in (
                     _M[2] *= _s2
                     _OCTAHEDRAL_PERMS.append(_M)
 
+_RH_SIGNS_ARR: np.ndarray = np.asarray(_RH_SIGNS, dtype=np.float64)
+_OCTAHEDRAL_PERMS_ARR: np.ndarray = np.stack(_OCTAHEDRAL_PERMS, axis=0)
+
 
 @dataclass
 class ComponentPrototypeGroup:
@@ -78,6 +81,8 @@ class _ComponentRecord:
     evecs: np.ndarray  # (3, 3) right-handed columns
     region_ids: list[int]
     kdtree: cKDTree | None = None
+    _axisym_ref: tuple[int, np.ndarray, float, float, np.ndarray] | None = None
+    _axisym_ref_computed: bool = False
 
     @property
     def fingerprint(self) -> tuple[int, int, float, tuple[float, float, float]]:
@@ -219,26 +224,17 @@ def _min_area_2d_obb_angle(pts_2d: np.ndarray) -> tuple[float, float, float]:
     edges = np.roll(hull_pts, -1, axis=0) - hull_pts
     angles = np.arctan2(edges[:, 1], edges[:, 0])
 
-    best_area = float("inf")
-    best_theta = 0.0
-    best_du = 0.0
-    best_dv = 0.0
-
-    for theta in angles:
-        c = float(np.cos(-theta))
-        s = float(np.sin(-theta))
-        rot_x = hull_pts[:, 0] * c - hull_pts[:, 1] * s
-        rot_y = hull_pts[:, 0] * s + hull_pts[:, 1] * c
-        du = float(rot_x.max() - rot_x.min())
-        dv = float(rot_y.max() - rot_y.min())
-        area = du * dv
-        if area < best_area:
-            best_area = area
-            best_theta = float(theta)
-            best_du = du
-            best_dv = dv
-
-    return best_theta, best_du, best_dv
+    c = np.cos(-angles)
+    s = np.sin(-angles)
+    hx = hull_pts[:, 0]
+    hy = hull_pts[:, 1]
+    rot_x = np.outer(c, hx) - np.outer(s, hy)
+    rot_y = np.outer(s, hx) + np.outer(c, hy)
+    du = rot_x.max(axis=1) - rot_x.min(axis=1)
+    dv = rot_y.max(axis=1) - rot_y.min(axis=1)
+    areas = du * dv
+    best_i = int(np.argmin(areas))
+    return float(angles[best_i]), float(du[best_i]), float(dv[best_i])
 
 
 def _compute_surface_pca(
@@ -322,6 +318,110 @@ def _compute_surface_pca(
     return centroid, evals, evecs, total_area, (dims[0], dims[1], dims[2])
 
 
+def compute_component_record_from_vf(
+    comp_id: int,
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    region_ids: list[int] | None = None,
+) -> _ComponentRecord:
+    """Build a _ComponentRecord directly from (vertices, faces) without trimesh/MeshData overhead."""
+    verts = np.ascontiguousarray(vertices, dtype=np.float64)
+    f_idx = np.ascontiguousarray(faces, dtype=np.int64)
+    n_faces = len(f_idx)
+    f_arr = np.arange(n_faces, dtype=np.int64)
+
+    a = verts[f_idx[:, 0]]
+    b = verts[f_idx[:, 1]]
+    c = verts[f_idx[:, 2]]
+    e1 = b - a
+    e2 = c - a
+    cx = e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1]
+    cy = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
+    cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    areas = 0.5 * np.sqrt(cx * cx + cy * cy + cz * cz)
+    total_area = float(np.sum(areas))
+
+    if total_area > 1e-12:
+        m = (a + b + c) / 3.0
+        w = areas / total_area
+        centroid = np.einsum("f,fi->i", w, m)
+        da = a - centroid
+        db = b - centroid
+        dc = c - centroid
+        dm = m - centroid
+        cov = (
+            (
+                np.einsum("f,fi,fj->ij", w, da, da)
+                + np.einsum("f,fi,fj->ij", w, db, db)
+                + np.einsum("f,fi,fj->ij", w, dc, dc)
+            )
+            / 12.0
+            + 0.75 * np.einsum("f,fi,fj->ij", w, dm, dm)
+        )
+    else:
+        centroid = verts.mean(axis=0)
+        centered = verts - centroid
+        cov = (centered.T @ centered) / max(len(verts), 1)
+
+    cov = 0.5 * (cov + cov.T)
+    evals, evecs = np.linalg.eigh(cov)
+    if np.linalg.det(evecs) < 0.0:
+        evecs[:, 0] *= -1.0
+
+    max_ev = max(float(evals[2]), 1e-12)
+    rel_01 = abs(float(evals[1] - evals[0])) / max_ev
+    rel_12 = abs(float(evals[2] - evals[1])) / max_ev
+
+    centered_v = verts - centroid
+    proj = centered_v @ evecs
+
+    if rel_01 < 0.02 and rel_12 >= 0.02:
+        theta, du, dv = _min_area_2d_obb_angle(proj[:, :2])
+        c_t, s_t = float(np.cos(theta)), float(np.sin(theta))
+        e0_new = c_t * evecs[:, 0] + s_t * evecs[:, 1]
+        e1_new = -s_t * evecs[:, 0] + c_t * evecs[:, 1]
+        evecs[:, 0] = e0_new
+        evecs[:, 1] = e1_new
+        d2 = float(proj[:, 2].max() - proj[:, 2].min())
+        dims = sorted((du, dv, d2))
+    elif rel_12 < 0.02 and rel_01 >= 0.02:
+        theta, du, dv = _min_area_2d_obb_angle(proj[:, 1:3])
+        c_t, s_t = float(np.cos(theta)), float(np.sin(theta))
+        e1_new = c_t * evecs[:, 1] + s_t * evecs[:, 2]
+        e2_new = -s_t * evecs[:, 1] + c_t * evecs[:, 2]
+        evecs[:, 1] = e1_new
+        evecs[:, 2] = e2_new
+        d0 = float(proj[:, 0].max() - proj[:, 0].min())
+        dims = sorted((d0, du, dv))
+    else:
+        span = proj.max(axis=0) - proj.min(axis=0)
+        dims = sorted((float(span[0]), float(span[1]), float(span[2])))
+
+    if np.linalg.det(evecs) < 0.0:
+        evecs[:, 0] *= -1.0
+
+    if len(verts) > 2048:
+        step = max(1, len(verts) // 2048)
+        sample_v = np.ascontiguousarray(verts[::step][:2048], dtype=np.float64)
+    else:
+        sample_v = verts
+
+    return _ComponentRecord(
+        comp_id=comp_id,
+        face_indices=f_arr,
+        vertices=verts,
+        sample_vertices=sample_v,
+        n_verts=len(verts),
+        n_faces=n_faces,
+        area=total_area,
+        sorted_obb_dims=(dims[0], dims[1], dims[2]),
+        centroid=centroid,
+        evals=evals,
+        evecs=evecs,
+        region_ids=list(region_ids) if region_ids is not None else [],
+    )
+
+
 def _fingerprints_compatible(
     rec_a: _ComponentRecord,
     rec_b: _ComponentRecord,
@@ -355,11 +455,149 @@ def _rotation_from_axes(
     r_q: np.ndarray,
 ) -> np.ndarray:
     """Build proper rotation R mapping right-handed frame (u_p, r_p, u_p x r_p) to (u_q, r_q, u_q x r_q)."""
-    w_p = np.cross(u_p, r_p)
-    w_q = np.cross(u_q, r_q)
-    F_p = np.column_stack((u_p, r_p, w_p))
-    F_q = np.column_stack((u_q, r_q, w_q))
+    # Direct 3D cross products avoid NumPy 2.x np.cross / column_stack Python dispatch overhead
+    F_p = np.empty((3, 3), dtype=np.float64)
+    F_p[:, 0] = u_p
+    F_p[:, 1] = r_p
+    F_p[0, 2] = u_p[1] * r_p[2] - u_p[2] * r_p[1]
+    F_p[1, 2] = u_p[2] * r_p[0] - u_p[0] * r_p[2]
+    F_p[2, 2] = u_p[0] * r_p[1] - u_p[1] * r_p[0]
+
+    F_q = np.empty((3, 3), dtype=np.float64)
+    F_q[:, 0] = u_q
+    F_q[:, 1] = r_q
+    F_q[0, 2] = u_q[1] * r_q[2] - u_q[2] * r_q[1]
+    F_q[1, 2] = u_q[2] * r_q[0] - u_q[0] * r_q[2]
+    F_q[2, 2] = u_q[0] * r_q[1] - u_q[1] * r_q[0]
     return F_q @ F_p.T
+
+
+def _rotations_from_axes_batch(
+    u_p: np.ndarray,
+    r_p: np.ndarray,
+    u_q: np.ndarray,
+    r_q_batch: np.ndarray,
+) -> np.ndarray:
+    """Vectorized batch rotation builder returning shape (K, 3, 3) for K roll directions r_q_batch (K, 3)."""
+    k = len(r_q_batch)
+    F_p_T = np.empty((3, 3), dtype=np.float64)
+    F_p_T[0, :] = u_p
+    F_p_T[1, :] = r_p
+    F_p_T[2, 0] = u_p[1] * r_p[2] - u_p[2] * r_p[1]
+    F_p_T[2, 1] = u_p[2] * r_p[0] - u_p[0] * r_p[2]
+    F_p_T[2, 2] = u_p[0] * r_p[1] - u_p[1] * r_p[0]
+
+    F_q = np.empty((k, 3, 3), dtype=np.float64)
+    F_q[:, :, 0] = u_q[None, :]
+    F_q[:, :, 1] = r_q_batch
+    F_q[:, 0, 2] = u_q[1] * r_q_batch[:, 2] - u_q[2] * r_q_batch[:, 1]
+    F_q[:, 1, 2] = u_q[2] * r_q_batch[:, 0] - u_q[0] * r_q_batch[:, 2]
+    F_q[:, 2, 2] = u_q[0] * r_q_batch[:, 1] - u_q[1] * r_q_batch[:, 0]
+    return F_q @ F_p_T
+
+
+def _get_proto_axisym_ref(
+    proto: _ComponentRecord,
+    unique_idx: int,
+) -> tuple[int, np.ndarray, float, float, np.ndarray] | None:
+    """Lazily compute and cache the prototype's farthest off-axis roll reference vertex."""
+    if proto._axisym_ref_computed:
+        return proto._axisym_ref
+    proto._axisym_ref_computed = True
+    u_p = proto.evecs[:, unique_idx]
+    dp = proto.vertices - proto.centroid
+    proj_p = dp @ u_p
+    perp_p = dp - proj_p[:, None] * u_p[None, :]
+    r_p_sq = np.einsum("ij,ij->i", perp_p, perp_p)
+    best_idx = int(np.argmax(r_p_sq))
+    ref_r = float(np.sqrt(r_p_sq[best_idx]))
+    if ref_r > 1e-4:
+        ref_proj = float(proj_p[best_idx])
+        ref_dir_p = perp_p[best_idx] / ref_r
+        proto._axisym_ref = (unique_idx, u_p, ref_r, ref_proj, ref_dir_p)
+    else:
+        proto._axisym_ref = None
+    return proto._axisym_ref
+
+
+def _generate_primary_candidates(
+    proto: _ComponentRecord,
+    inst: _ComponentRecord,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Generate the 4 standard right-handed PCA principal-frame sign alignments."""
+    V_p_T = proto.evecs.T
+    V_q = inst.evecs
+    c_p = proto.centroid
+    c_q = inst.centroid
+
+    # Vectorized (4, 3, 3) rotations and (4, 3) translations
+    V_q_signed = V_q[None, :, :] * _RH_SIGNS_ARR[:, None, :]
+    R_batch = V_q_signed @ V_p_T
+    t_batch = c_q[None, :] - np.einsum("kij,j->ki", R_batch, c_p)
+    return [(R_batch[k], t_batch[k]) for k in range(4)]
+
+
+def _generate_degenerate_candidates(
+    proto: _ComponentRecord,
+    inst: _ComponentRecord,
+    tol_mm: float,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Generate octahedral or axisymmetric roll candidates for degenerate PCA eigenvalues."""
+    V_p = proto.evecs
+    V_q = inst.evecs
+    c_p = proto.centroid
+    c_q = inst.centroid
+
+    max_ev = max(float(proto.evals[2]), 1e-12)
+    rel_01 = abs(float(proto.evals[1] - proto.evals[0])) / max_ev
+    rel_12 = abs(float(proto.evals[2] - proto.evals[1])) / max_ev
+
+    if rel_01 < 0.03 and rel_12 < 0.03:
+        # Triply-degenerate (cube, sphere, etc.): vectorized 24 proper axis permutations
+        R_batch = (V_q @ _OCTAHEDRAL_PERMS_ARR) @ V_p.T
+        t_batch = c_q[None, :] - np.einsum("kij,j->ki", R_batch, c_p)
+        return [(R_batch[k], t_batch[k]) for k in range(len(R_batch))]
+
+    unique_idx: int | None = None
+    if rel_01 < 0.03 and rel_12 >= 0.03:
+        unique_idx = 2
+    elif rel_12 < 0.03 and rel_01 >= 0.03:
+        unique_idx = 0
+
+    if unique_idx is None:
+        return []
+
+    ref = _get_proto_axisym_ref(proto, unique_idx)
+    if ref is None:
+        return []
+    _, u_p, ref_r, ref_proj, ref_dir_p = ref
+
+    u_q = V_q[:, unique_idx]
+    dq = inst.vertices - c_q
+    proj_q_base = dq @ u_q
+    perp_q_base = dq - proj_q_base[:, None] * u_q[None, :]
+    r_q_norms = np.sqrt(np.einsum("ij,ij->i", perp_q_base, perp_q_base))
+
+    match_tol = max(2.0 * tol_mm, 0.02 * max(proto.sorted_obb_dims[2], 1.0))
+    r_mask = (np.abs(r_q_norms - ref_r) <= match_tol) & (r_q_norms >= 1e-6)
+
+    candidates: list[tuple[np.ndarray, np.ndarray]] = []
+    for sign in (1.0, -1.0):
+        u_q_s = u_q * sign
+        proj_q = proj_q_base * sign
+        match_indices = np.flatnonzero(r_mask & (np.abs(proj_q - ref_proj) <= match_tol))
+        if len(match_indices) == 0:
+            continue
+        if len(match_indices) > 16:
+            step = max(1, len(match_indices) // 16)
+            match_indices = match_indices[::step][:16]
+        r_q_dirs = perp_q_base[match_indices] / r_q_norms[match_indices, None]
+        R_batch = _rotations_from_axes_batch(u_p, ref_dir_p, u_q_s, r_q_dirs)
+        t_batch = c_q[None, :] - np.einsum("kij,j->ki", R_batch, c_p)
+        for k in range(len(R_batch)):
+            candidates.append((R_batch[k], t_batch[k]))
+
+    return candidates
 
 
 def _generate_candidate_transforms(
@@ -368,82 +606,8 @@ def _generate_candidate_transforms(
     tol_mm: float,
 ) -> list[tuple[np.ndarray, np.ndarray]]:
     """Enumerate 4 right-handed PCA sign alignments, plus degenerate-eigenvalue roll candidates."""
-    V_p = proto.evecs
-    V_q = inst.evecs
-    c_p = proto.centroid
-    c_q = inst.centroid
-
-    candidates: list[tuple[np.ndarray, np.ndarray]] = []
-
-    # 1. Standard 4 right-handed PCA principal-frame sign alignments
-    for s0, s1, s2 in _RH_SIGNS:
-        V_q_signed = V_q * np.array([s0, s1, s2], dtype=np.float64)[None, :]
-        R = V_q_signed @ V_p.T
-        t = c_q - R @ c_p
-        candidates.append((R, t))
-
-    # 2. Check for degenerate eigenvalues (axisymmetry or 3-fold/cubic symmetry)
-    max_ev = max(float(proto.evals[2]), 1e-12)
-    rel_01 = abs(float(proto.evals[1] - proto.evals[0])) / max_ev
-    rel_12 = abs(float(proto.evals[2] - proto.evals[1])) / max_ev
-
-    if rel_01 < 0.03 and rel_12 < 0.03:
-        # Triply-degenerate (cube, sphere, etc.): test all 24 proper axis permutations
-        for M in _OCTAHEDRAL_PERMS:
-            R = V_q @ M @ V_p.T
-            t = c_q - R @ c_p
-            candidates.append((R, t))
-        return candidates
-
-    unique_idx: int | None = None
-    if rel_01 < 0.03 and rel_12 >= 0.03:
-        unique_idx = 2
-    elif rel_12 < 0.03 and rel_01 >= 0.03:
-        unique_idx = 0
-
-    if unique_idx is not None:
-        u_p = V_p[:, unique_idx]
-        u_q = V_q[:, unique_idx]
-
-        # Find farthest off-axis vertex on prototype to lock roll around unique axis
-        dp = proto.vertices - c_p
-        proj_p = dp @ u_p
-        perp_p = dp - proj_p[:, None] * u_p[None, :]
-        r_p_norms = np.linalg.norm(perp_p, axis=1)
-        best_idx = int(np.argmax(r_p_norms))
-        ref_r = float(r_p_norms[best_idx])
-        ref_proj = float(proj_p[best_idx])
-
-        if ref_r > 1e-4:
-            ref_dir_p = perp_p[best_idx] / ref_r
-
-            dq = inst.vertices - c_q
-            proj_q_base = dq @ u_q
-            perp_q_base = dq - proj_q_base[:, None] * u_q[None, :]
-            r_q_norms = np.linalg.norm(perp_q_base, axis=1)
-
-            match_tol = max(2.0 * tol_mm, 0.02 * max(proto.sorted_obb_dims[2], 1.0))
-
-            for sign in (1.0, -1.0):
-                u_q_s = u_q * sign
-                proj_q = proj_q_base * sign
-                mask = (np.abs(r_q_norms - ref_r) <= match_tol) & (
-                    np.abs(proj_q - ref_proj) <= match_tol
-                )
-                match_indices = np.flatnonzero(mask)
-                if len(match_indices) > 16:
-                    # Subsample evenly around the roll circle
-                    step = max(1, len(match_indices) // 16)
-                    match_indices = match_indices[::step][:16]
-                for qi in match_indices:
-                    rn = float(r_q_norms[qi])
-                    if rn < 1e-6:
-                        continue
-                    ref_dir_q = perp_q_base[qi] / rn
-                    R = _rotation_from_axes(u_p, ref_dir_p, u_q_s, ref_dir_q)
-                    t = c_q - R @ c_p
-                    candidates.append((R, t))
-
+    candidates = _generate_primary_candidates(proto, inst)
+    candidates.extend(_generate_degenerate_candidates(proto, inst, tol_mm))
     return candidates
 
 
@@ -458,6 +622,8 @@ def _kabsch_refine(
     """Refine rigid transform (R, t) with iterative nearest-neighbor Kabsch SVD (det(R) == +1)."""
     R = R_init.copy()
     t = t_init.copy()
+    c_p = P_sub.mean(axis=0)
+    P_centered_T = (P_sub - c_p).T
 
     for _ in range(max_iters):
         P_cur = P_sub @ R.T + t[None, :]
@@ -466,9 +632,8 @@ def _kabsch_refine(
             break
 
         Q_match = Q_all[idx]
-        c_p = P_sub.mean(axis=0)
         c_q = Q_match.mean(axis=0)
-        H = (P_sub - c_p).T @ (Q_match - c_q)
+        H = P_centered_T @ (Q_match - c_q)
 
         U, _, Vt = np.linalg.svd(H)
         R_new = Vt.T @ U.T
@@ -513,17 +678,37 @@ def _align_components(
     tol_mm: float,
 ) -> tuple[np.ndarray, np.ndarray, float] | None:
     """Attempt rigid alignment from proto -> inst; return (R, t, max_err_mm) if <= tol_mm."""
-    candidates = _generate_candidate_transforms(proto, inst, tol_mm)
     tree_q = inst.get_tree()
-
-    # Score candidates quickly by initial mean/max distance on sample vertices
-    scored: list[tuple[float, np.ndarray, np.ndarray]] = []
     P_sub = proto.sample_vertices
-    for R0, t0 in candidates:
+    scored: list[tuple[float, np.ndarray, np.ndarray]] = []
+
+    # Stage 1: Test the 4 primary PCA sign alignments first and short-circuit on match
+    primary = _generate_primary_candidates(proto, inst)
+    for R0, t0 in primary:
         d0, _ = tree_q.query(P_sub @ R0.T + t0[None, :])
         max_d0 = float(np.max(d0))
         if max_d0 <= tol_mm * 0.5:
-            # Already tightly aligned; refine immediately and check
+            R_ref, t_ref = _kabsch_refine(P_sub, inst.vertices, tree_q, R0, t0, max_iters=6)
+            err = _verify_bidirectional_error(proto, inst, R_ref, t_ref)
+            if err <= tol_mm:
+                return R_ref, t_ref, err
+        scored.append((float(np.mean(d0)), R0, t0))
+
+    # Try refining the best primary candidate if already close before generating roll candidates
+    scored.sort(key=lambda item: item[0])
+    if scored and scored[0][0] <= tol_mm * 2.0:
+        _, R0, t0 = scored[0]
+        R_ref, t_ref = _kabsch_refine(P_sub, inst.vertices, tree_q, R0, t0, max_iters=12)
+        err = _verify_bidirectional_error(proto, inst, R_ref, t_ref)
+        if err <= tol_mm:
+            return R_ref, t_ref, err
+
+    # Stage 2: Enumerate degenerate-eigenvalue (octahedral / axisymmetric roll) candidates
+    degenerate = _generate_degenerate_candidates(proto, inst, tol_mm)
+    for R0, t0 in degenerate:
+        d0, _ = tree_q.query(P_sub @ R0.T + t0[None, :])
+        max_d0 = float(np.max(d0))
+        if max_d0 <= tol_mm * 0.5:
             R_ref, t_ref = _kabsch_refine(P_sub, inst.vertices, tree_q, R0, t0, max_iters=6)
             err = _verify_bidirectional_error(proto, inst, R_ref, t_ref)
             if err <= tol_mm:

@@ -72,26 +72,104 @@ def _parse_stl_triangles_fast(path: Path) -> np.ndarray | None:
     return flat.reshape(-1, 3, 3)
 
 
-def _build_meshdata_from_triangles_fast(
-    tris: np.ndarray, cfg: PipelineConfig
-) -> MeshData | None:
-    """Convert raw (N, 3, 3) triangles to MeshData matching trimesh preprocessing, or None to fallback."""
-    if tris.ndim != 3 or tris.shape[1:] != (3, 3) or len(tris) == 0:
-        return None
-
-    # 1. Vertex welding matching trimesh.merge_vertices() (~1e-7 mm quantization)
-    flat = np.ascontiguousarray(tris.reshape(-1, 3), dtype=np.float64)
+def _weld_vertices_fast(
+    vertices: np.ndarray, faces: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Weld coincident vertices at ~1e-7 mm quantization preserving first-occurrence order."""
+    flat = np.ascontiguousarray(vertices, dtype=np.float64)
     quant = np.ascontiguousarray(np.round(flat * 1e7).astype(np.int64))
     quant_view = quant.view(np.dtype((np.void, quant.dtype.itemsize * 3))).ravel()
     _, first_idx, inv = np.unique(quant_view, return_index=True, return_inverse=True)
-    # Preserve first-occurrence vertex order to match trimesh.merge_vertices() deterministically
     order_first = np.argsort(first_idx)
     inv_remap = np.empty_like(order_first)
     inv_remap[order_first] = np.arange(len(order_first), dtype=order_first.dtype)
-    vertices = np.ascontiguousarray(flat[first_idx[order_first]], dtype=np.float64)
-    faces = inv_remap[inv].reshape(-1, 3).astype(np.int64, copy=False)
+    new_verts = np.ascontiguousarray(flat[first_idx[order_first]], dtype=np.float64)
+    if faces is None:
+        new_faces = inv_remap[inv].reshape(-1, 3).astype(np.int64, copy=False)
+    else:
+        new_faces = inv_remap[inv[faces]].astype(np.int64, copy=False)
+    return new_verts, new_faces
 
-    # 2. Remove degenerate / zero-area faces and unreferenced vertices
+
+def _fix_winding_manifold(
+    faces: np.ndarray,
+    f0: np.ndarray,
+    f1: np.ndarray,
+    same_dir: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray | None, bool]:
+    """Repair inconsistent face winding on an orientable manifold mesh via BFS parity propagation.
+
+    Returns ``(fixed_faces, flip_mask, is_orientable)``.
+    """
+    if not np.any(same_dir):
+        return faces, None, True
+
+    n_f = len(faces)
+    # Build compact CSR-like undirected adjacency list over faces
+    src = np.concatenate((f0, f1))
+    dst = np.concatenate((f1, f0))
+    sd = np.concatenate((same_dir, same_dir))
+
+    order = np.argsort(src, kind="quicksort")
+    src_s = src[order]
+    dst_s = dst[order].tolist()
+    sd_s = sd[order].tolist()
+
+    counts = np.bincount(src_s, minlength=n_f)
+    offsets = np.empty(n_f + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(counts, out=offsets[1:])
+    offsets_list = offsets.tolist()
+
+    parity = [-1] * n_f
+    for start in range(n_f):
+        if parity[start] != -1:
+            continue
+        parity[start] = 0
+        stack = [start]
+        while stack:
+            cur = stack.pop()
+            cur_p = parity[cur]
+            for idx in range(offsets_list[cur], offsets_list[cur + 1]):
+                nb = dst_s[idx]
+                req_p = cur_p ^ (1 if sd_s[idx] else 0)
+                nb_p = parity[nb]
+                if nb_p == -1:
+                    parity[nb] = req_p
+                    stack.append(nb)
+                elif nb_p != req_p:
+                    return faces, None, False
+
+    flip_mask = np.asarray(parity, dtype=np.int8) == 1
+    if not np.any(flip_mask):
+        return faces, None, True
+    out_faces = faces.copy()
+    out_faces[flip_mask] = out_faces[flip_mask][:, [0, 2, 1]]
+    return out_faces, flip_mask, True
+
+
+def _build_meshdata_from_vf_fast(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    cfg: PipelineConfig,
+    weld: bool = False,
+) -> MeshData | None:
+    """Convert (vertices, faces) into MeshData using pure-NumPy topology & winding repair.
+
+    Returns None when fallback to trimesh is required (non-manifold edges, non-orientable
+    surfaces, open mesh needing hole filling, or denoising/spike removal enabled).
+    """
+    if cfg.enable_denoising or cfg.enable_spike_removal:
+        return None
+    if len(faces) == 0 or len(vertices) < 3:
+        return None
+
+    vertices = np.ascontiguousarray(vertices, dtype=np.float64)
+    faces = np.ascontiguousarray(faces, dtype=np.int64)
+    if weld:
+        vertices, faces = _weld_vertices_fast(vertices, faces)
+
+    # 1. Remove degenerate / zero-area faces and unreferenced vertices
     v0 = vertices[faces[:, 0]]
     v1 = vertices[faces[:, 1]]
     v2 = vertices[faces[:, 2]]
@@ -115,7 +193,7 @@ def _build_meshdata_from_triangles_fast(
     if n_f == 0 or n_v < 3:
         return None
 
-    # 3. Half-edge topology, manifoldness, winding consistency & watertightness
+    # 2. Half-edge topology, manifoldness, winding consistency & watertightness
     e_a = np.concatenate((faces[:, 0], faces[:, 1], faces[:, 2]))
     e_b = np.concatenate((faces[:, 1], faces[:, 2], faces[:, 0]))
     f_id = np.tile(np.arange(n_f, dtype=np.int64), 3)
@@ -151,16 +229,23 @@ def _build_meshdata_from_triangles_fast(
         pair_starts = starts[:-1][pair_mask]
         idx0 = order[pair_starts]
         idx1 = order[pair_starts + 1]
-        # Inconsistent face winding across shared edge -> fallback to trimesh.repair.fix_winding
-        if np.any(is_fwd[idx0] == is_fwd[idx1]):
-            return None
-        face_adjacency = np.column_stack((f_id[idx0], f_id[idx1])).astype(np.int64, copy=False)
+        adj_f0 = f_id[idx0]
+        adj_f1 = f_id[idx1]
+        same_dir = is_fwd[idx0] == is_fwd[idx1]
+        if np.any(same_dir):
+            faces, flip_mask, ok = _fix_winding_manifold(faces, adj_f0, adj_f1, same_dir)
+            if not ok:
+                return None
+            if flip_mask is not None:
+                cross = cross.copy()
+                cross[flip_mask] = -cross[flip_mask]
+        face_adjacency = np.column_stack((adj_f0, adj_f1)).astype(np.int64, copy=False)
         face_adjacency_edges = np.column_stack((lo[idx0], hi[idx0])).astype(np.int64, copy=False)
     else:
         face_adjacency = np.empty((0, 2), dtype=np.int64)
         face_adjacency_edges = np.empty((0, 2), dtype=np.int64)
 
-    # 4. Outward normal orientation check via signed volume (matches trimesh.repair.fix_normals)
+    # 3. Outward normal orientation check via signed volume (matches trimesh.repair.fix_normals)
     if is_watertight:
         v0 = vertices[faces[:, 0]]
         v1 = vertices[faces[:, 1]]
@@ -202,6 +287,111 @@ def _build_meshdata_from_triangles_fast(
         bbox_diag=bbox_diag,
         is_watertight=is_watertight,
     )
+
+
+def _weld_and_split_stl_components_fast(
+    path: Path,
+) -> list[tuple[np.ndarray, np.ndarray]] | None:
+    """Fast pure-NumPy/SciPy STL loader + vertex welder + edge-adjacency component splitter.
+
+    Handles multi-body soups with touching/coplanar faces (non-manifold shared edges with
+    count > 2) cleanly by splitting on manifold face adjacency (edge count == 2), matching
+    ``trimesh.graph.split(only_watertight=False, repair=False)`` without importing trimesh
+    or requiring networkx.
+    """
+    if path.suffix.lower() != ".stl":
+        return None
+    try:
+        tris = _parse_stl_triangles_fast(path)
+        if tris is None or len(tris) == 0:
+            return None
+
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+
+        vertices, faces = _weld_vertices_fast(tris.reshape(-1, 3))
+        if len(faces) == 0 or len(vertices) < 3:
+            return None
+
+        # Remove zero-area degenerate faces before splitting
+        v0 = vertices[faces[:, 0]]
+        v1 = vertices[faces[:, 1]]
+        v2 = vertices[faces[:, 2]]
+        e1 = v1 - v0
+        e2 = v2 - v0
+        cx = e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1]
+        cy = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
+        cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        area_sq = 0.25 * (cx * cx + cy * cy + cz * cz)
+        valid_mask = area_sq > 1e-20
+        if not np.all(valid_mask):
+            faces = faces[valid_mask]
+            if len(faces) == 0:
+                return None
+
+        n_f = len(faces)
+        n_v = len(vertices)
+        e_a = np.concatenate((faces[:, 0], faces[:, 1], faces[:, 2]))
+        e_b = np.concatenate((faces[:, 1], faces[:, 2], faces[:, 0]))
+        f_id = np.tile(np.arange(n_f, dtype=np.int64), 3)
+        lo = np.minimum(e_a, e_b)
+        hi = np.maximum(e_a, e_b)
+        keys = lo * (n_v + 1) + hi
+
+        order = np.argsort(keys, kind="quicksort")
+        ks = keys[order]
+        change = np.empty(ks.size + 1, dtype=bool)
+        change[0] = True
+        change[-1] = True
+        if ks.size > 1:
+            change[1:-1] = ks[1:] != ks[:-1]
+        starts = np.flatnonzero(change)
+        counts = np.diff(starts)
+
+        pair_mask = counts == 2
+        if np.any(pair_mask):
+            pair_starts = starts[:-1][pair_mask]
+            f0 = f_id[order[pair_starts]]
+            f1 = f_id[order[pair_starts + 1]]
+            adj = coo_matrix(
+                (np.ones(len(f0), dtype=np.int8), (f0, f1)),
+                shape=(n_f, n_f),
+            )
+            n_comp, labels = connected_components(adj, directed=False)
+        else:
+            n_comp = n_f
+            labels = np.arange(n_f, dtype=np.int32)
+
+        comp_order = np.argsort(labels, kind="mergesort")
+        sorted_labels = labels[comp_order]
+        c_change = np.empty(n_f + 1, dtype=bool)
+        c_change[0] = True
+        c_change[-1] = True
+        if n_f > 1:
+            c_change[1:-1] = sorted_labels[1:] != sorted_labels[:-1]
+        c_starts = np.flatnonzero(c_change)
+
+        components: list[tuple[np.ndarray, np.ndarray]] = []
+        for ci in range(n_comp):
+            f_slice = comp_order[c_starts[ci] : c_starts[ci + 1]]
+            cf = faces[f_slice]
+            used_v, new_inv = np.unique(cf.ravel(), return_inverse=True)
+            c_verts = np.ascontiguousarray(vertices[used_v], dtype=np.float64)
+            c_faces = new_inv.reshape(-1, 3).astype(np.int64, copy=False)
+            components.append((c_verts, c_faces))
+        return components
+    except Exception:
+        return None
+
+
+def _build_meshdata_from_triangles_fast(
+    tris: np.ndarray, cfg: PipelineConfig
+) -> MeshData | None:
+    """Convert raw (N, 3, 3) triangles to MeshData matching trimesh preprocessing, or None to fallback."""
+    if tris.ndim != 3 or tris.shape[1:] != (3, 3) or len(tris) == 0:
+        return None
+    vertices, faces = _weld_vertices_fast(tris.reshape(-1, 3))
+    return _build_meshdata_from_vf_fast(vertices, faces, cfg, weld=False)
 
 
 def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
@@ -512,6 +702,16 @@ def load_mesh_with_fbx_bridge(path: str | Path) -> trimesh.Trimesh:
 
 def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData:
     """Preprocess an in-memory Trimesh component into MeshData (matching io_preprocess.py)."""
+    if not cfg.enable_denoising and not cfg.enable_spike_removal:
+        fast_md = _build_meshdata_from_vf_fast(
+            np.asarray(mesh.vertices, dtype=np.float64),
+            np.asarray(mesh.faces, dtype=np.int64),
+            cfg,
+            weld=True,
+        )
+        if fast_md is not None:
+            return fast_md
+
     import trimesh
 
     mesh = mesh.copy()

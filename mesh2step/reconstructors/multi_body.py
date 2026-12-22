@@ -44,8 +44,10 @@ from ..geometry.regularization import regularize_primitives
 from ..geometry.segmentation import segment_mesh
 from ..io.mesh_loader import (
     FBXBackendNotFoundError,
+    _build_meshdata_from_vf_fast,
     _coerce_to_trimesh,
     _trimesh_to_meshdata,
+    _weld_and_split_stl_components_fast,
     detect_fbx_backend,
     load_mesh_with_fbx_bridge,
 )
@@ -317,26 +319,51 @@ def split_and_reconstruct_assembly(
     cfg = cfg or PipelineConfig()
     t0 = time.perf_counter()
 
-    raw_mesh = load_mesh_with_fbx_bridge(input_path)
-    # STL files store unshared per-triangle vertices; merge coincident vertices before splitting
-    raw_mesh.merge_vertices()
-    raw_components = list(raw_mesh.split(only_watertight=False))
-    if not raw_components:
-        raw_components = [raw_mesh]
+    def _vf_surface_area(v: np.ndarray, f: np.ndarray) -> float:
+        if len(f) == 0:
+            return 0.0
+        a = v[f[:, 0]]
+        e1 = v[f[:, 1]] - a
+        e2 = v[f[:, 2]] - a
+        cx = e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1]
+        cy = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
+        cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        return float(0.5 * np.sum(np.sqrt(cx * cx + cy * cy + cz * cz)))
 
-    total_area = float(sum(max(float(c.area), 0.0) for c in raw_components))
+    # Fast pure-NumPy/SciPy STL splitting (avoids trimesh load/split & networkx overhead)
+    raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path))
+    if raw_vf_components is None:
+        raw_mesh = load_mesh_with_fbx_bridge(input_path)
+        # STL/OBJ files may store unshared per-triangle vertices; merge before splitting
+        raw_mesh.merge_vertices()
+        raw_tm_components = list(raw_mesh.split(only_watertight=False, repair=False))
+        if not raw_tm_components:
+            raw_tm_components = [raw_mesh]
+        raw_vf_components = [
+            (
+                np.ascontiguousarray(c.vertices, dtype=np.float64),
+                np.ascontiguousarray(c.faces, dtype=np.int64),
+            )
+            for c in raw_tm_components
+        ]
+
+    comp_areas = [max(_vf_surface_area(v, f), 0.0) for v, f in raw_vf_components]
+    total_area = float(sum(comp_areas))
     area_cutoff = total_area * float(min_component_area_ratio)
 
-    kept_components: list[trimesh.Trimesh] = []
-    for comp in raw_components:
-        if len(comp.faces) >= min_component_faces and float(comp.area) >= area_cutoff:
-            kept_components.append(comp)
+    kept_items: list[tuple[float, np.ndarray, np.ndarray]] = []
+    for (v, f), area in zip(raw_vf_components, comp_areas):
+        if len(f) >= min_component_faces and area >= area_cutoff:
+            kept_items.append((area, v, f))
 
-    if not kept_components:
-        kept_components = [max(raw_components, key=lambda c: float(c.area))]
+    if not kept_items:
+        best_i = int(np.argmax(comp_areas))
+        kept_items = [(comp_areas[best_i], raw_vf_components[best_i][0], raw_vf_components[best_i][1])]
 
     # Deterministic ordering: largest surface area first
-    kept_components.sort(key=lambda c: float(c.area), reverse=True)
+    kept_items.sort(key=lambda item: item[0], reverse=True)
+    kept_components: list[tuple[np.ndarray, np.ndarray]] = [(v, f) for _, v, f in kept_items]
+    raw_components = raw_vf_components
     filtered_noise = len(raw_components) - len(kept_components)
 
     builder = BRep_Builder()
@@ -350,37 +377,14 @@ def split_and_reconstruct_assembly(
             from .mesh_instancer import (
                 _ComponentRecord,
                 _align_components,
-                _compute_surface_pca,
                 _fingerprints_compatible,
+                compute_component_record_from_vf,
             )
 
-            records: list[_ComponentRecord] = []
-            for cid, cmesh in enumerate(kept_components):
-                md_tmp = _trimesh_to_meshdata(cmesh, cfg)
-                f_arr = np.arange(len(md_tmp.faces), dtype=np.int64)
-                verts = np.ascontiguousarray(md_tmp.vertices, dtype=np.float64)
-                if len(verts) > 2048:
-                    step = max(1, len(verts) // 2048)
-                    sample_v = np.ascontiguousarray(verts[::step][:2048], dtype=np.float64)
-                else:
-                    sample_v = verts
-                centroid, evals, evecs, area, obb = _compute_surface_pca(md_tmp, f_arr, verts)
-                records.append(
-                    _ComponentRecord(
-                        comp_id=cid,
-                        face_indices=f_arr,
-                        vertices=verts,
-                        sample_vertices=sample_v,
-                        n_verts=len(verts),
-                        n_faces=len(f_arr),
-                        area=area,
-                        sorted_obb_dims=obb,
-                        centroid=centroid,
-                        evals=evals,
-                        evecs=evecs,
-                        region_ids=[],
-                    )
-                )
+            records: list[_ComponentRecord] = [
+                compute_component_record_from_vf(cid, verts, faces)
+                for cid, (verts, faces) in enumerate(kept_components)
+            ]
 
             assigned = [False] * len(records)
             I3 = np.eye(3, dtype=np.float64)
@@ -391,10 +395,18 @@ def split_and_reconstruct_assembly(
                 proto = records[i]
                 assigned[i] = True
                 insts: list[tuple[int, np.ndarray, np.ndarray]] = [(i, I3.copy(), Z3.copy())]
+                max_area_diff_cutoff = max(
+                    1.0,
+                    0.02 * proto.area,
+                    instance_tol_mm * max(proto.sorted_obb_dims[2], 1.0) * 0.5,
+                )
                 for j in range(i + 1, len(records)):
                     if assigned[j]:
                         continue
                     cand = records[j]
+                    # Early exit since kept_components is sorted descending by area
+                    if proto.area - cand.area > max_area_diff_cutoff:
+                        break
                     if not _fingerprints_compatible(proto, cand, instance_tol_mm):
                         continue
                     aligned = _align_components(proto, cand, instance_tol_mm)
@@ -413,11 +425,18 @@ def split_and_reconstruct_assembly(
 
     body_reports_map: dict[int, dict[str, Any]] = {}
     total_volume = 0.0
+    xde_groups: list[tuple[TopoDS_Shape, list[Any]]] = []
+
+    from .mesh_instancer import to_gp_trsf
+    from OCP.gp import gp_Trsf
 
     for proto_idx, inst_list in proto_groups:
         tb0 = time.perf_counter()
-        comp_mesh = kept_components[proto_idx]
-        mesh_data = _trimesh_to_meshdata(comp_mesh, cfg)
+        p_verts, p_faces = kept_components[proto_idx]
+        mesh_data = _build_meshdata_from_vf_fast(p_verts, p_faces, cfg, weld=False)
+        if mesh_data is None:
+            comp_mesh = trimesh.Trimesh(vertices=p_verts, faces=p_faces, process=False)
+            mesh_data = _trimesh_to_meshdata(comp_mesh, cfg)
 
         regions, rag, _face_labels = segment_mesh(mesh_data, cfg)
 
@@ -454,15 +473,17 @@ def split_and_reconstruct_assembly(
         body_elapsed = time.perf_counter() - tb0
         prim_counts = dict(Counter(f.ptype.value for f in fits.values()))
         vol = float(brep_info["volume_mm3"])
+        group_trsfs: list[Any] = []
 
         for inst_idx, R_mat, t_vec in inst_list:
             if inst_idx == proto_idx:
                 inst_shape = proto_shape
                 inst_elapsed = body_elapsed
+                group_trsfs.append(gp_Trsf())
             else:
-                from .mesh_instancer import to_gp_trsf
-                from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-                inst_shape = BRepBuilderAPI_Transform(proto_shape, to_gp_trsf(R_mat, t_vec), True).Shape()
+                trsf = to_gp_trsf(R_mat, t_vec)
+                group_trsfs.append(trsf)
+                inst_shape = proto_shape.Moved(TopLoc_Location(trsf))
                 inst_elapsed = 0.0
             builder.Add(compound, inst_shape)
             total_volume += vol
@@ -486,6 +507,7 @@ def split_and_reconstruct_assembly(
                 "warnings": list(brep_info.get("warnings", [])),
                 "elapsed_sec": inst_elapsed,
             }
+        xde_groups.append((proto_shape, group_trsfs))
 
     body_reports = [body_reports_map[i] for i in range(len(kept_components))]
 
@@ -496,7 +518,13 @@ def split_and_reconstruct_assembly(
         solid_exp.Next()
 
     assembly_valid = bool(BRepCheck_Analyzer(compound).IsValid())
-    export_step(compound, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
+    export_step(
+        compound,
+        output_step,
+        export_style=cfg.step_export_style,
+        step_schema=cfg.step_schema,
+        prebuilt_xde_groups=xde_groups if len(body_reports) >= 2 else None,
+    )
     total_elapsed = time.perf_counter() - t0
 
     return {
