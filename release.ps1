@@ -132,15 +132,39 @@ if ($LASTEXITCODE -ne 0) { $releaseExists = $false }
 $notesBody = if ($NotesFile) {
     (Get-Content -Raw -Encoding UTF8 $NotesFile)
 } else {
-    "Mesh2STEP v$Version Windows x64 免安装包（解压后运行 `Mesh2STEP.exe`）。"
+    @"
+# Mesh2STEP v$Version
+
+## 中文
+
+Mesh2STEP 把离线三角网格逆向成可编辑的 STEP 实体。本页只提供一个 Windows 64 位免安装包。
+
+### 安装
+
+下载下方唯一附件，解压后运行 ``Mesh2STEP.exe``。
+
+## English
+
+Mesh2STEP reverse-engineers an offline triangle mesh into an editable STEP solid. This release ships one portable Windows 64-bit archive.
+
+### Install
+
+Download the single asset below, extract it, and run ``Mesh2STEP.exe``.
+"@
 }
 $notesBody = @"
 $notesBody
 
 ---
 
-唯一附件: $AssetName（$SizeMB MB，免安装版：解压即用）
-SHA256: $Sha256
+## 下载 / Download
+
+| 项目 Item | 内容 Value |
+|---|---|
+| 文件 File | ``$AssetName`` |
+| 大小 Size | $SizeMB MB |
+| SHA256 | ``$Sha256`` |
+| 说明 Note | 每个版本只有这一个附件。Each release has exactly one asset. |
 "@
 $notesFile = Join-Path $ProjectRoot ".tmp\release_notes\release_notes_$Tag.md"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $notesFile) | Out-Null
