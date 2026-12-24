@@ -306,16 +306,19 @@ def mark_sponsor_shown(state: dict, now: Optional[float] = None) -> None:
 def _link_css(color: str = "#2563EB") -> str:
     return (
         "QPushButton { border: none; background: transparent; color: %s;"
-        " font-size: 12px; padding: 2px 0; }"
-        "QPushButton:hover { text-decoration: underline; }" % color
+        " font-size: 12px; padding: 2px 0; text-align: left; }"
+        "QPushButton:hover { text-decoration: underline; }"
+        "QPushButton:pressed { color: #1D4ED8; }" % color
     )
 
 
 def _soft_primary_css() -> str:
     return (
         "QPushButton { background: #3B82F6; color: #FFFFFF; border: none;"
-        " border-radius: 5px; padding: 5px 12px; font-size: 12px; font-weight: 600; }"
+        " border-radius: 6px; padding: 6px 14px; font-size: 12px; font-weight: 600; }"
         "QPushButton:hover { background: #2563EB; }"
+        "QPushButton:pressed { background: #1D4ED8; }"
+        "QPushButton:disabled { background: #93C5FD; color: #FFFFFF; }"
     )
 
 
@@ -323,7 +326,40 @@ def _soft_rose_css(height: int = 36) -> str:
     return (
         "QPushButton { background: #F43F5E; color: #FFFFFF; border: none;"
         " border-radius: 6px; height: %dpx; font-size: 12px; font-weight: 600; }"
-        "QPushButton:hover { background: #E11D48; }" % height
+        "QPushButton:hover { background: #E11D48; }"
+        "QPushButton:pressed { background: #BE123C; }" % height
+    )
+
+
+def _secondary_css() -> str:
+    return (
+        "QPushButton { background: #FFFFFF; color: #374151; border: 1px solid #D1D5DB;"
+        " border-radius: 6px; padding: 6px 16px; font-size: 12px; font-weight: 600; }"
+        "QPushButton:hover { background: #F9FAFB; border-color: #9CA3AF; }"
+        "QPushButton:pressed { background: #F3F4F6; }"
+        "QPushButton:disabled { color: #9CA3AF; background: #F9FAFB; }"
+    )
+
+
+def _check_icon_path() -> str:
+    for cand in (
+        Path(__file__).resolve().parent / "assets" / "check_white.png",
+        Path(__file__).resolve().parent / "check_white.png",
+    ):
+        if cand.is_file():
+            return cand.as_posix()
+    return ""
+
+
+def _checkbox_css() -> str:
+    url = _check_icon_path()
+    img = ("image: url('%s');" % url) if url else ""
+    return (
+        "QCheckBox { color: #4B5563; font-size: 12px; spacing: 6px; }"
+        "QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #CBD5E1;"
+        " border-radius: 4px; background: #FFFFFF; }"
+        "QCheckBox::indicator:hover { border-color: #93C5FD; }"
+        "QCheckBox::indicator:checked { background: #3B82F6; border-color: #3B82F6; %s }" % img
     )
 
 
@@ -578,13 +614,14 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         if self.sponsor_visible:
             self.chk = QtWidgets.QCheckBox(s["dont_show"])
             self.chk.setCursor(QtCore.Qt.PointingHandCursor)
-            self.chk.setStyleSheet("color: #4B5563; font-size: 12px;")
+            self.chk.setStyleSheet(_checkbox_css())
             self.chk.toggled.connect(lambda v: setattr(self, "dont_show_again", bool(v)))
             footer.addWidget(self.chk)
         footer.addStretch(1)
         later = QtWidgets.QPushButton(s["later"])
         later.setCursor(QtCore.Qt.PointingHandCursor)
         later.setMinimumWidth(72)
+        later.setStyleSheet(_secondary_css())
         later.clicked.connect(self.reject)
         footer.addWidget(later)
         root.addLayout(footer)
@@ -871,13 +908,13 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     chk_update = QtWidgets.QCheckBox(s["pref_update"])
     chk_update.setChecked(st.get("update_check_enabled", True) is not False)
     chk_update.setCursor(QtCore.Qt.PointingHandCursor)
-    chk_update.setStyleSheet("font-size: 12px; color: #374151;")
+    chk_update.setStyleSheet(_checkbox_css())
     root.addWidget(chk_update)
 
     chk_sponsor = QtWidgets.QCheckBox(s["pref_sponsor"])
     chk_sponsor.setChecked(not bool(st.get("sponsor_dont_show")))
     chk_sponsor.setCursor(QtCore.Qt.PointingHandCursor)
-    chk_sponsor.setStyleSheet("font-size: 12px; color: #374151;")
+    chk_sponsor.setStyleSheet(_checkbox_css())
     root.addWidget(chk_sponsor)
 
     def on_update_toggled(checked: bool) -> None:
@@ -973,6 +1010,7 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     close = QtWidgets.QPushButton(s["close"])
     close.setCursor(QtCore.Qt.PointingHandCursor)
     close.setMinimumWidth(72)
+    close.setStyleSheet(_secondary_css())
     close.clicked.connect(dlg.accept)
     footer.addWidget(close)
     root.addLayout(footer)
