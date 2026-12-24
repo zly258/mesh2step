@@ -108,6 +108,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCorner(QtCore.Qt.Corner.BottomLeftCorner, QtCore.Qt.DockWidgetArea.LeftDockWidgetArea)
         self.setCorner(QtCore.Qt.Corner.BottomRightCorner, QtCore.Qt.DockWidgetArea.RightDockWidgetArea)
         self.log_console.log("就绪：打开网格（或拖入文件）→ 一键重建 → 导出 STP。", "INFO")
+
+        # 启动提示（GitHub Release 更新检查 + 每周赞助提示，异步不阻塞）
+        try:
+            from .startup_notice import NoticeConfig, StartupNoticeController
+            self._notice_controller = StartupNoticeController(self._notice_config(), self)
+            self._notice_controller.schedule_startup_check(1800, parent=self)
+        except Exception:
+            self._notice_controller = None
         self.viewport.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
         QtCore.QTimer.singleShot(0, self.viewport.setFocus)
 
@@ -1477,94 +1485,33 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._legend_lay.addStretch(1)
 
+    def _notice_config(self):
+        from .startup_notice import NoticeConfig
+
+        return NoticeConfig(
+            app_name="Mesh2STEP",
+            product_slug="Mesh2STEP",
+            repo="zly258/mesh2step",
+            current_version=MESH2STEP_VERSION,
+            subtitle="离线三维网格逆向 STEP 工作台",
+            description=(
+                "面向工程制造与三维逆向的离线三角网格（STL / OBJ / PLY / OFF / FBX 等）"
+                "转可编辑 STEP AP214 桌面工作台与几何引擎。"
+            ),
+            language="zh",
+            gitee_url="https://gitee.com/zhangly1403/mesh2step",
+            license_name="GPL-3.0 License",
+        )
+
     def _on_about_dialog(self) -> None:
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("关于")
-        dlg.setMinimumWidth(480)
-        _logo_p = Path(__file__).resolve().parent / "logo.png"
-        if _logo_p.is_file():
-            dlg.setWindowIcon(QtGui.QIcon(str(_logo_p)))
+        """通用关于对话框：版本/链接/下载渠道/启动提示开关/赞助信息。"""
+        from .startup_notice import show_about_dialog
 
-        outer = QtWidgets.QVBoxLayout(dlg)
-        outer.setContentsMargins(22, 20, 22, 14)
-        outer.setSpacing(16)
-
-        body_row = QtWidgets.QHBoxLayout()
-        body_row.setSpacing(18)
-        body_row.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
-
-        if _logo_p.is_file():
-            lbl_ico = QtWidgets.QLabel(dlg)
-            dpr = max(1.0, float(dlg.devicePixelRatioF()))
-            px = int(round(96 * dpr))
-            pix = QtGui.QPixmap(str(_logo_p)).scaled(
-                px,
-                px,
-                QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-                QtCore.Qt.TransformationMode.SmoothTransformation,
-            )
-            pix.setDevicePixelRatio(dpr)
-            lbl_ico.setPixmap(pix)
-            lbl_ico.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.AlignmentFlag.AlignHCenter)
-            body_row.addWidget(lbl_ico, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-
-        text_col = QtWidgets.QVBoxLayout()
-        text_col.setSpacing(10)
-        text_col.setContentsMargins(0, 0, 0, 0)
-
-        title = QtWidgets.QLabel(f"Mesh2STEP 离线三维网格逆向 STEP 工作台 v{MESH2STEP_VERSION}", dlg)
-        title_font = title.font()
-        title_font.setBold(True)
-        title_font.setPointSizeF(title_font.pointSizeF() + 1.0)
-        title.setFont(title_font)
-        title.setWordWrap(True)
-        text_col.addWidget(title)
-
-        def _about_line(html: str) -> QtWidgets.QLabel:
-            lab = QtWidgets.QLabel(html, dlg)
-            lab.setTextFormat(QtCore.Qt.TextFormat.RichText)
-            lab.setWordWrap(True)
-            lab.setOpenExternalLinks(True)
-            lab.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)
-            return lab
-
-        for html in (
-            f"• 核心引擎：OpenCASCADE ({BACKEND}) 精确解析 B-Rep + 多片双三次 NURBS 有机曲面兜底",
-            "• 支持格式：STL / OBJ / PLY / OFF / FBX 离线三角网格一键逆向 STEP AP214 (.stp)",
-            "• 核心能力：解析基元拟合、相交柱面与螺旋管扫掠、装配体实例去重、人物/动物等有机自由曲面拟合、STEP 偏差对比、文件夹并发批量转换。",
-        ):
-            text_col.addWidget(_about_line(html))
-
-        section = QtWidgets.QLabel("项目与作者信息：", dlg)
-        section_font = section.font()
-        section_font.setBold(True)
-        section.setFont(section_font)
-        text_col.addSpacing(6)
-        text_col.addWidget(section)
-        for html in (
-            "• 作者：zly258 (zhangly1403)",
-            "• 开源仓库：<a href='https://github.com/zly258/mesh2step'>https://github.com/zly258/mesh2step</a>",
-            "• 联系邮箱：<a href='mailto:zhangly1403@qq.com'>zhangly1403@qq.com</a>",
-            "• 开源协议：GNU General Public License v3.0 (GPL-3.0)",
-            "• 赞助支持：<a href='https://ifdian.net/a/zhangly1403'>爱发电主页</a>",
-        ):
-            text_col.addWidget(_about_line(html))
-        text_col.addSpacing(4)
-        text_col.addWidget(_about_line("Copyright (c) 2026 zhangly1403 · 欢迎试用与提交 Issue 反馈！"))
-
-        body_row.addLayout(text_col, 1)
-        outer.addLayout(body_row)
-
-        btn_row = QtWidgets.QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_ok = fixed_button("确定", 84)
-        btn_ok.setDefault(True)
-        btn_ok.clicked.connect(dlg.accept)
-        btn_row.addWidget(btn_ok)
-        outer.addLayout(btn_row)
-
-        dlg.adjustSize()
-        dlg.exec()
+        show_about_dialog(
+            self._notice_config(),
+            controller=getattr(self, "_notice_controller", None),
+            parent=self,
+        )
 
     def _set_view_mode(self, mode: str) -> None:
         if hasattr(self, "cmb_view_mode"):

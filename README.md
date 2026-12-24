@@ -138,6 +138,13 @@ python -m mesh2step batch ./stl_dir ./stp_out
 - **作者更多开源项目**：[SteelStructureSuite（参数化钢结构 CAD 套件）](https://github.com/zly258/SteelStructureSuite)
 - **赞助作者**：[爱发电创作者主页](https://ifdian.net/a/zhangly1403) | [直达支持页](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
 
+## 启动提示、更新与赞助
+
+- **下载渠道**：[GitHub Releases](https://github.com/zly258/mesh2step/releases)（主）｜ [Gitee 镜像](https://gitee.com/zhangly1403/mesh2step) ｜ [百度网盘（提取码 dnwm）](https://pan.baidu.com/s/{1iJSH0z4QNAA484NPdoNZqA}?pwd=dnwm)
+- **问题反馈**：[zhangly1403@qq.com](mailto:zhangly1403@qq.com)
+- **赞助支持**：支付宝扫码赞助（程序内「关于」窗口展示二维码）｜ [爱发电](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
+- **启动提示规则**：首次启动显示赞助提示，之后每 7 天最多一次；勾选「不再显示赞助提示」仅关闭赞助提示，更新提示仍会正常显示；可在「关于」窗口中重新开启自动提示，或点击「立即检查更新」手动检查；断网/超时静默跳过，仅请求 GitHub Release API，无遥测。
+
 ## 开源许可证
 
 本项目基于 [GNU General Public License v3.0 (GPL-3.0)](./LICENSE) 协议开源。
