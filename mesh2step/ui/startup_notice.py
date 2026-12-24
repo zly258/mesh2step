@@ -344,6 +344,9 @@ def _add_qr_widget(layout: QtWidgets.QVBoxLayout, cfg: NoticeConfig, caption: st
     qr = QtWidgets.QLabel()
     qr.setFixedSize(size, size)
     qr.setAlignment(QtCore.Qt.AlignCenter)
+    qr.setStyleSheet(
+        "background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; padding: 4px;"
+    )
     path = _qr_path_for(cfg)
     if path:
         pix = QtGui.QPixmap(path)
@@ -352,6 +355,7 @@ def _add_qr_widget(layout: QtWidgets.QVBoxLayout, cfg: NoticeConfig, caption: st
     layout.addWidget(qr, 0, QtCore.Qt.AlignHCenter)
     cap = QtWidgets.QLabel(caption)
     cap.setAlignment(QtCore.Qt.AlignCenter)
+    cap.setStyleSheet("font-size: 11px; color: #6B7280;")
     layout.addWidget(cap)
 
 
@@ -540,19 +544,26 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         icon = QtWidgets.QLabel(cfg.app_name[:1].upper())
         icon.setFixedSize(36, 36)
         icon.setAlignment(QtCore.Qt.AlignCenter)
+        icon.setStyleSheet(
+            "background: #F59E0B; color: #FFFFFF; border-radius: 8px;"
+            "font-size: 17px; font-weight: 700;"
+        )
         header.addWidget(icon)
         title_col = QtWidgets.QVBoxLayout()
         title_col.setSpacing(1)
         title_row = QtWidgets.QHBoxLayout()
         title_row.setSpacing(8)
         name = QtWidgets.QLabel(cfg.app_name)
+        name.setStyleSheet("font-size: 16px; font-weight: 700; color: #1F2937;")
         ver = QtWidgets.QLabel("v" + cfg.current_version)
+        ver.setStyleSheet("font-size: 11px; color: #6B7280;")
         title_row.addWidget(name, 0, QtCore.Qt.AlignVCenter)
         title_row.addWidget(ver, 0, QtCore.Qt.AlignVCenter)
         title_row.addStretch(1)
         title_col.addLayout(title_row)
         if cfg.subtitle:
             sub = QtWidgets.QLabel(cfg.subtitle)
+            sub.setStyleSheet("font-size: 12px; color: #6B7280;")
             title_col.addWidget(sub)
         header.addLayout(title_col, 1)
         root.addLayout(header)
@@ -567,6 +578,7 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         if self.sponsor_visible:
             self.chk = QtWidgets.QCheckBox(s["dont_show"])
             self.chk.setCursor(QtCore.Qt.PointingHandCursor)
+            self.chk.setStyleSheet("color: #4B5563; font-size: 12px;")
             self.chk.toggled.connect(lambda v: setattr(self, "dont_show_again", bool(v)))
             footer.addWidget(self.chk)
         footer.addStretch(1)
@@ -581,6 +593,9 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         s = self.s
         card = QtWidgets.QFrame()
         card.setObjectName("updateCard")
+        card.setStyleSheet(
+            "#updateCard { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; }"
+        )
         lay = QtWidgets.QVBoxLayout(card)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(6)
@@ -588,12 +603,18 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(8)
         title = QtWidgets.QLabel(s["update_title"])
+        title.setStyleSheet("font-size: 13px; font-weight: 600; color: #1F2937;")
         chip = QtWidgets.QLabel("v" + update.version.lstrip("vV"))
+        chip.setStyleSheet(
+            "background: #EFF6FF; color: #2563EB; border-radius: 8px;"
+            "padding: 1px 7px; font-size: 11px; font-weight: 600;"
+        )
         top.addWidget(title, 0, QtCore.Qt.AlignVCenter)
         top.addWidget(chip, 0, QtCore.Qt.AlignVCenter)
         top.addStretch(1)
         if update.released_at:
             date = QtWidgets.QLabel(update.released_at)
+            date.setStyleSheet("font-size: 11px; color: #6B7280;")
             top.addWidget(date, 0, QtCore.Qt.AlignVCenter)
         lay.addLayout(top)
 
@@ -601,6 +622,9 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         if notes:
             self._preview_label = QtWidgets.QLabel("\n".join("• " + n for n in notes[:3]))
             self._preview_label.setWordWrap(True)
+            self._preview_label.setStyleSheet(
+                "font-size: 12px; color: #374151; line-height: 150%; background: transparent;"
+            )
             lay.addWidget(self._preview_label)
 
             self._notes_scroll = QtWidgets.QScrollArea()
@@ -608,13 +632,25 @@ class StartupNoticeDialog(QtWidgets.QDialog):
             self._notes_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
             self._notes_scroll.setFixedHeight(176)
             self._notes_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self._notes_scroll.setStyleSheet(
+                "QScrollArea { background: transparent; border: none; }"
+                "QScrollArea > QWidget > QWidget { background: transparent; }"
+                "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }"
+                "QScrollBar::handle:vertical { background: #CBD5E1; border-radius: 3px; min-height: 24px; }"
+                "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+            )
             container = QtWidgets.QWidget()
+            container.setStyleSheet("background: transparent;")
             cl = QtWidgets.QVBoxLayout(container)
             cl.setContentsMargins(0, 0, 8, 0)
             cl.setSpacing(0)
             self._notes_label = QtWidgets.QLabel("\n".join("• " + n for n in notes))
             self._notes_label.setWordWrap(True)
             self._notes_label.setAlignment(QtCore.Qt.AlignTop)
+            self._notes_label.setStyleSheet(
+                "font-size: 12px; color: #374151; line-height: 155%; background: transparent;"
+            )
             cl.addWidget(self._notes_label)
             cl.addStretch(1)
             self._notes_scroll.setWidget(container)
@@ -623,6 +659,7 @@ class StartupNoticeDialog(QtWidgets.QDialog):
 
             self._expand_btn = QtWidgets.QPushButton(s["expand_notes"].format(n=len(notes)))
             self._expand_btn.setCursor(QtCore.Qt.PointingHandCursor)
+            self._expand_btn.setStyleSheet(_link_css("#2563EB"))
             self._expand_btn.clicked.connect(lambda: self.set_notes_expanded(not self._notes_expanded))
             if len(notes) > 3:
                 lay.addWidget(self._expand_btn, 0, QtCore.Qt.AlignLeft)
@@ -633,15 +670,22 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         actions.setSpacing(12)
         view = QtWidgets.QPushButton(s["view_notes"])
         view.setCursor(QtCore.Qt.PointingHandCursor)
+        view.setStyleSheet(_link_css("#2563EB"))
         view.clicked.connect(lambda: _open_url(update.notes_url or update.download_url))
         actions.addWidget(view)
         skip = QtWidgets.QPushButton(s["skip_version"])
         skip.setCursor(QtCore.Qt.PointingHandCursor)
+        skip.setStyleSheet(_link_css("#9CA3AF"))
         skip.clicked.connect(self._on_skip)
         actions.addWidget(skip)
         actions.addStretch(1)
         download = QtWidgets.QPushButton(s["download"])
         download.setCursor(QtCore.Qt.PointingHandCursor)
+        download.setStyleSheet(
+            "QPushButton { background: #3B82F6; color: #FFFFFF; border: none;"
+            " border-radius: 6px; padding: 6px 14px; font-size: 12px; font-weight: 600; }"
+            "QPushButton:hover { background: #2563EB; }"
+        )
         download.clicked.connect(lambda: _open_url(update.download_url or update.notes_url))
         actions.addWidget(download)
         lay.addLayout(actions)
@@ -666,14 +710,19 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         cfg = self.cfg
         box = QtWidgets.QFrame()
         box.setObjectName("sponsorBox")
+        box.setStyleSheet(
+            "#sponsorBox { background: #FDF8F8; border: 1px solid #F3E8EA; border-radius: 8px; }"
+        )
         lay = QtWidgets.QVBoxLayout(box)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
 
         head = QtWidgets.QLabel(s["sponsor_head"])
+        head.setStyleSheet("font-size: 13px; font-weight: 600; color: #1F2937;")
         lay.addWidget(head)
         body = QtWidgets.QLabel(s["sponsor_body"])
         body.setWordWrap(True)
+        body.setStyleSheet("font-size: 12px; color: #6B7280; line-height: 150%;")
         lay.addWidget(body)
 
         row = QtWidgets.QHBoxLayout()
@@ -689,9 +738,11 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         sponsor = QtWidgets.QPushButton(s["sponsor_button"])
         sponsor.setCursor(QtCore.Qt.PointingHandCursor)
         sponsor.setFixedHeight(36)
+        sponsor.setStyleSheet(_soft_rose_css(36))
         sponsor.clicked.connect(lambda: _open_url(cfg.sponsor_url))
         right.addWidget(sponsor)
         note = QtWidgets.QLabel(s["afdian_note"])
+        note.setStyleSheet("font-size: 11px; color: #9CA3AF;")
         right.addWidget(note)
         right.addStretch(1)
         row.addLayout(right, 1)
@@ -709,6 +760,7 @@ class StartupNoticeDialog(QtWidgets.QDialog):
         alt = QtWidgets.QLabel(s["alt_prefix"] + " ｜ ".join(alt_links))
         alt.setTextFormat(QtCore.Qt.RichText)
         alt.setOpenExternalLinks(True)
+        alt.setStyleSheet("font-size: 11px; color: #9CA3AF;")
         lay.addWidget(alt)
         return box
 
@@ -736,6 +788,7 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     def separator() -> QtWidgets.QFrame:
         line = QtWidgets.QFrame()
         line.setFixedHeight(1)
+        line.setStyleSheet("background: #E5E7EB; border: none;")
         return line
 
     # 顶部
@@ -744,19 +797,26 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     icon = QtWidgets.QLabel(cfg.app_name[:1].upper())
     icon.setFixedSize(48, 48)
     icon.setAlignment(QtCore.Qt.AlignCenter)
+    icon.setStyleSheet(
+        "background: #F59E0B; color: #FFFFFF; border-radius: 10px;"
+        "font-size: 22px; font-weight: 700;"
+    )
     header.addWidget(icon)
     col = QtWidgets.QVBoxLayout()
     col.setSpacing(2)
     row = QtWidgets.QHBoxLayout()
     row.setSpacing(8)
     name = QtWidgets.QLabel(cfg.app_name)
+    name.setStyleSheet("font-size: 18px; font-weight: 700; color: #1F2937;")
     ver = QtWidgets.QLabel("v" + cfg.current_version)
+    ver.setStyleSheet("font-size: 11px; color: #6B7280;")
     row.addWidget(name, 0, QtCore.Qt.AlignVCenter)
     row.addWidget(ver, 0, QtCore.Qt.AlignVCenter)
     row.addStretch(1)
     col.addLayout(row)
     if cfg.subtitle:
         sub = QtWidgets.QLabel(cfg.subtitle)
+        sub.setStyleSheet("font-size: 12px; color: #6B7280;")
         col.addWidget(sub)
     header.addLayout(col, 1)
     root.addLayout(header)
@@ -764,6 +824,7 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     if cfg.description:
         desc = QtWidgets.QLabel(cfg.description)
         desc.setWordWrap(True)
+        desc.setStyleSheet("font-size: 12px; color: #4B5563; line-height: 150%;")
         root.addWidget(desc)
     root.addWidget(separator())
 
@@ -777,11 +838,13 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
 
     def add_row(r: int, label: str, value_html: str) -> None:
         lb = QtWidgets.QLabel(label)
+        lb.setStyleSheet("font-size: 12px; color: #6B7280;")
         lb.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
         val = QtWidgets.QLabel(value_html)
         val.setTextFormat(QtCore.Qt.RichText)
         val.setOpenExternalLinks(True)
         val.setWordWrap(True)
+        val.setStyleSheet("font-size: 12px; color: #374151;")
         grid.addWidget(lb, r, 0)
         grid.addWidget(val, r, 1)
 
@@ -801,17 +864,20 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
 
     # 启动提示与更新设置
     pref_head = QtWidgets.QLabel(s["pref_head"])
+    pref_head.setStyleSheet("font-size: 13px; font-weight: 600; color: #1F2937;")
     root.addWidget(pref_head)
 
     st = ctrl.state()
     chk_update = QtWidgets.QCheckBox(s["pref_update"])
     chk_update.setChecked(st.get("update_check_enabled", True) is not False)
     chk_update.setCursor(QtCore.Qt.PointingHandCursor)
+    chk_update.setStyleSheet("font-size: 12px; color: #374151;")
     root.addWidget(chk_update)
 
     chk_sponsor = QtWidgets.QCheckBox(s["pref_sponsor"])
     chk_sponsor.setChecked(not bool(st.get("sponsor_dont_show")))
     chk_sponsor.setCursor(QtCore.Qt.PointingHandCursor)
+    chk_sponsor.setStyleSheet("font-size: 12px; color: #374151;")
     root.addWidget(chk_sponsor)
 
     def on_update_toggled(checked: bool) -> None:
@@ -832,12 +898,14 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     pref_row.setSpacing(10)
     check_btn = QtWidgets.QPushButton(s["check_now"])
     check_btn.setCursor(QtCore.Qt.PointingHandCursor)
+    check_btn.setStyleSheet(_soft_primary_css())
     pref_row.addWidget(check_btn)
 
     last_check = float(st.get("last_update_check_utc") or 0)
     status_text = (s["never_check"] if not last_check
                    else s["last_check"].format(t=time.strftime("%Y-%m-%d %H:%M", time.localtime(last_check))))
     check_status = QtWidgets.QLabel(status_text)
+    check_status.setStyleSheet("font-size: 11px; color: #6B7280;")
     pref_row.addWidget(check_status)
     pref_row.addStretch(1)
     root.addLayout(pref_row)
@@ -858,14 +926,17 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
 
     pref_hint = QtWidgets.QLabel(s["pref_hint"])
     pref_hint.setWordWrap(True)
+    pref_hint.setStyleSheet("font-size: 11px; color: #9CA3AF;")
     root.addWidget(pref_hint)
     root.addWidget(separator())
 
     # 赞助支持
     sponsor_head = QtWidgets.QLabel(s["sponsor_title"])
+    sponsor_head.setStyleSheet("font-size: 13px; font-weight: 600; color: #1F2937;")
     root.addWidget(sponsor_head)
     sponsor_body = QtWidgets.QLabel(s["sponsor_line"])
     sponsor_body.setWordWrap(True)
+    sponsor_body.setStyleSheet("font-size: 12px; color: #6B7280;")
     root.addWidget(sponsor_body)
 
     srow = QtWidgets.QHBoxLayout()
@@ -881,11 +952,13 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     btn = QtWidgets.QPushButton(s["sponsor_button"])
     btn.setCursor(QtCore.Qt.PointingHandCursor)
     btn.setFixedHeight(36)
+    btn.setStyleSheet(_soft_rose_css(36))
     btn.clicked.connect(lambda: _open_url(cfg.sponsor_url))
     right.addWidget(btn)
     creator = QtWidgets.QLabel(link_html(cfg.creator_url, s["creator"]))
     creator.setTextFormat(QtCore.Qt.RichText)
     creator.setOpenExternalLinks(True)
+    creator.setStyleSheet("font-size: 11px;")
     right.addWidget(creator)
     right.addStretch(1)
     srow.addLayout(right, 1)
@@ -894,6 +967,7 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     # 底部
     footer = QtWidgets.QHBoxLayout()
     copy = QtWidgets.QLabel("© 2026 %s · %s" % (cfg.author, cfg.email))
+    copy.setStyleSheet("font-size: 11px; color: #9CA3AF;")
     footer.addWidget(copy)
     footer.addStretch(1)
     close = QtWidgets.QPushButton(s["close"])
