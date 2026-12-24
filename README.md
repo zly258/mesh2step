@@ -132,7 +132,7 @@ python -m mesh2step batch ./stl_dir ./stp_out
 
 ## 社区与支持
 
-- **项目仓库**：[GitHub](https://github.com/zly258/mesh2step) | [Gitee 镜像](https://gitee.com/zhangly258/PDF2CAD)
+- **项目仓库**：[GitHub](https://github.com/zly258/mesh2step) | [Gitee 镜像](https://gitee.com/zhangly258/mesh2step)
 - **问题反馈与需求建议**：[GitHub Issues](https://github.com/zly258/mesh2step/issues)
 - **版本下载**：[GitHub Releases](https://github.com/zly258/mesh2step/releases)
 - **作者更多开源项目**：[SteelStructureSuite（参数化钢结构 CAD 套件）](https://github.com/zly258/SteelStructureSuite)
