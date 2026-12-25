@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Publish a Mesh2STEP GitHub Release whose only asset is the .7z archive that packages the EXE.
 .DESCRIPTION
@@ -152,7 +152,7 @@ Mesh2STEP reverse-engineers an offline triangle mesh into an editable STEP solid
 Download the single asset below, extract it, and run ``Mesh2STEP.exe``.
 "@
 }
-if ($notesBody -notmatch '## 下载 / Download') {
+if ($notesBody -notmatch '## 下载 / Download|### 下载与校验') {
     $notesBody = @"
 $notesBody
 
