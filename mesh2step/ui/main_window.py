@@ -1499,7 +1499,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "转可编辑 STEP AP214 桌面工作台与几何引擎。"
             ),
             language="zh",
-            gitee_url="https://gitee.com/zhangly1403/mesh2step",
+            gitee_url="https://gitee.com/zhangly258/mesh2step",
             license_name="GPL-3.0 License",
         )
 

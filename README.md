@@ -85,7 +85,7 @@ python -m mesh2step batch ./stl_dir ./stp_out       # 文件夹批量转换
 
 **环境要求**：Python 3.10–3.12；核心依赖 `cadquery-ocp`、`PySide6`、`vtk`、`trimesh`、`numpy`、`scipy`（完全离线运行）。
 
-**下载渠道**：[GitHub Releases](https://github.com/zly258/mesh2step/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly1403/mesh2step)
+**下载渠道**：[GitHub Releases](https://github.com/zly258/mesh2step/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly258/mesh2step)
 
 ## 打包与发布
 

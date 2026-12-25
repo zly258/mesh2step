@@ -85,7 +85,7 @@ python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
 
 **Requirements**: Python 3.10–3.12; core dependencies `cadquery-ocp`, `PySide6`, `vtk`, `trimesh`, `numpy`, `scipy` (fully offline).
 
-**Downloads**: [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly1403/mesh2step)
+**Downloads**: [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly258/mesh2step)
 
 ## Packaging & Release
 
