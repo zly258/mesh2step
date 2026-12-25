@@ -9,6 +9,8 @@ ico_path = project_root / "build" / "mesh2step.ico"
 
 datas = [
     (str(project_root / "mesh2step" / "ui" / "logo.png"), "mesh2step/ui"),
+    (str(project_root / "mesh2step" / "ui" / "assets" / "alipay_qr.png"), "mesh2step/ui/assets"),
+    (str(project_root / "mesh2step" / "ui" / "assets" / "check_white.png"), "mesh2step/ui/assets"),
 ]
 
 # Only collect OCP dynamic libs; PyInstaller automatically traces PE DLL dependencies
