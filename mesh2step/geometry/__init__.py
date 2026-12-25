@@ -17,6 +17,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "build_surface_intersection_wire_points": (".complex_topology", "build_surface_intersection_wire_points"),
     "fit_2d_ellipse_check": (".complex_topology", "fit_2d_ellipse_check"),
     "split_tangent_plane_cylinder_regions": (".complex_topology", "split_tangent_plane_cylinder_regions"),
+    "evaluate_analytic_brep_distances": (".analytic_distance", "evaluate_analytic_brep_distances"),
 }
 
 __all__ = [
@@ -24,6 +25,7 @@ __all__ = [
     "build_plane_ellipse_wire",
     "build_smooth_3d_intersection_edge",
     "build_surface_intersection_wire_points",
+    "evaluate_analytic_brep_distances",
     "extract_boundary_loops",
     "fit_2d_ellipse_check",
     "fit_region_primitive",

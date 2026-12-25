@@ -1203,7 +1203,7 @@ def evaluate_brep_deviation(
 
             verts_arr = np.asarray(vertices, dtype=np.float64)
             diag = float(np.linalg.norm(verts_arr.max(axis=0) - verts_arr.min(axis=0)))
-            lin_defl = max(0.008, min(0.08, diag * 0.0006))
+            lin_defl = max(0.02, min(0.12, diag * 0.0018))
             if strict:
                 eval_pts = verts_arr
             else:
@@ -1213,13 +1213,19 @@ def evaluate_brep_deviation(
                     fit_residuals=fit_residuals,
                 )
             rms_mm, max_mm, dists = fast_brep_deviation_kdtree(
-                shape, eval_pts, linear_deflection=lin_defl
+                shape,
+                eval_pts,
+                linear_deflection=lin_defl,
+                refine_tail=True,
+                refine_top_k=8,
             )
             if np.isfinite(rms_mm) and np.isfinite(max_mm):
                 if strict or fit_residuals is not None:
                     from ..geometry.eval_sampling import robust_deviation_stats
 
-                    return robust_deviation_stats(dists)
+                    stats = robust_deviation_stats(dists)
+                    stats["eval_mode"] = "strict" if strict else "hybrid_exact_tail"
+                    return stats
                 return rms_mm, max_mm
         except Exception:
             pass
@@ -1232,6 +1238,23 @@ def evaluate_brep_deviation(
         )
     else:
         sample_pts = vertices
+
+    # Pure-analytic closed-form NumPy fast path (exact to <= 1e-5 mm vs BRepExtrema)
+    if (n_faces >= 8 or strict) and n_faces <= 18:
+        try:
+            from ..geometry.analytic_distance import evaluate_analytic_brep_distances
+
+            analytic_arr = evaluate_analytic_brep_distances(shape, sample_pts)
+            if analytic_arr is not None and len(analytic_arr) == len(sample_pts):
+                if strict or fit_residuals is not None:
+                    from ..geometry.eval_sampling import robust_deviation_stats
+
+                    stats = robust_deviation_stats(analytic_arr)
+                    stats["eval_mode"] = "strict" if strict else "analytic_exact"
+                    return stats
+                return float(np.sqrt(np.mean(analytic_arr * analytic_arr))), float(np.max(analytic_arr))
+        except Exception:
+            pass
 
     dists = []
     if n_faces >= 8:

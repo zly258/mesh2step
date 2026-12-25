@@ -1067,10 +1067,15 @@ def reconstruct_brep(
         max_kdtree_pts = max(2000, int(cfg.eval_sample_points) * 8)
         eval_verts = hotspot_sample_vertices(mesh.vertices, max_kdtree_pts, fit_residuals=fit_residuals)
         brep_rms, brep_max, dists = fast_brep_deviation_kdtree(
-            final_shape, eval_verts, linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005))
+            final_shape,
+            eval_verts,
+            linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005)),
+            refine_tail=True,
+            refine_top_k=8,
         )
         if np.isfinite(brep_rms) and np.isfinite(brep_max):
             eval_stats = robust_deviation_stats(dists)
+            eval_stats["eval_mode"] = "hybrid_exact_tail"
     else:
         eval_stats = evaluate_brep_deviation(
             final_shape, mesh.vertices, cfg.eval_sample_points, fit_residuals=fit_residuals

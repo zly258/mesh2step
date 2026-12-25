@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.1.0] - 2026-12-25
+
+### Added
+- **解析面闭式 NumPy 向量化距离评估引擎 (`mesh2step/geometry/analytic_distance.py`)**：新增 `evaluate_analytic_brep_distances`，覆盖 `Plane` / `Cylinder` / `Cone` / `Sphere` / `Torus` 五类解析面，结合 3D AABB 下界剪枝、规则 UV 矩形快路径、缓存 `BRepTopAdaptor_TopolTool` 裁剪判定、按面缓存 `BRepExtrema_DistShapeShape` 边界回退与顶层 `TopoDS_Solid` 内部语义一致校验；与精确 `BRepExtrema_DistShapeShape` 逐点偏差 `<= 1e-5 mm`。
+- **偏差评估回归测试 (`tests/test_v410_deviation_eval.py`)**：新增 11 项回归测试，覆盖五类解析面（含孔洞裁剪、棱边/顶点外点、实体内点、轴线/球心退化点）与 `BRepExtrema` 逐点等价性、B-Spline/有机曲面两阶段混合评估的严格确定性（无墙钟截断、跨次调用逐点完全一致）与零低报性（`hybrid >= exact - 1e-4`），以及非解析/超限/空输入回退路径。
+
+### Changed & Improved
+- **纯解析多面体评估提速 (`analytic_faces.py`)**：`evaluate_brep_deviation` 对纯解析模型（`8 <= n_faces <= 18` 或 `strict=True`）优先走闭式向量化距离引擎，异常自动回退既有路径。Linux 48 模型基准中 `36_high_genus_block` 整件耗时由 `0.836s` 降至 `0.378s`（`-54.8%`），`05_chamfered_filleted_box` 由 `0.581s` 降至 `0.455s`（`-21.7%`），`27_flange_bolt_circle` 由 `0.244s` 降至 `0.159s`（`-34.8%`），`32_three_intersecting_cyls` 由 `0.445s` 降至 `0.396s`（`-11.0%`）。
+- **自由曲面/高面数严格确定性两阶段混合偏差评估 (`multi_body.py`, `analytic_faces.py`, `brep_builder.py`)**：`fast_brep_deviation_kdtree` 新增向后兼容的 `refine_tail` / `refine_top_k` 参数（保持 `(rms, max, dists)` 签名不变，无任何墙钟时间截断）；阶段 1 保留现有 KDTree 与大平面回退；阶段 2a 对所有曲面采样点执行局部 UV Newton 投影（`Extrema_GenLocateExtPS` + `BRepTopAdaptor_TopolTool` 裁剪校验 + 邻面拼接补检），以三角化顶点距离保底确保每点 `dists[i] >= d_exact[i]`（杜绝凹面弦切导致的低报）；阶段 2b 对 Top-K 与 P99/P95 代表点执行确定性 `BRepExtrema_DistShapeShape.LoadS2(shape)` 复核消除离散弦高虚报。48 模型重复运行指标 0 差异，`46_wavy_ripple_pad` 由 `0.02003 / 0.08014 mm` 收敛至 `0.00342 / 0.02224 mm`，`15_organic_noise_sphere` 由 `0.09670 / 0.32685 mm` 收敛至 `0.04223 / 0.24417 mm`（无低报），总耗时由 `11.793s` 降至 `10.770s`（`-8.7%`），`48/48` 成功、`48/48` Solid、零回归。
+
 ## [4.0.0] - 2026-12-22
 
 ### Added

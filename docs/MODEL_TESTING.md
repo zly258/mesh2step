@@ -167,3 +167,13 @@ python -m pytest -q -m "not industrial_benchmark" \
 2. `ReconstructionReport` 新增 `brep_p95_mm` / `brep_p99_mm` / `eval_mode` 字段；`scripts/run_extended_benchmark.py` 输出的 CSV 已刷新为本口径基线。
 3. **特征识别 sidecar**：转换成功后会自动在同目录写出 `<name>.features.json`（孔阵/螺栓圆/同轴阶梯分组），JSON 报告同步新增 `recognized_features_summary` 字段。
 4. `pyproject.toml` 中 `vtk` 移入 `[ui]` extra：纯 CLI/服务端安装不再强制下载 VTK（`pip install -e .` 即可）。
+
+---
+
+## 9. 偏差评估子系统优化说明（v4.1.0）
+
+在保持 `48/48` 成功、`48/48` Solid、平均解析覆盖率 `92.0%` 与既有公开 API 签名完全兼容的前提下，对 B-Rep 偏差评估实施两项无损优化：
+
+1. **解析面闭式向量化距离（`mesh2step/geometry/analytic_distance.py`）**：对纯解析模型（`Plane` / `Cylinder` / `Cone` / `Sphere` / `Torus`）批量计算闭式距离与 `(u, v)` 投影，结合 3D AABB 下界剪枝与 `BRepTopAdaptor_TopolTool` 裁剪判定，棱边/顶点外点回退单面 `BRepExtrema`，与精确 `BRepExtrema_DistShapeShape` 逐点误差 `<= 1e-5 mm`。
+2. **自由曲面严格确定性两阶段混合评估（`fast_brep_deviation_kdtree(..., refine_tail=True)`）**：全程不含任何基于墙钟时间/性能计数的截断逻辑。阶段 1 保持向量化 KDTree 粗筛与大平面回退；阶段 2a 对所有曲面采样点执行 `Extrema_GenLocateExtPS` 局部 UV 投影与 `TopolTool` 裁剪验证，并以最近三角化顶点距离保底，数学上保证不低于精确距离（杜绝凹面弦切低报）；阶段 2b 对稳定排序后的 Top-K 与 P99/P95 尾部代表点执行确定性 `BRepExtrema_DistShapeShape.LoadS2(shape)` 复核，消除离散弦高污染。
+3. **Linux 云端 48 模型实测对比（基线 `5c647a0` vs 优化后）**：连续两次运行全 48 模型所有几何指标 0 差异；总耗时 `11.793 s -> 10.770 s`（`-8.7%`），`36_high_genus_block` `0.836 s -> 0.378 s`（`-54.8%`），`46_wavy_ripple_pad` `0.02003 / 0.08014 mm -> 0.00342 / 0.02224 mm`，`15_organic_noise_sphere` `0.09670 / 0.32685 mm -> 0.04223 / 0.24417 mm`（零低报），`08_helical_pipe` `0.03897 / 0.12657 mm -> 0.01839 / 0.04853 mm`，`ci_benchmark_gate.py` 含 `--check-max` 零回归。

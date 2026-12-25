@@ -179,10 +179,299 @@ def _point_to_triangles_dist_vec(
     return np.sqrt(np.einsum("...i,...i->...", diff, diff))
 
 
+
+def _extract_brep_triangulation_with_faces(
+    shape: TopoDS_Shape,
+    linear_deflection: float = 0.05,
+    angular_deflection: float = 0.18,
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    list[Any],
+    list[bool],
+    list[bool],
+]:
+    """Tessellate an OCCT shape and return vertices, UVs, triangles, owning face IDs, and face metadata."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Plane
+
+    mesher = BRepMesh_IncrementalMesh(
+        shape, float(linear_deflection), False, float(angular_deflection), True
+    )
+    mesher.Perform()
+
+    all_verts: list[np.ndarray] = []
+    all_uvs: list[np.ndarray] = []
+    all_tris: list[np.ndarray] = []
+    all_tri_faces: list[np.ndarray] = []
+    face_list: list[Any] = []
+    face_is_planar: list[bool] = []
+    face_has_uv: list[bool] = []
+    vert_offset = 0
+
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = _as_face(exp.Current())
+        loc = TopLoc_Location()
+        tri = _get_triangulation(face, loc)
+        if tri is not None and tri.NbNodes() > 0 and tri.NbTriangles() > 0:
+            fid = len(face_list)
+            face_list.append(face)
+            try:
+                is_pln = BRepAdaptor_Surface(face, False).GetType() == GeomAbs_Plane
+            except Exception:
+                is_pln = False
+            face_is_planar.append(is_pln)
+            has_uv = bool(tri.HasUVNodes())
+            face_has_uv.append(has_uv)
+
+            n_nodes = tri.NbNodes()
+            n_tris = tri.NbTriangles()
+            _node = tri.Node
+            if loc.IsIdentity():
+                pts = np.array(
+                    [_node(i).Coord() for i in range(1, n_nodes + 1)],
+                    dtype=np.float64,
+                )
+            else:
+                trsf = loc.Transformation()
+                pts = np.array(
+                    [_node(i).Transformed(trsf).Coord() for i in range(1, n_nodes + 1)],
+                    dtype=np.float64,
+                )
+
+            if has_uv:
+                _uv = tri.UVNode
+                uvs = np.array(
+                    [_uv(i).Coord() for i in range(1, n_nodes + 1)],
+                    dtype=np.float64,
+                )
+            else:
+                uvs = np.zeros((n_nodes, 2), dtype=np.float64)
+
+            _tri = tri.Triangle
+            tris = (
+                np.array([_tri(j).Get() for j in range(1, n_tris + 1)], dtype=np.int64)
+                - 1
+                + vert_offset
+            )
+
+            all_verts.append(pts)
+            all_uvs.append(uvs)
+            all_tris.append(tris)
+            all_tri_faces.append(np.full(n_tris, fid, dtype=np.int64))
+            vert_offset += n_nodes
+        exp.Next()
+
+    if not all_verts:
+        return (
+            np.zeros((0, 3), dtype=np.float64),
+            np.zeros((0, 2), dtype=np.float64),
+            np.zeros((0, 3), dtype=np.int64),
+            np.zeros((0,), dtype=np.int64),
+            face_list,
+            face_is_planar,
+            face_has_uv,
+        )
+    return (
+        np.vstack(all_verts),
+        np.vstack(all_uvs),
+        np.vstack(all_tris),
+        np.concatenate(all_tri_faces),
+        face_list,
+        face_is_planar,
+        face_has_uv,
+    )
+
+
+def _refine_kdtree_distances_hybrid(
+    shape: TopoDS_Shape,
+    pts: np.ndarray,
+    per_vertex_dists: np.ndarray,
+    best_tri: np.ndarray,
+    cand_tris: np.ndarray,
+    tri_verts: np.ndarray,
+    tri_uvs: np.ndarray,
+    tri_faces: np.ndarray,
+    tri_face_ids: np.ndarray,
+    face_list: list[Any],
+    face_is_planar: list[bool],
+    face_has_uv: list[bool],
+    *,
+    refine_top_k: int = 8,
+) -> np.ndarray:
+    """Deterministic two-stage exact refinement for KDTree distances on curved/freeform B-Reps.
+
+    Stage 2a: Local UV Newton projection (``Extrema_GenLocateExtPS`` seeded from the
+    closest triangulation vertex UV) validated by cached ``BRepTopAdaptor_TopolTool``
+    trimming classification across all curved-face samples. Because every accepted
+    surface projection ``S(u, v)`` (verified ``IN``/``ON``) and every triangulation
+    vertex lies on the B-Rep boundary, taking ``min(d_surf, dv_min)`` on acceptance and
+    ``dv_min`` on fallback guarantees ``dists[i] >= d_exact[i]`` (zero under-reporting)
+    while removing chord-sagitta bias deterministically.
+
+    Stage 2b: Deterministic ``BRepExtrema_DistShapeShape.LoadS2(shape)`` verification on
+    the Top-K largest distances plus P99/P95 tail representatives (no wall-clock cutoffs).
+    """
+    import math
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.BRepTopAdaptor import BRepTopAdaptor_TopolTool
+    from OCP.Extrema import Extrema_GenLocateExtPS
+    from OCP.gp import gp_Pnt, gp_Pnt2d
+    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+
+    dists = per_vertex_dists.copy()
+    n_pts = len(pts)
+    if n_pts == 0:
+        return dists
+
+    # Stage 2a: Deterministic local UV projection on all curved-face samples
+    best_fid = tri_face_ids[best_tri]
+    curved_mask = np.array([not face_is_planar[int(fid)] for fid in best_fid], dtype=bool)
+    curved_idx = np.flatnonzero(curved_mask)
+
+    if len(curved_idx) > 0:
+        t_nodes = tri_faces[best_tri[curved_idx]]
+        c_pts = pts[curved_idx]
+        d0 = np.sum((c_pts - tri_verts[t_nodes[:, 0]]) ** 2, axis=1)
+        d1 = np.sum((c_pts - tri_verts[t_nodes[:, 1]]) ** 2, axis=1)
+        d2 = np.sum((c_pts - tri_verts[t_nodes[:, 2]]) ** 2, axis=1)
+        d_stack = np.stack([d0, d1, d2], axis=1)
+        near_v = np.argmin(d_stack, axis=1)
+        dv_min = np.sqrt(d_stack[np.arange(len(curved_idx)), near_v])
+        init_uvs = tri_uvs[t_nodes[np.arange(len(curved_idx)), near_v]]
+
+        # Keep (adp, le, topol_tool) alive together — Extrema_GenLocateExtPS holds a reference to adp
+        face_cache: dict[int, tuple[Any, Any, Any]] = {}
+
+        def _get_face_tools(fid_val: int) -> tuple[Any, Any, Any]:
+            entry = face_cache.get(fid_val)
+            if entry is None:
+                try:
+                    adp = BRepAdaptor_Surface(face_list[fid_val], True)
+                    le = Extrema_GenLocateExtPS(adp, 1e-6, 1e-6)
+                    tt = BRepTopAdaptor_TopolTool(adp)
+                    entry = (adp, le, tt)
+                except Exception:
+                    entry = (None, None, None)
+                face_cache[fid_val] = entry
+            return entry
+
+        for m_i, pt_idx in enumerate(curved_idx):
+            fid = int(best_fid[pt_idx])
+            v_floor = float(dv_min[m_i])
+            if not face_has_uv[fid]:
+                dists[pt_idx] = v_floor
+                continue
+
+            _, le, tt = _get_face_tools(fid)
+            p = pts[pt_idx]
+            gp_p = gp_Pnt(float(p[0]), float(p[1]), float(p[2]))
+            best_valid = v_floor
+            accepted = False
+
+            if le is not None:
+                try:
+                    le.Perform(gp_p, float(init_uvs[m_i, 0]), float(init_uvs[m_i, 1]))
+                    if le.IsDone():
+                        u_opt, v_opt = le.Point().Parameter()
+                        if tt.Classify(gp_Pnt2d(float(u_opt), float(v_opt)), 1e-7) in (
+                            TopAbs_IN,
+                            TopAbs_ON,
+                        ):
+                            d_surf = math.sqrt(max(0.0, float(le.SquareDistance())))
+                            if d_surf < best_valid:
+                                best_valid = d_surf
+                            accepted = True
+                except Exception:
+                    pass
+
+            # Near a seam between curved patches, try at most 1 neighboring curved face from Stage-1 candidates
+            if not accepted and cand_tris is not None:
+                for c_tri in cand_tris[pt_idx]:
+                    alt_fid = int(tri_face_ids[int(c_tri)])
+                    if alt_fid == fid or face_is_planar[alt_fid] or not face_has_uv[alt_fid]:
+                        continue
+                    _, alt_le, alt_tt = _get_face_tools(alt_fid)
+                    if alt_le is not None:
+                        try:
+                            alt_nodes = tri_faces[int(c_tri)]
+                            ad0 = float(np.sum((p - tri_verts[alt_nodes[0]]) ** 2))
+                            ad1 = float(np.sum((p - tri_verts[alt_nodes[1]]) ** 2))
+                            ad2 = float(np.sum((p - tri_verts[alt_nodes[2]]) ** 2))
+                            if ad0 <= ad1 and ad0 <= ad2:
+                                alt_uv = tri_uvs[alt_nodes[0]]
+                                alt_v_dist = math.sqrt(max(0.0, ad0))
+                            elif ad1 <= ad2:
+                                alt_uv = tri_uvs[alt_nodes[1]]
+                                alt_v_dist = math.sqrt(max(0.0, ad1))
+                            else:
+                                alt_uv = tri_uvs[alt_nodes[2]]
+                                alt_v_dist = math.sqrt(max(0.0, ad2))
+                            if alt_v_dist < best_valid:
+                                best_valid = alt_v_dist
+                            alt_le.Perform(gp_p, float(alt_uv[0]), float(alt_uv[1]))
+                            if alt_le.IsDone():
+                                u_opt, v_opt = alt_le.Point().Parameter()
+                                if alt_tt.Classify(gp_Pnt2d(float(u_opt), float(v_opt)), 1e-7) in (
+                                    TopAbs_IN,
+                                    TopAbs_ON,
+                                ):
+                                    d_surf = math.sqrt(max(0.0, float(alt_le.SquareDistance())))
+                                    if d_surf < best_valid:
+                                        best_valid = d_surf
+                        except Exception:
+                            pass
+                    break
+
+            dists[pt_idx] = best_valid
+
+    # Stage 2b: Deterministic exact BRepExtrema_DistShapeShape.LoadS2(shape) on Top-K + P99/P95
+    if refine_top_k > 0 and n_pts > 0:
+        order_desc = np.argsort(-dists, kind="mergesort")
+        k_top = min(int(refine_top_k), n_pts)
+        cand_list = [int(x) for x in order_desc[:k_top]]
+        for q_frac in (0.01, 0.05):
+            q_pos = int(n_pts * q_frac)
+            if k_top <= q_pos < n_pts:
+                cand_list.append(int(order_desc[q_pos]))
+        seen: set[int] = set()
+        cand_idx: list[int] = []
+        for idx in cand_list:
+            if idx not in seen and dists[idx] > 1e-6:
+                seen.add(idx)
+                cand_idx.append(idx)
+
+        if cand_idx:
+            try:
+                ext = BRepExtrema_DistShapeShape()
+                ext.LoadS2(shape)
+                for idx in cand_idx:
+                    p = pts[idx]
+                    vtx = BRepBuilderAPI_MakeVertex(
+                        gp_Pnt(float(p[0]), float(p[1]), float(p[2]))
+                    ).Vertex()
+                    ext.LoadS1(vtx)
+                    ext.Perform()
+                    if ext.IsDone():
+                        dists[idx] = float(ext.Value())
+            except Exception:
+                pass
+
+    return dists
+
+
 def fast_brep_deviation_kdtree(
     shape: TopoDS_Shape,
     vertices: np.ndarray,
     linear_deflection: float = 0.05,
+    *,
+    refine_tail: bool = False,
+    refine_top_k: int = 8,
 ) -> tuple[float, float, np.ndarray]:
     """Compute fast vectorized RMS, Max, and per-vertex Euclidean distance to a B-Rep via cKDTree.
 
@@ -205,7 +494,18 @@ def fast_brep_deviation_kdtree(
     if n_pts == 0:
         return 0.0, 0.0, np.zeros((0,), dtype=np.float64)
 
-    tri_verts, tri_faces = _extract_brep_triangulation(shape, linear_deflection=linear_deflection)
+    if refine_tail:
+        (
+            tri_verts,
+            tri_uvs,
+            tri_faces,
+            tri_face_ids,
+            face_list,
+            face_is_planar,
+            face_has_uv,
+        ) = _extract_brep_triangulation_with_faces(shape, linear_deflection=linear_deflection)
+    else:
+        tri_verts, tri_faces = _extract_brep_triangulation(shape, linear_deflection=linear_deflection)
     if len(tri_verts) == 0 or len(tri_faces) == 0:
         nan_arr = np.full((n_pts,), np.nan, dtype=np.float64)
         return float("nan"), float("nan"), nan_arr
@@ -257,11 +557,16 @@ def fast_brep_deviation_kdtree(
     if k == 1:
         nn_idx = nn_idx[:, None]
 
-    cand_tris = ref_owners[nn_idx]  # (N, k)
+    cand_tris = np.clip(ref_owners[nn_idx], 0, len(a) - 1)  # (N, k)
     dists_k = _point_to_triangles_dist_vec(
-        pts[:, None, :], a[np.clip(cand_tris, 0, len(a) - 1)], b[np.clip(cand_tris, 0, len(b) - 1)], c[np.clip(cand_tris, 0, len(c) - 1)]
+        pts[:, None, :], a[cand_tris], b[cand_tris], c[cand_tris]
     )
-    per_vertex_dists = np.min(dists_k, axis=1)
+    if refine_tail:
+        best_k = np.argmin(dists_k, axis=1)
+        per_vertex_dists = dists_k[np.arange(n_pts), best_k]
+        best_tri = cand_tris[np.arange(n_pts), best_k]
+    else:
+        per_vertex_dists = np.min(dists_k, axis=1)
 
     # Exact fallback check against large triangles for points above linear_deflection
     # so dense curved-edge samples never starve huge planar faces out of top-k.
@@ -280,7 +585,32 @@ def fast_brep_deviation_kdtree(
                     d_large = _point_to_triangles_dist_vec(
                         pts[si, None, :], la[None, :, :], lb[None, :, :], lc[None, :, :]
                     )
-                    per_vertex_dists[si] = np.minimum(per_vertex_dists[si], np.min(d_large, axis=1))
+                    if refine_tail:
+                        min_j = np.argmin(d_large, axis=1)
+                        min_d = d_large[np.arange(len(si)), min_j]
+                        better = min_d < per_vertex_dists[si]
+                        if np.any(better):
+                            per_vertex_dists[si[better]] = min_d[better]
+                            best_tri[si[better]] = huge_idx[min_j[better]]
+                    else:
+                        per_vertex_dists[si] = np.minimum(per_vertex_dists[si], np.min(d_large, axis=1))
+
+    if refine_tail:
+        per_vertex_dists = _refine_kdtree_distances_hybrid(
+            shape,
+            pts,
+            per_vertex_dists,
+            best_tri,
+            cand_tris,
+            tri_verts,
+            tri_uvs,
+            tri_faces,
+            tri_face_ids,
+            face_list,
+            face_is_planar,
+            face_has_uv,
+            refine_top_k=refine_top_k,
+        )
 
     rms_mm = float(np.sqrt(np.mean(per_vertex_dists * per_vertex_dists)))
     max_mm = float(np.max(per_vertex_dists))

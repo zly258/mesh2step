@@ -65,6 +65,63 @@ gh release delete-asset v3.8.0 <多余附件名> --yes
 gh release view v3.8.0 --json assets --jq '.assets[].name'
 ```
 
+### 2.4 Release 说明文本规范（统一模板）
+
+历史 Release 正文（`v3.6.0`–`v4.0.0`）已统一为「中英双语 + 下载表」结构。从 `v4.1.0` 起，所有新版本必须使用
+`.tmp\release_notes\v<version>.md` 并按下列模板撰写，再通过 `release.ps1 -NotesFile` 传入：
+
+```markdown
+# Mesh2STEP v<version>
+
+<相对上一版本的一句话定位。小版本/主要版本 + 关键基准数据 + 本版核心变化。>
+
+<English version of the same one-sentence summary.>
+
+## 中文
+
+Mesh2STEP 把离线三角网格逆向成可编辑的 STEP 实体。本页只提供一个 Windows 64 位免安装包。
+
+### 本版变化
+
+- 每条一句话，写用户可感知的变化；涉及数值时给出前后对比与口径。
+- 大版本可用主题小节（如「精度」「速度与大模型」）替代「本版变化」，中英文小节一一对应。
+
+### 安装
+
+下载下方唯一附件，解压后运行 `Mesh2STEP.exe`。
+
+## English
+
+Mesh2STEP reverse-engineers an offline triangle mesh into an editable STEP solid. This release ships one portable Windows 64-bit archive.
+
+### What changed
+
+- Mirror each Chinese bullet in the same order.
+
+### Install
+
+Download the single asset below, extract it, and run `Mesh2STEP.exe`.
+
+---
+
+## 下载 / Download
+
+| 项目 Item | 内容 Value |
+|---|---|
+| 文件 File | `Mesh2STEP_v<version>_win64.7z` |
+| 大小 Size | <XX.XX> MB |
+| SHA256 | `<64 位大写十六进制>` |
+| 说明 Note | 每个版本只有这一个附件。Each release has exactly one asset. |
+```
+
+硬性要求：
+1. 标题固定为 `# Mesh2STEP v<version>`；下载表必须包含且仅包含上述 4 行，字段名不可删改。
+2. 中文与英文小节结构、条目数量、顺序必须一一对应；每条为短句，中文以 `。` 结尾，英文以 `.` 结尾。
+3. 数值必须能在 `CHANGELOG.md` 或基准记录中核对；写明比较基线与口径（例如「相对 v4.0.0」「Linux 基准」），不得夸大。
+4. 不写内部实现细节（函数名、文件路径、提交哈希）；不写「正在验证」「待确认」等未完成状态。
+5. 文件大小与 SHA256 必须与实际产物一致；`文件 File` 必须与 `dist\` 下的唯一 `.7z` 命名完全一致。
+6. 本地归档同步保存三份同内容文件：`.tmp\release_notes\v<version>.md`、`.tmp\release_notes\release_notes_v<version>.md`、`.tmp\release_notes_<version>.md`。
+
 ## 3. 历史 Release 整改台账
 
 | Release | 整改前附件 | 整改后附件（唯一） | 状态 |

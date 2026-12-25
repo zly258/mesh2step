@@ -154,3 +154,25 @@ All 15 original baseline models retain `15/15` valid watertight solids (`is_soli
   - **KDTree vs. exact `BRepExtrema_DistShapeShape` (`n_faces < 8`)**: On `46_wavy_ripple_pad`, true `BRepExtrema` yields `0.00137 / 0.00647 mm` while KDTree (`lin_defl=0.0319`) yields `0.02096 / 0.07151 mm` (+1005% max diff dominated by tessellation sagitta). On `07_elbow_90deg`, exact strict yields `0.00562 / 0.02071 mm` vs. KDTree `0.01173 / 0.02856 mm` (+37.9%). Lowering `use_fast_kdtree` to `n_faces >= 12` was also reverted after introducing `0.056 mm` max deviation on `05_chamfered_filleted_box` and `0.031 mm` on `27_flange_bolt_circle`.
   - **`07_elbow_90deg` cross-platform discrepancy**: Linux (`OCP 8.0.1.1`) reproduces `0.00720 / 0.02065 mm` (strict exact `0.00562 / 0.02071 mm`), with all 3 faces valid (`GeomAbs_Plane`, `GeomAbs_Torus` full `U/V=[0, 2π]`, `GeomAbs_Plane`) and every vertex within `0.02071 mm` of the torus face. Windows CSV (`0.18631 / 2.59415 mm`) did not reproduce on Linux.
   - **`41_noisy_spiked_cylinder` optional spike removal**: Added `PipelineConfig.enable_spike_removal: bool = False` (enabled in `noisy_scan` preset only; default benchmark behavior unchanged) and a normal-projection MAD supplement in `remove_outlier_spikes` for anisotropic meshes. The 3 injected spikes on model 41 lie directly on the 90° top/bottom cylinder rims (`ext_coherence=0.638–0.704 < 0.80`), so they remain intentionally protected by the sharp-edge/corner guard.
+
+## Deviation Evaluation Optimization (v4.1.0, vs. `5c647a0` Baseline — Linux Cloud)
+
+Measured with `python scripts/run_extended_benchmark.py` on the same Linux environment before and after adding closed-form analytic distance (`mesh2step/geometry/analytic_distance.py`) and strictly deterministic, non-under-reporting two-stage hybrid refinement (`fast_brep_deviation_kdtree(..., refine_tail=True, refine_top_k=8)` with zero wall-clock cutoffs). Repeated runs produce **0 diffs** across all 48 models and all non-timing columns; both `ci_benchmark_gate.py` and `--check-max` pass with zero regressions (`48/48` succeeded, `48/48` solid, `92.0%` mean analytic coverage).
+
+| Model / Summary | Before (`5c647a0`) | After (Deterministic) | Delta |
+|---|---:|---:|---:|
+| **48-Model Total Elapsed** | 11.793 s | **10.770 s** | **-8.7% (-1.023 s)** |
+| `36_high_genus_block` (elapsed) | 0.836 s | **0.378 s** | **-54.8%** (RMS 0.0 / Max 0.0) |
+| `05_chamfered_filleted_box` (elapsed) | 0.581 s | **0.455 s** | **-21.7%** (RMS 0.0 / Max 0.0) |
+| `27_flange_bolt_circle` (elapsed) | 0.244 s | **0.159 s** | **-34.8%** (RMS 0.0 / Max 0.0) |
+| `32_three_intersecting_cyls` (elapsed) | 0.445 s | **0.396 s** | **-11.0%** (RMS 0.0 / Max 0.0) |
+| `46_wavy_ripple_pad` (RMS / Max) | 0.02003 / 0.08014 mm (0.538 s) | **0.00342 / 0.02224 mm** (0.546 s) | **-82.9% RMS / -72.2% Max** |
+| `15_organic_noise_sphere` (RMS / Max) | 0.09670 / 0.32685 mm (0.567 s) | **0.04223 / 0.24417 mm** (0.584 s) | **-56.3% RMS / -25.3% Max** (zero under-report) |
+| `08_helical_pipe` (RMS / Max) | 0.03897 / 0.12657 mm (0.442 s) | **0.01839 / 0.04853 mm** (0.426 s) | **-52.8% RMS / -61.7% Max** |
+| `06_torus` (RMS / Max) | 0.01750 / 0.22424 mm (0.435 s) | **0.0 / 0.0 mm** (0.369 s) | **-100% sagitta** |
+| `10_revolved_vase` (RMS / Max) | 0.01879 / 0.19222 mm (0.387 s) | **0.00050 / 0.00807 mm** (0.295 s) | **-97.3% RMS / -95.8% Max** |
+| `21_revolved_shaft` (RMS / Max) | 0.01577 / 0.21610 mm (0.372 s) | **0.00015 / 0.00029 mm** (0.362 s) | **-99.0% RMS / -99.9% Max** |
+| `33_coil_spring` (RMS / Max) | 0.02612 / 0.08223 mm (0.718 s) | **0.02096 / 0.05469 mm** (0.686 s) | **-19.8% RMS / -33.5% Max** |
+| `47_twisted_bar` (RMS / Max) | 0.06604 / 0.18932 mm (0.431 s) | **0.03723 / 0.07784 mm** (0.457 s) | **-43.6% RMS / -58.9% Max** |
+| `48_smooth_organic_blob` (RMS / Max) | 0.08023 / 0.26328 mm (0.531 s) | **0.01816 / 0.10067 mm** (0.571 s) | **-77.4% RMS / -61.8% Max** |
+| `42_dense_mesh_60k` (RMS / Max) | 0.00866 / 0.02781 mm (0.467 s) | **0.00017 / 0.00037 mm** (0.534 s) | **-98.0% RMS / -98.7% Max** |
