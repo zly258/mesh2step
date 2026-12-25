@@ -363,6 +363,33 @@ def _checkbox_css() -> str:
     )
 
 
+def center_on_screen(widget, parent=None) -> None:
+    """把对话框居中到父窗口所在显示器的工作区（无父窗口时用主显示器）。"""
+    try:
+        app = QtWidgets.QApplication.instance()
+        if app is None or widget is None:
+            return
+        anchor = parent if parent is not None else widget.parentWidget()
+        screen = None
+        if anchor is not None:
+            try:
+                screen = QtGui.QGuiApplication.screenAt(anchor.window().frameGeometry().center())
+            except Exception:
+                screen = None
+        if screen is None:
+            screen = QtGui.QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        widget.adjustSize()
+        frame = widget.frameGeometry()
+        frame.moveCenter(geo.center())
+        widget.move(frame.topLeft())
+    except Exception:
+        pass
+
+
+
 def _qr_path_for(cfg: NoticeConfig) -> str:
     if cfg.qr_path and os.path.isfile(cfg.qr_path):
         return cfg.qr_path
@@ -405,6 +432,18 @@ def _open_url(url: str) -> None:
 
 class _Bridge(QtCore.QObject):
     ready = QtCore.Signal(object)
+
+
+class _CenteredDialog(QtWidgets.QDialog):
+    """首次显示时把对话框居中到父窗口所在显示器的工作区。"""
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not getattr(self, "_centered_once", False):
+            self._centered_once = True
+            parent = self.parentWidget()
+            center_on_screen(self, parent)
+            QtCore.QTimer.singleShot(0, lambda: center_on_screen(self, parent))
 
 
 class StartupNoticeController(QtCore.QObject):
@@ -538,6 +577,7 @@ class StartupNoticeController(QtCore.QObject):
                     parent: Optional[QtWidgets.QWidget] = None) -> None:
         dlg = StartupNoticeDialog(self.cfg, self, update=update, sponsor=sponsor, parent=parent)
         dlg.adjustSize()
+        center_on_screen(dlg, parent)
         dlg.exec()
         st = self.state()
         if dlg.dont_show_again:
@@ -547,7 +587,7 @@ class StartupNoticeController(QtCore.QObject):
         save_state(self.state_path, st)
 
 
-class StartupNoticeDialog(QtWidgets.QDialog):
+class StartupNoticeDialog(_CenteredDialog):
     """原生窗口 + 柔和配色的启动提示窗口：更新区（可选）+ 赞助区（可选）。"""
 
     def __init__(self, cfg: NoticeConfig, controller: Optional[StartupNoticeController] = None,
@@ -737,6 +777,7 @@ class StartupNoticeDialog(QtWidgets.QDialog):
             self.s["collapse_notes"] if self._notes_expanded else self.s["expand_notes"].format(n=n)
         )
         self.adjustSize()
+        center_on_screen(self, self.parentWidget())
 
     def _on_skip(self) -> None:
         self.skip_version_requested = True
@@ -809,7 +850,7 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     zh = cfg.language != "en"
     ctrl = controller or StartupNoticeController(cfg)
 
-    dlg = QtWidgets.QDialog(parent)
+    dlg = _CenteredDialog(parent)
     dlg.setWindowTitle(s["about_title"].format(app=cfg.app_name))
     dlg.setWindowFlag(QtCore.Qt.WindowContextHelpButtonHint, False)
     dlg.setModal(True)
@@ -1015,6 +1056,8 @@ def create_about_dialog(cfg: NoticeConfig, controller: Optional[StartupNoticeCon
     footer.addWidget(close)
     root.addLayout(footer)
 
+    dlg.adjustSize()
+    center_on_screen(dlg, parent)
     return dlg
 
 
