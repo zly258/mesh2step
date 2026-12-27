@@ -10,7 +10,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 License"></a>
 </p>
 
-![Engineering-scale piping rack: actual STL mesh to STEP B-Rep assembly](./docs/images/mesh2step-social-preview.png)
+![Engineering-scale piping rack: actual STL mesh to STEP B-Rep assembly](./docs/images/mesh2step-social-preview-en.png)
 
 Have an STL or OBJ model that your CAD software treats as thousands of triangles? Mesh2STEP reconstructs usable **STEP B-Rep geometry** from mesh files so you can measure, inspect and work with the resulting geometry in CAD. It runs on your computer, with no cloud upload required for conversion.
 
@@ -36,7 +36,7 @@ Try [complex mechanical STL and reconstructed STEP samples (ZIP)](https://raw.gi
 
 ## Real before-and-after results
 
-![Complex engineering examples: actual STL input and reconstructed STEP readback](./docs/images/mesh2step-benchmark-gallery.jpg)
+![Complex engineering examples: actual STL input and reconstructed STEP readback](./docs/images/mesh2step-benchmark-gallery-en.jpg)
 
 Five selected synthetic engineering cases preserve the original solid count and pass STEP readback validity checks. The piping rack reconstructs **78,584 triangles into 480 B-Rep faces, retaining 111/111 solids**; the drive train retains **51/51 solids**. Tested on unmodified v4.1.0 source, Linux / OCP 8. The gallery comes from actual STL inputs and STEP outputs. Nine other complex cases with incomplete reconstruction are documented; controlled synthetic tests do not guarantee success on arbitrary scan meshes.
 
