@@ -74,36 +74,17 @@ python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
 
 ```mermaid
 flowchart TB
-    subgraph App["Mesh2STEP Desktop & CLI (Python 3.10-3.12)"]
-        A["PySide6 Native GUI + VTK GPU Viewport"]
-        B["CLI: python -m mesh2step"]
-    end
-    W["safe_worker.py<br/>subprocess isolation"]
-    subgraph Pipeline["Pipeline & Session"]
-        C["io/<br/>mesh_loader · step_loader"]
-        D["geometry/<br/>segmentation · fitting · regularize"]
-        E["export/<br/>xde_step_writer · compare_report"]
-    end
-    subgraph Reconstructors["OpenCASCADE B-Rep Reconstructors"]
-        F["analytic primitives"]
-        G["intersecting cylinders"]
-        H["helical pipe & revolved"]
-        I["organic_surface (Multi-Patch NURBS)"]
-        J["mesh_instancer → solid_assembler (Sewing)"]
-    end
-    A --> W
-    B --> W
-    W --> C
-    C --> D
-    D --> F
-    D --> G
-    D --> H
-    D --> I
-    F --> J
-    G --> J
-    H --> J
-    I --> J
-    J --> E
+    Input["STL / OBJ / meshes"]
+    Entry["Desktop UI / CLI"]
+    Worker["Isolated safe worker"]
+    Fit["Segmentation and surface fitting"]
+    BRep["OCCT B-Rep reconstruction"]
+    Output["STEP and comparison report"]
+    Entry --> Worker
+    Input --> Worker
+    Worker --> Fit
+    Fit --> BRep
+    BRep --> Output
 ```
 
 ## Packaging & Release

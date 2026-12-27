@@ -75,36 +75,17 @@ python -m mesh2step batch ./stl_dir ./stp_out       # 文件夹批量转换
 
 ```mermaid
 flowchart TB
-    subgraph App["Mesh2STEP Desktop & CLI (Python 3.10-3.12)"]
-        A["PySide6 Native GUI + VTK GPU Viewport"]
-        B["CLI: python -m mesh2step"]
-    end
-    W["safe_worker.py<br/>subprocess isolation"]
-    subgraph Pipeline["Pipeline & Session"]
-        C["io/<br/>mesh_loader · step_loader"]
-        D["geometry/<br/>segmentation · fitting · regularize"]
-        E["export/<br/>xde_step_writer · compare_report"]
-    end
-    subgraph Reconstructors["OpenCASCADE B-Rep Reconstructors"]
-        F["analytic primitives"]
-        G["intersecting cylinders"]
-        H["helical pipe & revolved"]
-        I["organic_surface (Multi-Patch NURBS)"]
-        J["mesh_instancer → solid_assembler (Sewing)"]
-    end
-    A --> W
-    B --> W
-    W --> C
-    C --> D
-    D --> F
-    D --> G
-    D --> H
-    D --> I
-    F --> J
-    G --> J
-    H --> J
-    I --> J
-    J --> E
+    Input["STL / OBJ / 网格"]
+    Entry["桌面 UI / 命令行"]
+    Worker["隔离工作进程"]
+    Fit["分割与曲面拟合"]
+    BRep["OCCT B-Rep 重建"]
+    Output["STEP 与对比报告"]
+    Entry --> Worker
+    Input --> Worker
+    Worker --> Fit
+    Fit --> BRep
+    BRep --> Output
 ```
 
 ## 打包与发布
