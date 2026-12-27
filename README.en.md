@@ -1,6 +1,6 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center"><b>Free, offline STL &amp; Mesh to STEP converter for engineering and reverse engineering.</b></p>
+<p align="center"><b>Reconstruct STEP B-Reps from STL and other triangle meshes for CAD reuse and reverse engineering: recover analytic surfaces where possible, reduce triangulated fragments and work offline.</b></p>
 
 <p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 

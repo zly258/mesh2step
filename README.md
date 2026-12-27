@@ -1,6 +1,6 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center"><b>免费、离线的 STL / 三维网格转 STEP 工程逆向工具</b></p>
+<p align="center"><b>将 STL/OBJ 等三角网格重建为 STEP BRep：识别解析曲面并减少三角面碎片，便于 CAD 二次编辑与工程逆向；转换效果取决于原始网格。</b></p>
 <p align="center">Free &amp; Offline Mesh-to-CAD Converter</p>
 
 <p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
