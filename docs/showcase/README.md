@@ -40,4 +40,4 @@ python scripts/run_extended_benchmark.py --out-dir showcase_out --models 27_flan
 
 See [full model testing methodology](../MODEL_TESTING.md) and [historical 48-model benchmark](../benchmarks.md).
 
-![Five actual input/output comparisons](../images/mesh2step-benchmark-gallery.jpg)
+The homepage now shows [more complex engineering-scale examples](./complex/README.md); the earlier basic benchmark data and sample remain available above.

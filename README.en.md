@@ -10,7 +10,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 License"></a>
 </p>
 
-![STL triangle mesh to a STEP B-Rep solid: actual flange benchmark](./docs/images/mesh2step-social-preview.png)
+![Engineering-scale piping rack: actual STL mesh to STEP B-Rep assembly](./docs/images/mesh2step-social-preview.png)
 
 Have an STL or OBJ model that your CAD software treats as thousands of triangles? Mesh2STEP reconstructs usable **STEP B-Rep geometry** from mesh files so you can measure, inspect and work with the resulting geometry in CAD. It runs on your computer, with no cloud upload required for conversion.
 
@@ -32,15 +32,15 @@ Mesh2STEP reconstructs B-Rep geometry; it does **not** recover the original CAD 
 2. Extract the archive and launch `Mesh2STEP.exe`.
 3. Open your mesh, reconstruct it, inspect the result and export STEP.
 
-Try the project-generated [flange input STL](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-input.stl), then compare your result with the [reconstructed STEP](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-output.step).
+Try [complex mechanical STL and reconstructed STEP samples (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) or the [111-solid piping rack (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip).
 
 ## Real before-and-after results
 
-![Five built-in benchmark examples: actual STL input and reconstructed STEP readback](./docs/images/mesh2step-benchmark-gallery.jpg)
+![Complex engineering examples: actual STL input and reconstructed STEP readback](./docs/images/mesh2step-benchmark-gallery.jpg)
 
-Five deterministic samples were run with v4.1.0 source on Linux / OCP 8. All five exported and read back as valid B-Rep solids. The gallery is rendered from those actual inputs and STEP outputs; timings are internal conversion times, not application startup. These controlled examples are not a promise of success on every mesh.
+Five selected synthetic engineering cases preserve the original solid count and pass STEP readback validity checks. The piping rack reconstructs **78,584 triangles into 480 B-Rep faces, retaining 111/111 solids**; the drive train retains **51/51 solids**. Tested on unmodified v4.1.0 source, Linux / OCP 8. The gallery comes from actual STL inputs and STEP outputs. Nine other complex cases with incomplete reconstruction are documented; controlled synthetic tests do not guarantee success on arbitrary scan meshes.
 
-[Measured results, reproducible commands and environment notes](./docs/showcase/README.md) · [48-model benchmark methodology](./docs/MODEL_TESTING.md)
+[Complex-case results, downloads and reproduction](./docs/showcase/complex/README.md) · [48-model benchmark methodology](./docs/MODEL_TESTING.md)
 
 ## Run from source and alternative downloads
 
