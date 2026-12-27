@@ -11,7 +11,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 开源许可证"></a>
 </p>
 
-![工程级多层管架：STL 三角网格转换为 STEP B-Rep 装配体](./docs/images/mesh2step-social-preview-zh.png)
+<p align="center"><a href="./docs/images/mesh2step-social-preview-zh.png"><img src="./docs/images/mesh2step-social-preview-zh.png" width="820" alt="工程级多层管架：STL 三角网格转换为 STEP B-Rep 装配体"></a></p>
 
 扫描或下载的 STL、OBJ 模型在 CAD 中只能作为大量三角面使用，难以测量、编辑或继续设计？Mesh2STEP 用 Open CASCADE (OCP) 将三维网格逆向重建为可导入 CAD 的 **STEP B-Rep 几何**。转换完全在本地执行，无需上传模型。
 
@@ -37,7 +37,7 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 
 ## 真实转换效果
 
-![复杂工程案例：真实 STL 输入和 STEP 回读结果](./docs/images/mesh2step-benchmark-gallery-zh.jpg)
+<p align="center"><a href="./docs/images/mesh2step-benchmark-gallery-zh.jpg"><img src="./docs/images/mesh2step-benchmark-gallery-zh.jpg" width="740" alt="复杂工程案例：真实 STL 输入和 STEP 回读结果"></a></p>
 
 新增多层法兰管架、驱动装置总成、多孔加工板、阶梯轴和中空弯管等 5 个通过实体数量检查的工程化合成案例。管架 **78,584 个三角面 → 480 个 B-Rep 面，111/111 实体保留**；驱动装置 **51/51 实体保留**。全部使用 v4.1.0 未修改源码在 Linux / OCP 8 实测，图片来自真实输入和 STEP 回读。其他 9 个复杂案例的问题也如实记录；合成测试不保证所有扫描网格转换成功。
 
