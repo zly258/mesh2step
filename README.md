@@ -1,21 +1,63 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center">面向工程制造与三维逆向的离线三角网格（STL / OBJ / PLY / OFF / GLB / GLTF / 3MF / FBX）转可编辑 STEP AP214 (<code>.stp</code>) 桌面工作台与几何引擎。</p>
+<p align="center"><b>免费、离线的 STL / 三维网格转 STEP 工程逆向工具</b></p>
+<p align="center">Free &amp; Offline Mesh-to-CAD Converter</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> | <a href="./README.en.md">English</a>
+  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge&logo=windows" alt="下载 Windows 便携版"></a>
+  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/mesh2step?style=for-the-badge&color=326476&label=Release" alt="最新版本"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 开源许可证"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/mesh2step?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
-  <img src="https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB?style=flat-square" alt="Python 3.10-3.12">
-  <img src="https://img.shields.io/badge/OCCT-cadquery--ocp%207.x%20%7C%208.x-3776AB?style=flat-square" alt="OpenCASCADE">
-  <img src="https://img.shields.io/badge/GUI-PySide6%20%2B%20VTK%20GPU-4F46E5?style=flat-square" alt="PySide6 + VTK">
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-4B5563?style=flat-square" alt="Windows 10/11 x64">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
-</p>
+![真实法兰案例：STL 三角网格转换为 STEP B-Rep 实体](./docs/images/mesh2step-social-preview.png)
 
-**Mesh2STEP** 是一款完全离线的三维网格逆向 CAD 实体重建工具，基于 **OpenCASCADE (OCP)** 精确 B-Rep 内核与 **VTK** 硬件加速视口。可将三角网格一键重建为可在 SolidWorks、Inventor、AutoCAD、UG/NX、Creo、CATIA、FreeCAD 中直接编辑测量的 **STEP AP214 (`.stp`)** 参数化实体，覆盖工业机械零件、大型装配体与人物/雕像等有机自由曲面。
+扫描或下载的 STL、OBJ 模型在 CAD 中只能作为大量三角面使用，难以测量、编辑或继续设计？Mesh2STEP 用 Open CASCADE (OCP) 将三维网格逆向重建为可导入 CAD 的 **STEP B-Rep 几何**。转换完全在本地执行，无需上传模型。
+
+**STL · OBJ · PLY · OFF · GLB/GLTF · 3MF · FBX → STEP（默认 AP214，可选 AP203/AP242）。**
+
+## 适合做什么
+
+- 识别平面、圆柱、圆锥、球面、圆环等解析面，而非简单地逐三角形导出。
+- 重建机械特征、复杂曲面和多体几何。
+- 三维预览、剖切、偏差热力图和质检报告，方便检查转换效果。
+- 支持桌面软件、命令行及文件夹批量转换。
+- 免费开源，本地运行，无需订阅或注册账户即可转换。
+
+Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史、约束和驱动尺寸**。输出精度和实体闭合性取决于输入网格及几何复杂度。
+
+## 三步开始使用
+
+1. [下载最新 Windows 便携版](https://github.com/zly258/mesh2step/releases/latest)（Windows 10/11 x64）。
+2. 解压 .7z 包，直接运行 `Mesh2STEP.exe`。
+3. 打开网格文件，执行重建、检查几何并导出 STEP。
+
+可先下载仓库自带的 [法兰 STL 测试件](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-input.stl)，与 [实测重建后的 STEP](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-output.step) 对比。
+
+## 真实转换效果
+
+![5个内置测试案例：真实 STL 输入和 STEP 回读结果](./docs/images/mesh2step-benchmark-gallery.jpg)
+
+5 个确定性案例使用 v4.1.0 源码在 Linux / OCP 8 环境中实测，全部成功导出并回读为有效 B-Rep 实体。图片由真实输入、输出渲染，耗时为转换内部耗时，不含启动；受控测试不代表所有真实扫描网格都能成功。
+
+[完整实测数据、复现命令与环境说明](./docs/showcase/README.md) · [48 模型历史基准验证方法](./docs/MODEL_TESTING.md)
+
+## 源码运行与其他下载渠道
+
+```bash
+conda create -n mesh2step python=3.12 -y
+conda activate mesh2step
+pip install -r requirements.txt
+
+python -m mesh2step ui                              # 启动桌面工作台
+python -m mesh2step convert input.stl output.stp    # 单文件转换
+python -m mesh2step batch ./stl_dir ./stp_out       # 文件夹批量转换
+```
+
+**环境要求**：Python 3.10–3.12；核心依赖 `cadquery-ocp`、`trimesh`、`numpy`、`scipy`，GUI 需要 `PySide6` 和 `vtk`。上述新版展示案例实测使用 OCP 8；[兼容性说明](./docs/showcase/README.md)。
+
+**下载渠道**：[GitHub Releases](https://github.com/zly258/mesh2step/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly258/mesh2step)
 
 ## 核心亮点
 
@@ -23,8 +65,8 @@
 |---|---|
 | 精确解析基元拟合与全局规整 | 识别平面、圆柱、圆锥、球面、圆环及直纹/旋转/拉伸/扫掠特征，轴线正交/共轴/等半径全局规整（带 RMS 回滚保护）。 |
 | 复杂工业特征重建 | 相交柱面解析布尔重建（三通/斜交相贯线）、空间螺旋/弯管 `MakePipeShell` 扫掠、装配体实例去重（265 构件复用率 69.1%）。 |
-| 有机曲面多片 NURBS 兜底 | 法向一致 6D 分片 + 共享 C² 缝合边 + 边界加权 MLS 双三次 NURBS 拟合，将数千三角面压缩为数十张光滑曲面并缝合为闭合实体。 |
-| 独立沙箱进程隔离 | OCCT 运算在子进程执行，畸形/自交网格触发原生异常时主界面零闪退，支持超时控制与随时取消。 |
+| 有机曲面多片 NURBS 兜底 | 法向一致 6D 分片 + 共享 C² 缝合边 + 边界加权 MLS 双三次 NURBS 拟合，尝试将三角面重建为较少的光滑曲面并缝合。 |
+| 独立沙箱进程隔离 | OCCT 运算在子进程执行，隔离畸形/自交网格可能触发的原生异常，支持超时控制与随时取消。 |
 | 原生桌面工作台 | 系统原生 Qt 控件，VTK 3D 视口、实时剖切、STEP 偏差热力图、自由边高亮与自包含 HTML 质检报告。 |
 | 并发批量转换 | 输入/输出目录一键选择、递归扫描、断点续转、1–4 进程并发隔离，自动生成 `batch_report.json`。 |
 | 轻量 Windows 打包 | 精简 VTK 模块与依赖裁剪，`package.ps1` 一键生成免安装 `Mesh2STEP.exe` 与 `.7z` 分发包。 |
@@ -64,28 +106,6 @@ flowchart TB
     I --> J
     J --> E
 ```
-
-## 快速安装
-
-**方式一：Windows 便携包（推荐）**
-
-从 [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest) 下载 `Mesh2STEP_v<版本>_win64.7z`，解压后运行 `Mesh2STEP.exe`，无需安装 Python。
-
-**方式二：源码运行**
-
-```bash
-conda create -n mesh2step python=3.12 -y
-conda activate mesh2step
-pip install -r requirements.txt
-
-python -m mesh2step                                 # 启动桌面工作台
-python -m mesh2step convert input.stl output.stp    # 单文件转换
-python -m mesh2step batch ./stl_dir ./stp_out       # 文件夹批量转换
-```
-
-**环境要求**：Python 3.10–3.12；核心依赖 `cadquery-ocp`、`PySide6`、`vtk`、`trimesh`、`numpy`、`scipy`（完全离线运行）。
-
-**下载渠道**：[GitHub Releases](https://github.com/zly258/mesh2step/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly258/mesh2step)
 
 ## 打包与发布
 

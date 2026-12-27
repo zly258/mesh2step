@@ -1,21 +1,62 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center">Offline triangle mesh (STL / OBJ / PLY / OFF / GLB / GLTF / 3MF / FBX) to editable STEP AP214 (<code>.stp</code>) reverse-engineering desktop workbench and geometry engine.</p>
+<p align="center"><b>Free, offline STL &amp; Mesh to STEP converter for engineering and reverse engineering.</b></p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> | <a href="./README.en.md">English</a>
+  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge&logo=windows" alt="Download for Windows x64"></a>
+  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/mesh2step?style=for-the-badge&color=326476&label=Release" alt="Latest Release"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 License"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/mesh2step?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
-  <img src="https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB?style=flat-square" alt="Python 3.10-3.12">
-  <img src="https://img.shields.io/badge/OCCT-cadquery--ocp%207.x%20%7C%208.x-3776AB?style=flat-square" alt="OpenCASCADE">
-  <img src="https://img.shields.io/badge/GUI-PySide6%20%2B%20VTK%20GPU-4F46E5?style=flat-square" alt="PySide6 + VTK">
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-4B5563?style=flat-square" alt="Windows 10/11 x64">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
-</p>
+![STL triangle mesh to a STEP B-Rep solid: actual flange benchmark](./docs/images/mesh2step-social-preview.png)
 
-**Mesh2STEP** is a fully offline mesh-to-CAD solid reconstruction tool built on the exact **OpenCASCADE (OCP)** B-Rep kernel and a **VTK** hardware-accelerated viewport. It converts triangle meshes into **STEP AP214 (`.stp`)** parametric solids that can be edited and measured directly in SolidWorks, Inventor, AutoCAD, UG/NX, Creo, CATIA and FreeCAD, covering mechanical parts, large assemblies and organic free-form models.
+Have an STL or OBJ model that your CAD software treats as thousands of triangles? Mesh2STEP reconstructs usable **STEP B-Rep geometry** from mesh files so you can measure, inspect and work with the resulting geometry in CAD. It runs on your computer, with no cloud upload required for conversion.
+
+**STL · OBJ · PLY · OFF · GLB/GLTF · 3MF · FBX → STEP (AP214 by default; AP203/AP242 optional).**
+
+## What you can do
+
+- Reconstruct planes, cylinders, cones, spheres and tori instead of exporting every triangle as a separate planar face.
+- Rebuild mechanical features, curved shapes and multi-body geometry.
+- Preview and inspect geometry with a 3D viewport, sections, deviation heatmaps and QA reports.
+- Convert a file or a folder using the desktop application or CLI.
+- Process models locally, without a paid subscription or account.
+
+Mesh2STEP reconstructs B-Rep geometry; it does **not** recover the original CAD feature tree, dimensions or constraints. Accuracy and watertightness depend on input mesh quality and geometry complexity.
+
+## Get started in 3 steps
+
+1. [Download the latest Windows portable 7z release](https://github.com/zly258/mesh2step/releases/latest) (Windows 10/11 x64).
+2. Extract the archive and launch `Mesh2STEP.exe`.
+3. Open your mesh, reconstruct it, inspect the result and export STEP.
+
+Try the project-generated [flange input STL](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-input.stl), then compare your result with the [reconstructed STEP](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/flange-output.step).
+
+## Real before-and-after results
+
+![Five built-in benchmark examples: actual STL input and reconstructed STEP readback](./docs/images/mesh2step-benchmark-gallery.jpg)
+
+Five deterministic samples were run with v4.1.0 source on Linux / OCP 8. All five exported and read back as valid B-Rep solids. The gallery is rendered from those actual inputs and STEP outputs; timings are internal conversion times, not application startup. These controlled examples are not a promise of success on every mesh.
+
+[Measured results, reproducible commands and environment notes](./docs/showcase/README.md) · [48-model benchmark methodology](./docs/MODEL_TESTING.md)
+
+## Run from source and alternative downloads
+
+```bash
+conda create -n mesh2step python=3.12 -y
+conda activate mesh2step
+pip install -r requirements.txt
+
+python -m mesh2step ui                              # launch desktop workbench
+python -m mesh2step convert input.stl output.stp    # single file
+python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
+```
+
+**Requirements**: Python 3.10–3.12; core dependencies `cadquery-ocp`, `trimesh`, `numpy`, `scipy`; the GUI also needs `PySide6` and `vtk`. The new showcase was tested with OCP 8; see [compatibility notes](./docs/showcase/README.md).
+
+**Downloads**: [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly258/mesh2step)
 
 ## Highlights
 
@@ -23,8 +64,8 @@
 |---|---|
 | Analytic primitive fitting & global regularization | Detects planes, cylinders, cones, spheres, tori and ruled/revolved/extruded/swept features, with orthogonal/coaxial/equal-radius regularization (RMS rollback protection). |
 | Complex industrial feature reconstruction | Intersecting-cylinder boolean reconstruction (tees / oblique intersections), helical/elbow pipe sweeps via `MakePipeShell`, and assembly instance deduplication (265-part assembly, 69.1% reuse). |
-| Organic multi-patch NURBS fallback | Normal-consistent 6D segmentation + shared C² boundary seams + boundary-weighted MLS bicubic NURBS fitting turns thousands of triangles into smooth patches sewn into a closed solid. |
-| Isolated sandbox process | OCCT runs in a subprocess: native crashes on malformed/self-intersecting meshes never take down the UI; timeout and cancellation supported. |
+| Organic multi-patch NURBS fallback | Normal-consistent 6D segmentation + shared C² boundary seams + boundary-weighted MLS bicubic NURBS fitting attempts to reconstruct smooth patches and sew them into a solid. |
+| Isolated sandbox process | OCCT runs in a subprocess: native crashes on malformed/self-intersecting meshes are isolated; timeout and cancellation supported. |
 | Native desktop workbench | System-native Qt controls, VTK 3D viewport, live sectioning, STEP deviation heatmap, free-edge highlight and self-contained HTML QC report. |
 | Concurrent batch conversion | Input/output folder pickers, recursive scanning, resume, 1–4 isolated worker processes and `batch_report.json`. |
 | Lightweight Windows packaging | Trimmed VTK modules and dependency pruning; `package.ps1` builds a portable `Mesh2STEP.exe` and `.7z` package. |
@@ -64,28 +105,6 @@ flowchart TB
     I --> J
     J --> E
 ```
-
-## Quick Install
-
-**Option 1: Windows portable package (recommended)**
-
-Download `Mesh2STEP_v<version>_win64.7z` from [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest), extract and run `Mesh2STEP.exe` (no Python required).
-
-**Option 2: From source**
-
-```bash
-conda create -n mesh2step python=3.12 -y
-conda activate mesh2step
-pip install -r requirements.txt
-
-python -m mesh2step                                 # launch desktop workbench
-python -m mesh2step convert input.stl output.stp    # single file
-python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
-```
-
-**Requirements**: Python 3.10–3.12; core dependencies `cadquery-ocp`, `PySide6`, `vtk`, `trimesh`, `numpy`, `scipy` (fully offline).
-
-**Downloads**: [GitHub Releases](https://github.com/zly258/mesh2step/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly258/mesh2step)
 
 ## Packaging & Release
 

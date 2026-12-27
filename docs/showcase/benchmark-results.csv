@@ -1,0 +1,6 @@
+model,category,in_tris,num_regions,step_read_ok,brep_valid,is_solid,success,error_type,step_faces,analytic_faces,analytic_ratio,fit_rms_mm,brep_rms_mm,brep_max_mm,elapsed_sec,peak_rss_mb,cli_rc,warnings
+07_elbow_90deg,cad:elbow_90deg,3692,3,True,True,True,True,,3,3,1.0,0.00777,0.01096,0.0197,0.413,363.2,0,
+22_counterbore_plate,cad:counterbore_plate,1364,12,True,True,True,True,,12,12,1.0,0.0,0.0,0.0,0.298,372.2,0,
+27_flange_bolt_circle,cad:flange,3048,12,True,True,True,True,,12,12,1.0,0.0,0.0,0.0,0.401,378.0,0,
+31_three_way_tee,cad:three_way_tee,768,11,True,True,True,True,,5,5,1.0,0.00029,0.0,0.0,0.464,378.0,0,
+34_multibody_5parts,topo:multibody_5,16762,14,True,True,True,True,,14,14,1.0,0.0,0.00028,0.00462,0.935,390.6,0,多体闭合实体装配：共保留 5 个独立 Solid。
