@@ -42,6 +42,25 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.GeomAbs import GeomAbs_Cylinder
 
 
+def _local_adjacency_pairs(f_idx: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray]:
+    """Adjacency pairs inside ``f_idx`` as local indices, vectorized.
+
+    The previous per-region Python scan over the whole mesh adjacency list
+    cost O(regions x total_adjacency); this is a single indexed lookup.
+    """
+    adj = getattr(mesh, "face_adjacency", None)
+    if adj is None or len(adj) == 0 or len(f_idx) == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    adj = np.asarray(adj, dtype=np.int64)
+    n_faces_total = int(max(adj.max(), f_idx.max())) + 1
+    local_of = np.full(n_faces_total, -1, dtype=np.int64)
+    local_of[np.asarray(f_idx, dtype=np.int64)] = np.arange(len(f_idx), dtype=np.int64)
+    la = local_of[adj[:, 0]]
+    lb = local_of[adj[:, 1]]
+    keep = (la >= 0) & (lb >= 0) & (la != lb)
+    return la[keep], lb[keep]
+
+
 @dataclass
 class _CylinderBranch:
     """Fitted analytical parameters for a single branch cylinder."""
@@ -234,23 +253,13 @@ def _extract_orthogonal_cylinder_axes(
         return []
 
     # 1) Build face pairs: internal adjacent pairs + deterministic strided global pairs
-    local_map = {int(fid): i for i, fid in enumerate(f_idx)}
-    adj_i: list[int] = []
-    adj_j: list[int] = []
-    if hasattr(mesh, "face_adjacency") and len(mesh.face_adjacency) > 0:
-        for a, b in mesh.face_adjacency:
-            ia = local_map.get(int(a))
-            if ia is not None:
-                ib = local_map.get(int(b))
-                if ib is not None and ia != ib:
-                    adj_i.append(ia)
-                    adj_j.append(ib)
+    adj_i, adj_j = _local_adjacency_pairs(f_idx, mesh)
 
     max_sample = min(n_faces, 160)
     sample_idx = np.linspace(0, n_faces - 1, max_sample, dtype=np.int64)
     gi, gj = np.triu_indices(len(sample_idx), k=1)
-    pair_i = np.concatenate([np.asarray(adj_i, dtype=np.int64), sample_idx[gi]])
-    pair_j = np.concatenate([np.asarray(adj_j, dtype=np.int64), sample_idx[gj]])
+    pair_i = np.concatenate([adj_i, sample_idx[gi]])
+    pair_j = np.concatenate([adj_j, sample_idx[gj]])
 
     if len(pair_i) == 0:
         return []
@@ -362,12 +371,12 @@ def _connected_face_components(face_indices: np.ndarray, mesh) -> list[np.ndarra
     """Split a subset of global mesh face indices into edge-connected components."""
     fset = set(int(f) for f in face_indices)
     adj: dict[int, list[int]] = {fid: [] for fid in fset}
-    if hasattr(mesh, "face_adjacency") and len(mesh.face_adjacency) > 0:
-        for a, b in mesh.face_adjacency:
-            ia, ib = int(a), int(b)
-            if ia in fset and ib in fset:
-                adj[ia].append(ib)
-                adj[ib].append(ia)
+    la, lb = _local_adjacency_pairs(np.asarray(face_indices, dtype=np.int64), mesh)
+    f_list = [int(f) for f in face_indices]
+    for i, j in zip(la.tolist(), lb.tolist()):
+        ia, ib = f_list[i], f_list[j]
+        adj[ia].append(ib)
+        adj[ib].append(ia)
 
     visited: set[int] = set()
     comps: list[np.ndarray] = []

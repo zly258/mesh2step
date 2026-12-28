@@ -804,6 +804,14 @@ def _heal_and_validate_face(
         except Exception:
             return False
 
+    # Fast path: a raw face that is already BRepCheck-valid with sane area
+    # does not need the (expensive) ShapeFix_Shape pass.
+    try:
+        if BRepCheck_Analyzer(raw_face).IsValid() and _check_area(raw_face):
+            return raw_face
+    except Exception:
+        pass
+
     try:
         sf = ShapeFix_Shape(raw_face)
         sf.SetPrecision(surf_tol)

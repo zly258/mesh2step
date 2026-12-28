@@ -262,6 +262,21 @@ def _fit_2d_circle_check(pts_2d: np.ndarray, tol: float = 0.05) -> tuple[bool, n
         if rms > max(tol * 2.0, 0.10):
             return False, np.zeros(2), 0.0
 
+    # A run of consecutive far-off-circle points is a real feature (e.g. a
+    # keyway notch in a bore rim), not scan noise: replacing the loop with a
+    # full circle would erase the notch and leave the shell unsewable.
+    # Isolated spikes (1-2 points) are still tolerated above.
+    res_all = np.abs(np.sqrt((x - cx) ** 2 + (y - cy) ** 2) - r)
+    far = res_all > max(tol * 2.5, 0.18)
+    if int(np.sum(far)) >= 2:
+        # Two far points within a short loop window = chord/notch feature
+        # (the chord midpoint itself can lie near the circle, so a strict
+        # consecutive-run test misses flat-milled/keyway rims).
+        doubled = np.concatenate([far, far]).astype(np.int64)
+        window = np.convolve(doubled, np.ones(5, dtype=np.int64), mode="valid")
+        if int(np.max(window[: len(far)])) >= 2:
+            return False, np.zeros(2), 0.0
+
     # Verify angular coverage spans nearly 360 deg
     angles = np.sort(np.arctan2(y - cy, x - cx))
     gaps = np.diff(np.concatenate([angles, [angles[0] + 2.0 * np.pi]]))
@@ -269,6 +284,24 @@ def _fit_2d_circle_check(pts_2d: np.ndarray, tol: float = 0.05) -> tuple[bool, n
     if max_gap > np.deg2rad(60.0):
         return False, np.zeros(2), 0.0
     return True, np.array([cx, cy], dtype=np.float64), r
+
+
+def _is_full_revolution(u_gaps: np.ndarray) -> bool:
+    """True if azimuth samples wrap the full 360 degrees.
+
+    The gap threshold adapts to tessellation density: a finely tessellated
+    bore interrupted by a keyway slot has a ~30 degree gap against a ~5
+    degree median step and must NOT be inflated into a full cylinder, while
+    a coarsely tessellated (e.g. 12-segment) full cylinder legitimately has
+    30 degree steps everywhere.
+    """
+    if len(u_gaps) == 0:
+        return False
+    max_gap = float(np.max(u_gaps))
+    positive = u_gaps[u_gaps > 1e-9]
+    median_gap = float(np.median(positive)) if len(positive) else max_gap
+    threshold = min(np.deg2rad(45.0), max(np.deg2rad(12.0), 4.0 * median_gap))
+    return max_gap < threshold
 
 
 def _signed_area_2d(pts_2d: np.ndarray) -> float:
@@ -518,7 +551,7 @@ def _build_cylinder_face(
     u_vals = np.arctan2(rel @ y_ax, rel @ x_ax)
     u_sorted = np.sort(u_vals)
     u_gaps = np.diff(np.concatenate([u_sorted, [u_sorted[0] + 2.0 * np.pi]]))
-    is_full_revolution = float(np.max(u_gaps)) < np.deg2rad(45.0)
+    is_full_revolution = _is_full_revolution(u_gaps)
 
     # Check if full 360 cylinder with planar end caps perpendicular to axis
     if is_full_revolution and len(region.boundary_loops) == 2:
@@ -665,10 +698,13 @@ def _build_cylinder_face(
                 lu_sorted = np.sort(lu)
                 lu_gaps = np.diff(np.concatenate([lu_sorted, [lu_sorted[0] + 2.0 * np.pi]]))
                 ang_span = 2.0 * np.pi - float(np.max(lu_gaps))
-                if ang_span < np.deg2rad(250.0):
+                lv = lrel @ z_ax
+                # End loops are (near-)constant-v rings; a cross-drill
+                # intersection loop can wrap >250 deg around the barrel but
+                # still spans a wide v range, so classify by v-spread too.
+                if ang_span < np.deg2rad(250.0) or float(lv.max() - lv.min()) > 0.15 * max(v_max - v_min, 1e-9):
                     hole_loops.append((loop, lpts, lu))
                 else:
-                    lv = lrel @ z_ax
                     end_v_ranges.append(float(lv.mean()))
             if hole_loops:
                 try:
@@ -894,7 +930,7 @@ def _build_cone_face(
     u_vals = np.arctan2(rel @ y_ax, rel @ x_ax)
     u_sorted = np.sort(u_vals)
     u_gaps = np.diff(np.concatenate([u_sorted, [u_sorted[0] + 2.0 * np.pi]]))
-    is_full_revolution = float(np.max(u_gaps)) < np.deg2rad(45.0)
+    is_full_revolution = _is_full_revolution(u_gaps)
 
     # OCCT cone v parameter is distance along the generatrix: h = v * cos(alpha)
     cos_a = float(np.cos(half_angle))
@@ -980,7 +1016,7 @@ def _build_uv_trimmed_face(
             turn = 0.0
             if n1 > 1e-8 and n2 > 1e-8:
                 turn = float(np.arccos(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0)))
-            if turn > np.deg2rad(5.0):
+            if turn > np.deg2rad(0.5):
                 corners.append(i)
         if len(corners) < 3:
             corners = list(range(n))

@@ -139,7 +139,13 @@ def _collect_manifold_sharp_edges(solid: TopoDS_Shape) -> list[tuple[object, flo
     edge_face_counts: list[int] | None = None
     try:
         from OCP.TopExp import TopExp
-        from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+        try:
+            from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+        except ImportError:  # OCP >= 8 renamed collection types
+            from OCP.collections import (
+                IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher
+                as TopTools_IndexedDataMapOfShapeListOfShape,
+            )
         ef_map = TopTools_IndexedDataMapOfShapeListOfShape()
         TopExp.MapShapesAndAncestors_s(solid, TopAbs_EDGE, TopAbs_FACE, ef_map)
 

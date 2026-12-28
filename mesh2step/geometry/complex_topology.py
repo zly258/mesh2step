@@ -1016,8 +1016,80 @@ def _try_split_intersecting_cylinders(
                 if len(uniq_axes) >= 24:
                     break
 
+        # Seeded candidates: two faces of one cylinder define axis (cross of
+        # normals) and centre (intersection of their normal lines). This
+        # survives mixed-radius regions where a Kasa fit over all
+        # axis-perpendicular faces averages several cylinders together.
+        seeded: list[tuple[np.ndarray, np.ndarray, float]] = []
+        n_seed = min(300, max(80, n_rem))
+        j1 = rng.integers(0, n_rem, size=n_seed)
+        j2 = rng.integers(0, n_rem, size=n_seed)
+        for a_idx, b_idx in zip(j1.tolist(), j2.tolist()):
+            na, nb = normals[a_idx], normals[b_idx]
+            d = abs(float(np.dot(na, nb)))
+            if d <= 0.05 or d >= 0.94:
+                continue
+            ax = np.cross(na, nb)
+            axn = float(np.linalg.norm(ax))
+            if axn < 1e-9:
+                continue
+            ax = ax / axn
+            u_ax, v_ax = _orthonormal_basis(ax)
+            pa = np.array([centroids[a_idx] @ u_ax, centroids[a_idx] @ v_ax])
+            pb = np.array([centroids[b_idx] @ u_ax, centroids[b_idx] @ v_ax])
+            da = np.array([na @ u_ax, na @ v_ax]); da = da / (np.linalg.norm(da) + 1e-12)
+            db = np.array([nb @ u_ax, nb @ v_ax]); db = db / (np.linalg.norm(db) + 1e-12)
+            det = da[0] * (-db[1]) - da[1] * (-db[0])
+            if abs(det) < 1e-6:
+                continue
+            rhs = pb - pa
+            t = (rhs[0] * (-db[1]) - rhs[1] * (-db[0])) / det
+            c2d_s = pa + t * da
+            r_s = float(np.linalg.norm(pa - c2d_s))
+            if r_s < 0.3 or r_s > mesh.bbox_diag * 2.0:
+                continue
+            if abs(float(np.linalg.norm(pb - c2d_s)) - r_s) > inlier_tol:
+                continue
+            seeded.append((ax, c2d_s, r_s))
+
         best_inlier_mask = None
         best_area_score = 0.0
+
+        def _score_cylinder(ax, c2d, r_est):
+            nonlocal best_inlier_mask, best_area_score
+            perp_mask = np.abs(normals @ ax) < 0.075
+            if int(perp_mask.sum()) < 14:
+                return
+            u_ax, v_ax = _orthonormal_basis(ax)
+            c_sub = centroids[perp_mask]
+            n_sub = normals[perp_mask]
+            xy = np.column_stack([c_sub @ u_ax, c_sub @ v_ax])
+            d_rad = np.abs(np.linalg.norm(xy - c2d[None, :], axis=1) - r_est)
+            radial_2d = xy - c2d[None, :]
+            radial_2d /= np.linalg.norm(radial_2d, axis=1, keepdims=True) + 1e-12
+            n_2d = np.column_stack([n_sub @ u_ax, n_sub @ v_ax])
+            n_2d /= np.linalg.norm(n_2d, axis=1, keepdims=True) + 1e-12
+            n_align = np.abs(np.einsum("ij,ij->i", radial_2d, n_2d))
+            in_sub = (d_rad <= inlier_tol) & (n_align >= 0.96)
+            if int(in_sub.sum()) < 14:
+                return
+            try:
+                c2d_ref, r_ref = _fit_circle_2d_kasa(xy[in_sub])
+            except Exception:
+                return
+            d_rad2 = np.abs(np.linalg.norm(xy - c2d_ref[None, :], axis=1) - r_ref)
+            in_sub2 = (d_rad2 <= inlier_tol) & (n_align >= 0.96)
+            if int(in_sub2.sum()) < 14:
+                return
+            full_mask = np.zeros(n_rem, dtype=bool)
+            full_mask[np.where(perp_mask)[0][in_sub2]] = True
+            a_score = float(areas[full_mask].sum())
+            if a_score > best_area_score:
+                best_area_score = a_score
+                best_inlier_mask = full_mask
+
+        for ax_s, c2d_s, r_s in seeded:
+            _score_cylinder(ax_s, c2d_s, r_s)
 
         for ax in uniq_axes:
             # Faces perpendicular to cylinder axis
@@ -1221,14 +1293,17 @@ def split_compound_curved_regions(
 
         orig_rms = float(fit.rms_error)
         # Never shatter a 2-loop smooth torus elbow or swept pipe (let dedicated torus_elbow/swept reconstructor handle it)
-        sub_groups = _try_split_coaxial_bands(mesh, reg, cfg)
-        if sub_groups is None and len(reg.boundary_loops) != 2:
-            sub_groups = _try_split_cylinder_and_caps(mesh, reg, cfg)
-        if sub_groups is None and len(reg.boundary_loops) != 2:
-            sub_groups = _try_split_intersecting_cylinders(mesh, reg, cfg)
-
+        # Try every strategy and keep the first whose sub-fits pass acceptance:
+        # an early strategy returning groups must not block a later, correct one
+        # (e.g. cylinder+caps mis-splitting cross-drilled intersecting bores).
+        strategies = [_try_split_coaxial_bands]
+        if len(reg.boundary_loops) != 2:
+            strategies += [_try_split_intersecting_cylinders, _try_split_cylinder_and_caps]
         accepted = False
-        if sub_groups is not None and len(sub_groups) >= 2:
+        for strategy in strategies:
+            sub_groups = strategy(mesh, reg, cfg)
+            if sub_groups is None or len(sub_groups) < 2:
+                continue
             cand_regs: list[FaceRegion] = []
             cand_fits: list[PrimitiveFit] = []
             w_sq = 0.0
@@ -1259,7 +1334,7 @@ def split_compound_curved_regions(
             n_analytic = sum(1 for sf in cand_fits if sf.ptype != PrimitiveType.FREEFORM)
             analytic_area = sum(sr.area for sr, sf in zip(cand_regs, cand_fits) if sf.ptype != PrimitiveType.FREEFORM)
             if (
-                len(cand_regs) <= 8
+                len(cand_regs) <= 24
                 and n_analytic >= 2
                 and analytic_area >= a_tot * 0.85
                 and new_rms < orig_rms * 0.25
@@ -1270,6 +1345,8 @@ def split_compound_curved_regions(
                     out_fits[id(sr)] = sf  # temp key until re-indexed
                 accepted = True
                 any_split = True
+            if accepted:
+                break
 
         if not accepted:
             out_regions.append(reg)

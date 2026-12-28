@@ -497,7 +497,10 @@ def _build_solid_from_regions(
         )
         return asm, True, asm_is_solid, asm_vol, warnings
 
-    if (len(faces) > 80 and not mesh.is_watertight) or len(active_regions) > 300:
+    # Non-watertight only forces the no-sewing shell path for large face
+    # sets; a single part with a couple of non-manifold edges (e.g. a rib
+    # tangent to a plate) still sews into a solid below.
+    if (len(faces) > 500 and not mesh.is_watertight) or len(active_regions) > 300:
         # Group rebuilt B-Rep faces by physical connected components of the mesh -> 1 TopoDS_Shell per part
         # inside a clean TopoDS_Compound (structured assembly tree in Mayo/Inventor, ~30-150 parts, NEVER 10,000+!)
         from OCP.BRep import BRep_Builder
@@ -699,22 +702,60 @@ def _build_solid_from_regions(
         sewed, solids, open_shells, free_faces = _run_sewing_pass(_eff_base_tol)
     else:
         sewed, solids, open_shells, free_faces = None, [], [], []
-    # V8.1: If the tight sewing pass left open shells or free faces, try one gentle tolerance step
-    # to close tiny analytic seam gaps without sacrificing validity (only if safely below part scale).
     _step2_tol = max(_eff_base_tol * 4.0, 0.20) if _mesh_diag >= 10.0 else _eff_base_tol * 2.0
-    if (open_shells or free_faces) and _eff_base_tol < 0.25 and _step2_tol <= _safe_tol_cap:
-        sewed2, solids2, open2, free2 = _run_sewing_pass(_step2_tol)
-        if (len(open2) + len(free2)) < (len(open_shells) + len(free_faces)) or (len(solids2) > len(solids) and not open2 and not free2):
-            sewed, solids, open_shells, free_faces = sewed2, solids2, open2, free2
-    # V8.6: For watertight meshes still left as open shell(s) due to polygon-chord vs analytic-circle sagitta,
-    # try a 0.65mm closing pass ONLY if it stays safely below part scale and yields a 100% closed valid Solid.
+    # V8.6 closing pass first: for watertight meshes left open by polygon-chord
+    # vs analytic-circle sagitta, a 0.65mm pass that yields a fully closed
+    # valid Solid makes the intermediate gentle-tolerance pass redundant
+    # (each sewing pass over hundreds of faces is expensive). Only accepted
+    # on a 100% closed result, so quality is unchanged; on failure we fall
+    # through to the gentle step below exactly as before.
+    _closed_by_closing_pass = False
     if (open_shells or free_faces) and mesh.is_watertight and len(faces) <= 500 and 0.65 <= _safe_tol_cap:
         sewed3, solids3, open3, free3 = _run_sewing_pass(0.65)
         if len(solids3) >= 1 and not open3 and not free3:
             sewed, solids, open_shells, free_faces = sewed3, solids3, open3, free3
+            _closed_by_closing_pass = True
+    # V8.1: If the tight sewing pass left open shells or free faces, try one gentle tolerance step
+    # to close tiny analytic seam gaps without sacrificing validity (only if safely below part scale).
+    if not _closed_by_closing_pass and (open_shells or free_faces) and _eff_base_tol < 0.25 and _step2_tol <= _safe_tol_cap:
+        sewed2, solids2, open2, free2 = _run_sewing_pass(_step2_tol)
+        if (len(open2) + len(free2)) < (len(open_shells) + len(free_faces)) or (len(solids2) > len(solids) and not open2 and not free2):
+            sewed, solids, open_shells, free_faces = sewed2, solids2, open2, free2
 
     if direct_solids:
         solids = list(solids) + list(direct_solids)
+    if len(solids) > 1:
+        # Drop tiny solids fully contained in a larger one: tessellations of
+        # fused bodies can carry reversed inner void shells (e.g. bolt-hole
+        # counterbore artefacts) that sew into spurious internal solids.
+        try:
+            from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+            from OCP.TopAbs import TopAbs_IN
+            vols = []
+            for sol in solids:
+                gp_c = GProp_GProps()
+                volume_properties(sol, gp_c, 1e-3)
+                vols.append(abs(float(gp_c.Mass())))
+            order = sorted(range(len(solids)), key=lambda i: -vols[i])
+            kept: list[TopoDS_Shape] = []
+            for i in order:
+                contained = False
+                if kept and vols[i] < 0.05 * vols[order[0]]:
+                    gp_c = GProp_GProps()
+                    volume_properties(solids[i], gp_c, 1e-3)
+                    ctr = gp_c.CentreOfMass()
+                    for big in kept:
+                        cls = BRepClass3d_SolidClassifier(as_solid(big), ctr, 1e-6)
+                        if cls.State() == TopAbs_IN:
+                            contained = True
+                            break
+                if contained:
+                    warnings.append("已移除被大实体完全包含的内部空腔伪实体。")
+                else:
+                    kept.append(solids[i])
+            solids = kept
+        except Exception:
+            pass
     is_solid = False
     all_parts: list[TopoDS_Shape] = list(solids) + list(open_shells) + list(free_faces)
     if len(solids) == 1 and not open_shells and not free_faces:

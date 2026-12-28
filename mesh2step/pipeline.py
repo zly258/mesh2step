@@ -81,7 +81,9 @@ def convert_mesh_to_step(
         fits[reg.region_id] = fit
 
     # Split compound high-RMS curved regions (coaxial cylinder+cone or intersecting cylinders)
-    if cfg.enable_compound_split and len(regions) <= 150:
+    # 220: cross-drilled manifold blocks segment into ~160 regions and
+    # still need compound splitting; cost is per high-RMS region only.
+    if cfg.enable_compound_split and len(regions) <= 220:
         from .geometry.complex_topology import split_compound_curved_regions
         regions, fits, rag = split_compound_curved_regions(mesh, regions, fits, cfg)
 
