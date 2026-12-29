@@ -1334,7 +1334,7 @@ def split_compound_curved_regions(
             n_analytic = sum(1 for sf in cand_fits if sf.ptype != PrimitiveType.FREEFORM)
             analytic_area = sum(sr.area for sr, sf in zip(cand_regs, cand_fits) if sf.ptype != PrimitiveType.FREEFORM)
             if (
-                len(cand_regs) <= 24
+                len(cand_regs) <= 8
                 and n_analytic >= 2
                 and analytic_area >= a_tot * 0.85
                 and new_rms < orig_rms * 0.25
