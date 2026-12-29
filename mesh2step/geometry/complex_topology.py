@@ -1269,6 +1269,57 @@ def _try_split_cylinder_and_caps(
     return None
 
 
+def _compound_split_acceptable(
+    *,
+    n_regions: int,
+    n_analytic: int,
+    analytic_area: float,
+    total_area: float,
+    orig_rms: float,
+    new_rms: float,
+    rms_threshold: float,
+) -> bool:
+    """Acceptance gate for compound-region splits.
+
+    Splits into at most 8 sub-regions use the historical criteria.  Larger
+    splits (up to 24) are only allowed when the evidence that the region is
+    genuinely compound is overwhelming in *absolute* terms, not merely a
+    favourable ratio:
+
+    * the original single-primitive fit must be catastrophically wrong
+      (>= 40x the RMS tolerance), and
+    * the sub-fits must land well inside tolerance (<= 0.5x), i.e. the
+      pieces are true analytic surfaces rather than fragments of a smooth
+      surface approximated piecemeal, and
+    * essentially all of the area must be analytic (>= 95%).
+
+    Measured reference cases (rms_threshold = 0.05 mm): a smooth capsule
+    over-split into 19 cylinder/sphere fragments has orig_rms = 1.55 mm
+    (31x tolerance) and new_rms = 0.035 mm (0.7x tolerance), so it is
+    rejected and the dedicated cylinder+caps strategy handles it as
+    1 cylinder + 2 hemispheres.  A flanged valve body split into 13 true
+    cylinders has orig_rms = 5.85 mm (117x tolerance) and new_rms ~ 0,
+    so it is accepted.  A plain ``n <= 24`` cap accepted both (capsule
+    regression); a plain ``n <= 8`` cap rejected both (valve precision
+    loss).  When the gate rejects a large split the caller falls through
+    to the next strategy / unsplit region, which is the safe fallback.
+    """
+    if n_analytic < 2 or total_area <= 0:
+        return False
+    if not (new_rms < orig_rms * 0.25 and new_rms <= rms_threshold * 1.5):
+        return False
+    if n_regions <= 8:
+        return analytic_area >= total_area * 0.85
+    if n_regions > 24:
+        return False
+    return (
+        analytic_area >= total_area * 0.95
+        and orig_rms >= rms_threshold * 40.0
+        and new_rms <= rms_threshold * 0.5
+        and (orig_rms - new_rms) >= rms_threshold * 40.0
+    )
+
+
 def split_compound_curved_regions(
     mesh: MeshData,
     regions: list[FaceRegion],
@@ -1333,12 +1384,14 @@ def split_compound_curved_regions(
             new_rms = float(np.sqrt(w_sq / (a_tot + 1e-12)))
             n_analytic = sum(1 for sf in cand_fits if sf.ptype != PrimitiveType.FREEFORM)
             analytic_area = sum(sr.area for sr, sf in zip(cand_regs, cand_fits) if sf.ptype != PrimitiveType.FREEFORM)
-            if (
-                len(cand_regs) <= 8
-                and n_analytic >= 2
-                and analytic_area >= a_tot * 0.85
-                and new_rms < orig_rms * 0.25
-                and new_rms <= cfg.rms_threshold_mm * 1.5
+            if _compound_split_acceptable(
+                n_regions=len(cand_regs),
+                n_analytic=n_analytic,
+                analytic_area=analytic_area,
+                total_area=a_tot,
+                orig_rms=orig_rms,
+                new_rms=new_rms,
+                rms_threshold=float(cfg.rms_threshold_mm),
             ):
                 for sr, sf in zip(cand_regs, cand_fits):
                     out_regions.append(sr)
