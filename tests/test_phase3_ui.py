@@ -20,15 +20,18 @@ def test_phase3_session_merge_split_force_heatmap(tmp_path: Path):
     n0 = len(regions)
     assert n0 == 11
 
-    # 1. Force region 0 to FREEFORM and verify override is respected
-    fit_forced = sess.force_primitive_type(0, PrimitiveType.FREEFORM)
+    # Region IDs depend on segmentation order. Choose an actual planar
+    # region with enough source triangles for a meaningful manual split.
+    rid = max((r for r in regions if sess.fits[r.region_id].ptype==PrimitiveType.PLANE
+               and len(r.face_indices)>=4),key=lambda r:len(r.face_indices)).region_id
+    fit_forced = sess.force_primitive_type(rid, PrimitiveType.FREEFORM)
     assert fit_forced.ptype == PrimitiveType.FREEFORM
     # Revert back to auto
-    fit_auto = sess.force_primitive_type(0, None)
+    fit_auto = sess.force_primitive_type(rid, None)
     assert fit_auto.ptype == PrimitiveType.PLANE
 
-    # 2. Split region 0 -> region count increases by 1
-    r_a, r_b = sess.split_region(0)
+    # Split the selected source region -> region count increases by 1
+    r_a, r_b = sess.split_region(rid)
     assert len(sess.regions) == n0 + 1
 
     # 3. Merge the two split halves back -> region count restored to n0

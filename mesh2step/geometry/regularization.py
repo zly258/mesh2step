@@ -23,18 +23,59 @@ def _angle_deg_unsigned(u: np.ndarray, v: np.ndarray) -> float:
     return float(np.rad2deg(np.arccos(dot)))
 
 
+def _source_fit_errors(mesh,region,fit):
+    """Measure a proposed directional primitive against *all* source vertices."""
+    pts=mesh.vertices[np.unique(mesh.faces[region.face_indices])]
+    p=fit.params
+    if fit.ptype==PrimitiveType.PLANE:
+        d=np.abs((pts-p["origin"])@p["normal"])
+    elif fit.ptype==PrimitiveType.CYLINDER:
+        delta=pts-p["origin"];axis=p["axis"]
+        h=delta@axis
+        d=np.abs(np.linalg.norm(delta-h[:,None]*axis,axis=1)-p["radius"])
+    elif fit.ptype==PrimitiveType.CONE:
+        delta=pts-p["origin"];axis=p["axis"]
+        h=delta@axis;rho=np.linalg.norm(delta-h[:,None]*axis,axis=1)
+        angle=p["half_angle"]
+        d=np.abs((rho-p["ref_radius"])*np.cos(angle)-h*np.sin(angle))
+    else:
+        return float(fit.rms_error),float(fit.max_error)
+    return float(np.sqrt(np.mean(d*d))),float(np.max(d))
+
+
+def _source_regularization_allowed(before,after,tolerance,scan_displacement=0.):
+    """Never snap already precise geometry to another distinct nearby surface."""
+    exact=max(1e-7,min(1e-4,tolerance*.002))
+    increment=max(exact,min(.005,tolerance*.10))
+    if before[1]<=exact:
+        return after[1]<=exact and after[0]<=exact
+    if scan_displacement>0:
+        # Explicit scan cleanup can contain substantial measurement noise,
+        # but the added residual remains within the caller's displacement
+        # budget. Exact fitted geometry is still protected above.
+        increment=max(increment,min(tolerance*.5,scan_displacement*.5))
+        limits=[min(tolerance,b+increment) if b<=tolerance else b for b in before]
+        limits[1]=before[1]+increment
+    else:
+        limits=[min(tolerance,b+increment) if b<=tolerance else b for b in before]
+    return all(np.isfinite(a) and a<=limit+1e-9 for a,limit in zip(after,limits))
+
+
 def _reproject_fit_with_direction(
     mesh: MeshData,
     region: FaceRegion,
     fit: PrimitiveFit,
     new_dir: np.ndarray,
     max_allowed_rms: float | None = None,
+    source_tolerance: float | None = None,
+    scan_displacement: float = 0.,
 ) -> bool:
     """Update a primitive's normal/axis to `new_dir` and re-optimize its position/radius.
     Rolls back automatically if reprojection increases RMS above `max_allowed_rms` (protects angled steel beams/plates!)."""
     old_params = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in fit.params.items()}
     old_rms = fit.rms_error
     old_max = fit.max_error
+    source_before=_source_fit_errors(mesh,region,fit) if source_tolerance is not None else None
     f_idx = region.face_indices
     v_idx = np.unique(mesh.faces[f_idx].ravel())
     pts = mesh.vertices[v_idx]
@@ -96,7 +137,9 @@ def _reproject_fit_with_direction(
         fit.rms_error = float(np.sqrt(np.mean(res * res)))
         fit.max_error = float(np.max(res))
 
-    if max_allowed_rms is not None and fit.rms_error > max_allowed_rms:
+    if ((max_allowed_rms is not None and fit.rms_error > max_allowed_rms) or
+        (source_before is not None and not _source_regularization_allowed(source_before,
+                                     _source_fit_errors(mesh,region,fit),source_tolerance,scan_displacement))):
         fit.params = old_params
         fit.rms_error = old_rms
         fit.max_error = old_max
@@ -113,6 +156,7 @@ def regularize_primitives(
     """Enforce global parallel, orthogonal, coaxial, and coplanar constraints in-place."""
     cfg = cfg or PipelineConfig()
     stats = RegularizationStats()
+    scan_displacement=float(cfg.denoise_max_displacement_mm) if cfg.enable_denoising else 0.
     reg_map = {r.region_id: r for r in regions}
 
     # 1. Collect all directional primitives sorted by area descending
@@ -120,7 +164,7 @@ def regularize_primitives(
     max_reg_rms = max(cfg.rms_threshold_mm * 5.0, 0.35)
     for reg in regions:
         fit = fits[reg.region_id]
-        if fit.rms_error > max_reg_rms:
+        if fit.rms_error > max_reg_rms or fit.params.get("source_end_ring_supported"):
             continue
         if fit.ptype == PrimitiveType.PLANE:
             dir_entries.append((reg.region_id, fit.params["normal"].copy(), reg.area))
@@ -205,14 +249,17 @@ def regularize_primitives(
             old_v = fit.params["normal"] if fit.ptype == PrimitiveType.PLANE else fit.params["axis"]
             corr = _angle_deg_unsigned(old_v, canon)
             if corr > 1e-6:
-                stats.max_angle_correction_deg = max(stats.max_angle_correction_deg, corr)
-                _reproject_fit_with_direction(mesh, reg_map[rid], fit, canon, max_allowed_rms=max(fit.rms_error * 2.0 + 0.02, cfg.rms_threshold_mm * 1.2))
+                if _reproject_fit_with_direction(mesh, reg_map[rid], fit, canon,
+                    max_allowed_rms=max(fit.rms_error*2.0+.02,cfg.rms_threshold_mm*1.2),
+                    source_tolerance=float(cfg.rms_threshold_mm),scan_displacement=scan_displacement):
+                    stats.max_angle_correction_deg=max(stats.max_angle_correction_deg,corr)
 
     # 5. Coaxial snapping for parallel cylinders / cones
     axial_ids = [
         r.region_id
         for r in regions
         if fits[r.region_id].ptype in (PrimitiveType.CYLINDER, PrimitiveType.CONE)
+        and not fits[r.region_id].params.get("source_end_ring_supported")
     ]
     visited_axial: set[int] = set()
     for i, r1 in enumerate(axial_ids):
@@ -237,14 +284,24 @@ def regularize_primitives(
             # Area-weighted perpendicular anchor on shared axis line
             w_sum = sum(reg_map[r].area for r in group)
             p_anchor = sum(fits[r].params["origin"] * reg_map[r].area for r in group) / (w_sum + 1e-12)
-            for r in group:
-                visited_axial.add(r)
-                fr = fits[r]
-                ar = fr.params["axis"]
-                # Keep axial height coordinate of each origin, snap perpendicular offset to p_anchor
-                t_val = float(np.dot(fr.params["origin"] - p_anchor, ar))
-                fr.params["origin"] = p_anchor + t_val * ar
-            stats.coaxial_snapped += len(group)
+            proposals=[]
+            for rid in group:
+                fr=fits[rid];ar=fr.params["axis"];old_origin=fr.params["origin"]
+                before=_source_fit_errors(mesh,reg_map[rid],fr)
+                t_val=float(np.dot(old_origin-p_anchor,ar))
+                fr.params["origin"]=p_anchor+t_val*ar
+                after=_source_fit_errors(mesh,reg_map[rid],fr)
+                proposed=fr.params["origin"]
+                fr.params["origin"]=old_origin
+                if not _source_regularization_allowed(before,after,float(cfg.rms_threshold_mm),scan_displacement):
+                    break
+                proposals.append((rid,proposed,after))
+            if len(proposals)==len(group):
+                for rid,origin,errors in proposals:
+                    visited_axial.add(rid)
+                    fr=fits[rid];fr.params["origin"]=origin
+                    fr.rms_error,fr.max_error=errors
+                stats.coaxial_snapped+=len(group)
 
     # 6. Vectorized coplanar snapping for trusted parallel planes (40x faster on 2,000+ planes)
     plane_ids = [
@@ -272,15 +329,26 @@ def regularize_primitives(
             match = (dots >= 0.9999) & (np.abs(ds_rem - d1) <= tol_off)
             grp_idx = rem_idx[match]
             if len(grp_idx) > 1:
-                visited[grp_idx] = True
                 w_sum = float(pl_areas[grp_idx].sum()) + 1e-12
                 d_mean = float((pl_ds[grp_idx] * pl_areas[grp_idx]).sum() / w_sum)
+                proposals=[]
                 for gi in grp_idx:
-                    rid = plane_ids[int(gi)]
-                    fr = fits[rid]
-                    nr = fr.params["normal"]
-                    shift = d_mean - float(np.dot(fr.params["origin"], nr))
-                    fr.params["origin"] = fr.params["origin"] + shift * nr
-                stats.coplanar_snapped += len(grp_idx)
+                    rid=plane_ids[int(gi)];fr=fits[rid];nr=fr.params["normal"]
+                    old_origin=fr.params["origin"]
+                    before=_source_fit_errors(mesh,reg_map[rid],fr)
+                    shift=d_mean-float(np.dot(old_origin,nr))
+                    fr.params["origin"]=old_origin+shift*nr
+                    after=_source_fit_errors(mesh,reg_map[rid],fr)
+                    proposed=fr.params["origin"]
+                    fr.params["origin"]=old_origin
+                    if not _source_regularization_allowed(before,after,float(cfg.rms_threshold_mm),scan_displacement):
+                        break
+                    proposals.append((rid,proposed,after))
+                if len(proposals)==len(grp_idx):
+                    visited[grp_idx]=True
+                    for rid,origin,errors in proposals:
+                        fr=fits[rid];fr.params["origin"]=origin
+                        fr.rms_error,fr.max_error=errors
+                    stats.coplanar_snapped+=len(grp_idx)
 
     return stats

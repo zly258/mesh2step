@@ -54,131 +54,7 @@ from ..io.mesh_loader import (
 from .brep_builder import reconstruct_brep
 
 
-def _extract_brep_triangulation(
-    shape: TopoDS_Shape,
-    linear_deflection: float = 0.05,
-    angular_deflection: float = 0.18,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Tessellate an OCCT shape and return concatenated (vertices, triangles) arrays."""
-    mesher = BRepMesh_IncrementalMesh(
-        shape, float(linear_deflection), False, float(angular_deflection), True
-    )
-    mesher.Perform()
-
-    all_verts: list[np.ndarray] = []
-    all_tris: list[np.ndarray] = []
-    vert_offset = 0
-
-    exp = TopExp_Explorer(shape, TopAbs_FACE)
-    while exp.More():
-        face = _as_face(exp.Current())
-        loc = TopLoc_Location()
-        tri = _get_triangulation(face, loc)
-        if tri is not None and tri.NbNodes() > 0 and tri.NbTriangles() > 0:
-            n_nodes = tri.NbNodes()
-            n_tris = tri.NbTriangles()
-            _node = tri.Node
-            if loc.IsIdentity():
-                pts = np.array(
-                    [_node(i).Coord() for i in range(1, n_nodes + 1)],
-                    dtype=np.float64,
-                )
-            else:
-                trsf = loc.Transformation()
-                pts = np.array(
-                    [_node(i).Transformed(trsf).Coord() for i in range(1, n_nodes + 1)],
-                    dtype=np.float64,
-                )
-
-            _tri = tri.Triangle
-            tris = (
-                np.array([_tri(j).Get() for j in range(1, n_tris + 1)], dtype=np.int64)
-                - 1
-                + vert_offset
-            )
-
-            all_verts.append(pts)
-            all_tris.append(tris)
-            vert_offset += n_nodes
-        exp.Next()
-
-    if not all_verts:
-        return np.zeros((0, 3), dtype=np.float64), np.zeros((0, 3), dtype=np.int64)
-    return np.vstack(all_verts), np.vstack(all_tris)
-
-
-def _point_to_triangles_dist_vec(
-    p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray
-) -> np.ndarray:
-    """Vectorized exact Euclidean distance from points p to triangles (a, b, c).
-
-    All inputs have shape (..., 3). Returns distances of shape (...).
-    Uses the standard Voronoi-region projection (Ericson, Real-Time Collision Detection).
-    """
-    ab = b - a
-    ac = c - a
-    ap = p - a
-
-    d1 = np.einsum("...i,...i->...", ab, ap)
-    d2 = np.einsum("...i,...i->...", ac, ap)
-
-    bp = p - b
-    d3 = np.einsum("...i,...i->...", ab, bp)
-    d4 = np.einsum("...i,...i->...", ac, bp)
-
-    cp = p - c
-    d5 = np.einsum("...i,...i->...", ab, cp)
-    d6 = np.einsum("...i,...i->...", ac, cp)
-
-    vc = d1 * d4 - d3 * d2
-    vb = d5 * d2 - d1 * d6
-    va = d3 * d6 - d5 * d4
-
-    denom_face = va + vb + vc
-    safe_denom_face = np.where(np.abs(denom_face) < 1e-18, 1.0, denom_face)
-    v_face = vb / safe_denom_face
-    w_face = vc / safe_denom_face
-    closest = a + ab * v_face[..., None] + ac * w_face[..., None]
-
-    # Edge BC
-    m_bc = (va <= 0.0) & ((d4 - d3) >= 0.0) & ((d5 - d6) >= 0.0)
-    denom_bc = (d4 - d3) + (d5 - d6)
-    w_bc = np.where(
-        np.abs(denom_bc) < 1e-18,
-        0.0,
-        (d4 - d3) / np.where(np.abs(denom_bc) < 1e-18, 1.0, denom_bc),
-    )
-    closest = np.where(m_bc[..., None], b + (c - b) * w_bc[..., None], closest)
-
-    # Edge AC
-    m_ac = (vb <= 0.0) & (d2 >= 0.0) & (d6 <= 0.0)
-    denom_ac = d2 - d6
-    w_ac = np.where(
-        np.abs(denom_ac) < 1e-18,
-        0.0,
-        d2 / np.where(np.abs(denom_ac) < 1e-18, 1.0, denom_ac),
-    )
-    closest = np.where(m_ac[..., None], a + ac * w_ac[..., None], closest)
-
-    # Edge AB
-    m_ab = (vc <= 0.0) & (d1 >= 0.0) & (d3 <= 0.0)
-    denom_ab = d1 - d3
-    v_ab = np.where(
-        np.abs(denom_ab) < 1e-18,
-        0.0,
-        d1 / np.where(np.abs(denom_ab) < 1e-18, 1.0, denom_ab),
-    )
-    closest = np.where(m_ab[..., None], a + ab * v_ab[..., None], closest)
-
-    # Vertex C, B, A
-    closest = np.where(((d6 >= 0.0) & (d5 <= d6))[..., None], c, closest)
-    closest = np.where(((d3 >= 0.0) & (d4 <= d3))[..., None], b, closest)
-    closest = np.where(((d1 <= 0.0) & (d2 <= 0.0))[..., None], a, closest)
-
-    diff = p - closest
-    return np.sqrt(np.einsum("...i,...i->...", diff, diff))
-
-
+from ..geometry.brep_sampling import _extract_brep_triangulation, _point_to_triangles_dist_vec
 
 def _extract_brep_triangulation_with_faces(
     shape: TopoDS_Shape,
@@ -465,6 +341,42 @@ def _refine_kdtree_distances_hybrid(
     return dists
 
 
+def _complete_sphere_distances(shape, points):
+    """Exact distance for a single untrimmed spherical boundary.
+
+    Refuse trimmed hemispheres, hollow solids, extra faces and incomplete
+    domains. This avoids tessellation sagitta and nearest-neighbour work
+    for the exact analytic case, including offcentre/transformed spheres.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Sphere
+    from OCP.BRepGProp import BRepGProp
+    try:
+        exp=TopExp_Explorer(shape,TopAbs_FACE)
+        if not exp.More():
+            return None
+        face=_as_face(exp.Current());exp.Next()
+        if exp.More():
+            return None
+        surf=BRepAdaptor_Surface(face)
+        if surf.GetType()!=GeomAbs_Sphere:
+            return None
+        if (surf.LastUParameter()-surf.FirstUParameter()<2*np.pi-1e-7 or
+                surf.LastVParameter()-surf.FirstVParameter()<np.pi-1e-7):
+            return None
+        sphere=surf.Sphere()
+        radius=float(sphere.Radius())
+        props=GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face,props)
+        area=4*np.pi*radius**2
+        if abs(float(props.Mass())-area)>max(1e-9,area*1e-7):
+            return None
+        center=np.asarray(sphere.Location().Coord(),dtype=float)
+        return np.abs(np.linalg.norm(points-center,axis=1)-radius)
+    except Exception:
+        return None
+
+
 def fast_brep_deviation_kdtree(
     shape: TopoDS_Shape,
     vertices: np.ndarray,
@@ -493,6 +405,9 @@ def fast_brep_deviation_kdtree(
     n_pts = len(pts)
     if n_pts == 0:
         return 0.0, 0.0, np.zeros((0,), dtype=np.float64)
+    sphere_distances = _complete_sphere_distances(shape, pts)
+    if sphere_distances is not None:
+        return float(np.sqrt(np.mean(sphere_distances**2))), float(np.max(sphere_distances)), sphere_distances
 
     if refine_tail:
         (
@@ -558,15 +473,25 @@ def fast_brep_deviation_kdtree(
         nn_idx = nn_idx[:, None]
 
     cand_tris = np.clip(ref_owners[nn_idx], 0, len(a) - 1)  # (N, k)
-    dists_k = _point_to_triangles_dist_vec(
-        pts[:, None, :], a[cand_tris], b[cand_tris], c[cand_tris]
-    )
     if refine_tail:
+        dists_k = _point_to_triangles_dist_vec(
+            pts[:, None, :], a[cand_tris], b[cand_tris], c[cand_tris]
+        )
         best_k = np.argmin(dists_k, axis=1)
         per_vertex_dists = dists_k[np.arange(n_pts), best_k]
         best_tri = cand_tris[np.arange(n_pts), best_k]
     else:
-        per_vertex_dists = np.min(dists_k, axis=1)
+        # Multiple barycentric reference samples may point to the same
+        # triangle, especially on big planar caps. Evaluate each unique
+        # point/triangle pair only once. The candidate set is unchanged.
+        ordered = np.sort(cand_tris, axis=1)
+        keep = np.ones_like(ordered, dtype=bool)
+        keep[:,1:] = ordered[:,1:] != ordered[:,:-1]
+        row,col = np.nonzero(keep)
+        ids = ordered[row,col]
+        distances = _point_to_triangles_dist_vec(pts[row],a[ids],b[ids],c[ids])
+        per_vertex_dists = np.full(n_pts, np.inf)
+        np.minimum.at(per_vertex_dists,row,distances)
 
     # Exact fallback check against large triangles for points above linear_deflection
     # so dense curved-edge samples never starve huge planar faces out of top-k.
@@ -621,10 +546,11 @@ def split_and_reconstruct_assembly(
     input_path: str | Path,
     output_step: str | Path,
     cfg: PipelineConfig | None = None,
-    min_component_faces: int = 4,
-    min_component_area_ratio: float = 1e-4,
+    min_component_faces: int = 1,
+    min_component_area_ratio: float = 0.0,
     use_instancing: bool = True,
-    instance_tol_mm: float = 0.5,
+    instance_tol_mm: float = 0.01,
+    stage_callback=None,
 ) -> dict[str, Any]:
     """Split a multi-body mesh into connected components, reconstruct each Solid, and export STEP Compound.
 
@@ -648,6 +574,16 @@ def split_and_reconstruct_assembly(
     """
     cfg = cfg or PipelineConfig()
     t0 = time.perf_counter()
+    stage_seconds = {}
+    stage_started = t0
+
+    def stage_done(name):
+        nonlocal stage_started
+        now = time.perf_counter()
+        stage_seconds[name] = now - stage_started
+        stage_started = now
+        if stage_callback is not None:
+            stage_callback(name, stage_seconds[name])
 
     def _vf_surface_area(v: np.ndarray, f: np.ndarray) -> float:
         if len(f) == 0:
@@ -661,7 +597,7 @@ def split_and_reconstruct_assembly(
         return float(0.5 * np.sum(np.sqrt(cx * cx + cy * cy + cz * cz)))
 
     # Fast pure-NumPy/SciPy STL splitting (avoids trimesh load/split & networkx overhead)
-    raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path))
+    raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path), cfg.input_unit)
     if raw_vf_components is None:
         raw_mesh = load_mesh_with_fbx_bridge(input_path, cfg.input_unit)
         # STL/OBJ files may store unshared per-triangle vertices; merge before splitting
@@ -695,6 +631,18 @@ def split_and_reconstruct_assembly(
     kept_components: list[tuple[np.ndarray, np.ndarray]] = [(v, f) for _, v, f in kept_items]
     raw_components = raw_vf_components
     filtered_noise = len(raw_components) - len(kept_components)
+    # Explicit assembly splitting must not silently turn inward source
+    # shells into independent positive material. The raw signed volume
+    # is only a prefilter; confirm closed consistent orientation.
+    from .void_shells import oriented_source_shells
+    inward_indices=set()
+    for i,(v,f) in enumerate(kept_components):
+        p=v[f]-v.mean(axis=0)
+        signed=float(np.einsum("ij,ij->",p[:,0],np.cross(p[:,1],p[:,2]))/6.)
+        if signed<0:
+            shells=oriented_source_shells(v,f)
+            if len(shells)==1 and shells[0]["volume"]<0:inward_indices.add(i)
+    stage_done("assembly_split")
 
     builder = BRep_Builder()
     compound = TopoDS_Compound()
@@ -731,7 +679,11 @@ def split_and_reconstruct_assembly(
                     instance_tol_mm * max(proto.sorted_obb_dims[2], 1.0) * 0.5,
                 )
                 for j in range(i + 1, len(records)):
-                    if assigned[j]:
+                    # Inward shells are exact signed source references,
+                    # not positive repeated material. Even tiny source
+                    # variations can change their small signed volumes;
+                    # preserve each original shell instead of instancing.
+                    if assigned[j] or i in inward_indices or j in inward_indices:
                         continue
                     cand = records[j]
                     # Early exit since kept_components is sorted descending by area
@@ -753,6 +705,7 @@ def split_and_reconstruct_assembly(
         Z3 = np.zeros(3, dtype=np.float64)
         proto_groups = [(i, [(i, I3.copy(), Z3.copy())]) for i in range(len(kept_components))]
 
+    stage_done("assembly_instances")
     body_reports_map: dict[int, dict[str, Any]] = {}
     total_volume = 0.0
     xde_groups: list[tuple[TopoDS_Shape, list[Any]]] = []
@@ -763,43 +716,88 @@ def split_and_reconstruct_assembly(
     for proto_idx, inst_list in proto_groups:
         tb0 = time.perf_counter()
         p_verts, p_faces = kept_components[proto_idx]
+        prefix = f"body_{proto_idx}_{len(p_faces)}tri_{len(inst_list)}instances"
         mesh_data = _build_meshdata_from_vf_fast(p_verts, p_faces, cfg, weld=False)
         if mesh_data is None:
             comp_mesh = trimesh.Trimesh(vertices=p_verts, faces=p_faces, process=False)
             mesh_data = _trimesh_to_meshdata(comp_mesh, cfg)
 
-        regions, rag, _face_labels = segment_mesh(mesh_data, cfg)
+        from ..io.mesh_loader import effective_geometry_config
+        body_cfg=effective_geometry_config(mesh_data,cfg)
+        proto_shape=None
+        if proto_idx in inward_indices:
+            # Keep exact source orientation as a reference shell. No
+            # containment or subtraction is guessed. Preserve raw winding.
+            from .feature_surfaces import _build_indexed_triangle_faces,_pack_connected_reference_patches
+            from ..export.step_audit import audit_shape
+            if len(p_faces)>12000:
+                raise RuntimeError("Inward source shell exceeds exact reference budget; no positive solid was invented")
+            fs=_build_indexed_triangle_faces(p_verts,p_faces)
+            if fs.represented_triangles!=len(p_faces):
+                raise RuntimeError("Incomplete inward source shell reference")
+            bb_in=BRep_Builder();proto_shape=TopoDS_Compound();bb_in.MakeCompound(proto_shape)
+            for patch in _pack_connected_reference_patches(fs):bb_in.Add(proto_shape,patch)
+            check=audit_shape(proto_shape)
+            if not check["brep_valid"] or check["num_faces"]!=len(p_faces) or check["num_solids"]:
+                raise RuntimeError("Invalid inward source shell reference")
+            brep_info={"brep_valid":True,"is_solid":False,"volume_mm3":0.,"brep_rms_mm":0.,
+                       "source_triangle_coverage":len(p_faces),"source_triangles":len(p_faces),
+                       "brep_max_mm":0.,"warnings":["INWARD_SOURCE_SHELL_REFERENCE: original inward shell preserved; parent material not inferred."]}
+            regions=[];fits={};reg_summary={};fit_rms_mm=0.;max_fit_err=0.
+            stage_done(prefix + "_inward_reference")
+        elif (body_cfg.safe_mode and body_cfg.enable_verified_reduced_reference
+                and 30000<=len(mesh_data.faces)<=150000):
+            # Safe mode + explicit reduction opt-in permits a large
+            # prototype reference before expensive native fitting.
+            from .reduced_reference import build_verified_reduced_reference
+            alternative=build_verified_reduced_reference(mesh_data,body_cfg)
+            if alternative is not None:
+                proto_shape,brep_info=alternative
+                regions=[];fits={};reg_summary={};fit_rms_mm=0.;max_fit_err=0.
+            stage_done(prefix + "_verified_reduced_candidate")
+        if proto_shape is None:
+            regions, rag, _face_labels = segment_mesh(mesh_data, body_cfg)
+            stage_done(prefix + "_segment")
 
-        fits = {}
-        for reg in regions:
-            fit = fit_region_primitive(mesh_data, reg, cfg)
-            if cfg.enable_freeform_fallback and fit.rms_error > cfg.rms_threshold_mm * 1.5:
-                fit.ptype = PrimitiveType.FREEFORM
-            fits[reg.region_id] = fit
+            fits = {}
+            for reg in regions:
+                fit = fit_region_primitive(mesh_data, reg, body_cfg)
+                if body_cfg.enable_freeform_fallback and fit.rms_error > body_cfg.rms_threshold_mm * 1.5:
+                    fit.ptype = PrimitiveType.FREEFORM
+                fits[reg.region_id] = fit
 
-        reg_summary: dict[str, Any] = {}
-        if cfg.enable_regularization:
-            reg_stats = regularize_primitives(mesh_data, regions, fits, cfg)
-            reg_summary = dataclasses.asdict(reg_stats)
+            stage_done(prefix + "_fit")
+            from ..geometry.region_refinement import refine_automatic_regions
+            regions, fits, rag, _face_labels = refine_automatic_regions(mesh_data, regions, fits, body_cfg)
+            reg_summary: dict[str, Any] = {}
+            if body_cfg.enable_regularization:
+                reg_stats = regularize_primitives(mesh_data, regions, fits, body_cfg)
+                reg_summary = dataclasses.asdict(reg_stats)
 
-        weighted_sq_err = 0.0
-        comp_area = 0.0
-        max_fit_err = 0.0
-        for reg in regions:
-            fit = fits[reg.region_id]
-            if fit.ptype != PrimitiveType.FREEFORM:
-                weighted_sq_err += (fit.rms_error ** 2) * reg.area
-                comp_area += reg.area
-                max_fit_err = max(max_fit_err, fit.max_error)
-        fit_rms_mm = float(np.sqrt(weighted_sq_err / (comp_area + 1e-12))) if comp_area > 0 else 0.0
+            weighted_sq_err = 0.0
+            comp_area = 0.0
+            max_fit_err = 0.0
+            for reg in regions:
+                fit = fits[reg.region_id]
+                if fit.ptype != PrimitiveType.FREEFORM:
+                    weighted_sq_err += (fit.rms_error ** 2) * reg.area
+                    comp_area += reg.area
+                    max_fit_err = max(max_fit_err, fit.max_error)
+            fit_rms_mm = float(np.sqrt(weighted_sq_err / (comp_area + 1e-12))) if comp_area > 0 else 0.0
 
-        try:
-            proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, cfg, rag=rag)
-        except Exception as exc:
-            safe_cfg = dataclasses.replace(cfg, safe_mode=True)
-            proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, safe_cfg, rag=rag)
-            brep_info.setdefault("warnings", []).append(f"Body {proto_idx} isolated fallback: {exc}")
+            try:
+                proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, body_cfg, rag=rag)
+            except Exception as exc:
+                safe_cfg = dataclasses.replace(body_cfg, safe_mode=True)
+                proto_shape, brep_info = reconstruct_brep(mesh_data, regions, fits, safe_cfg, rag=rag)
+                brep_info.setdefault("warnings", []).append(f"Body {proto_idx} isolated fallback: {exc}")
 
+        stage_done(prefix + "_reconstruct")
+        if (proto_idx not in inward_indices and body_cfg.safe_mode
+                and body_cfg.enable_verified_reduced_reference):
+            from .assembly_reference import recover_explicit_prototype_reference
+            proto_shape,brep_info=recover_explicit_prototype_reference(proto_shape,brep_info,mesh_data,body_cfg)
+            stage_done(prefix + "_source_preflight")
         body_elapsed = time.perf_counter() - tb0
         prim_counts = dict(Counter(f.ptype.value for f in fits.values()))
         vol = float(brep_info["volume_mm3"])
@@ -824,7 +822,16 @@ def split_and_reconstruct_assembly(
                 "num_vertices": len(mesh_data.vertices),
                 "num_faces_in": len(mesh_data.faces),
                 "num_regions": len(regions),
+                # Primitive counts describe the attempted fitting stage,
+                # not the final STEP when a source-reference rescue wins.
                 "primitive_counts": prim_counts,
+                "analytic_fit_performed":bool(regions),
+                "reference_kind":("inward_source_shell" if inst_idx in inward_indices else
+                    "reduced_source_facets" if brep_info.get("reduced_reference_evidence") else
+                    "exact_source_facets" if brep_info.get("assembly_reference_preflight") and
+                        brep_info.get("source_triangle_coverage")==len(mesh_data.faces) else None),
+                "source_triangle_coverage":brep_info.get("source_triangle_coverage"),
+                "exact_faceted_reference_solid":bool(brep_info.get("exact_faceted_reference_solid")),
                 "fit_rms_mm": fit_rms_mm,
                 "fit_max_mm": max_fit_err,
                 "brep_rms_mm": float(brep_info["brep_rms_mm"]),
@@ -834,7 +841,11 @@ def split_and_reconstruct_assembly(
                 "volume_mm3": vol,
                 "fillets_rebuilt": int(brep_info.get("fillets_rebuilt", 0)),
                 "regularization_summary": reg_summary,
+                "preprocessing": dict(getattr(mesh_data,"preprocess_report",{}) or {}),
                 "warnings": list(brep_info.get("warnings", [])),
+                "reduced_reference_evidence":brep_info.get("reduced_reference_evidence"),
+                "assembly_reference_preflight":brep_info.get("assembly_reference_preflight"),
+                "inward_source_reference":inst_idx in inward_indices,
                 "elapsed_sec": inst_elapsed,
             }
         xde_groups.append((proto_shape, group_trsfs))
@@ -855,6 +866,52 @@ def split_and_reconstruct_assembly(
         step_schema=cfg.step_schema,
         prebuilt_xde_groups=xde_groups if len(body_reports) >= 2 else None,
     )
+    stage_done("assembly_export")
+    from ..export.step_audit import audit_delivery
+    from ..export.delivery_recovery import gross_source_mismatch
+    from types import SimpleNamespace
+    # Reuse exact, unit-normalized source components, including any
+    # explicitly filtered ones. Never certify an assembly on BRep validity
+    # alone; even valid solids can have misplaced/missing instances.
+    source_triangles=sum(len(f) for _,f in raw_components)
+    source_ref=None
+    if source_triangles<=500000:
+        vertices=[];faces=[];offset=0
+        for v,f in raw_components:
+            vertices.append(v);faces.append(f+offset);offset+=len(v)
+        vv=np.vstack(vertices);ff=np.vstack(faces)
+        repaired=any(b["preprocessing"].get("geometry_repair_applied") for b in body_reports)
+        source_ref=SimpleNamespace(vertices=vv,faces=ff,
+                preprocess_report={"geometry_repair_applied":repaired,"source_component_count":len(raw_components),
+                                   "explicit_mixed_reference":bool((cfg.safe_mode and cfg.enable_verified_reduced_reference) or inward_indices or any(b.get("reduced_reference_evidence") or b.get("assembly_reference_preflight") for b in body_reports))})
+        if repaired:
+            source_ref.source_vertices=vv;source_ref.source_faces=ff
+    delivery = audit_delivery(output_step,source_ref,cfg.rms_threshold_mm)
+    delivery["input_component_count"] = len(raw_components)
+    delivery["requested_filtered_components"] = filtered_noise
+    if source_ref is None:
+        delivery.setdefault("quality_reasons", []).append("assembly source audit exceeds bounded triangle budget")
+    degraded=[w for b in body_reports for w in b.get("warnings",[])
+               if str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED","INWARD_SOURCE_SHELL_REFERENCE"))]
+    if filtered_noise:
+        delivery.setdefault("quality_reasons", []).append("explicit component filtering changed source coverage")
+        if delivery["brep_valid"]:delivery["quality_grade"]="C"
+    elif source_ref is not None and gross_source_mismatch(delivery,cfg.rms_threshold_mm,degraded):
+        delivery["source_reference_unsafe"]=True
+        delivery["quality_grade"]="F"
+        delivery.setdefault("quality_reasons", []).append("assembly gross source mismatch; diagnostic output only")
+    if source_ref is not None and source_ref.preprocess_report.get("explicit_mixed_reference") and not filtered_noise:
+        identity=delivery.get("source_reference_component_identity") or delivery.get("source_solid_identity")
+        if (not identity or identity.get("matched_components")!=len(raw_components)
+                or identity.get("all_sampled_geometry_within_tolerance") is False):
+            delivery["source_reference_unsafe"]=True
+            delivery["quality_grade"]="F"
+            delivery.setdefault("quality_reasons",[]).append("explicit source reference assembly failed strict per-component geometry verification")
+    if degraded:
+        delivery["degraded_regions"]=degraded
+        delivery.setdefault("quality_reasons", []).append("one or more assembly source regions use reference facets")
+        if delivery["quality_grade"] in ("A","B"):delivery["quality_grade"]="C"
+    stage_done("assembly_readback_audit")
     total_elapsed = time.perf_counter() - t0
 
     return {
@@ -866,10 +923,16 @@ def split_and_reconstruct_assembly(
         "num_bodies": len(body_reports),
         "unique_prototypes": len(proto_groups),
         "reuse_ratio": round(1.0 - len(proto_groups) / max(1, len(body_reports)), 4),
-        "num_solids": num_solids,
-        "assembly_valid": assembly_valid,
-        "total_volume_mm3": total_volume,
+        "num_solids": int(delivery.get("num_solids", 0)),
+        "assembly_valid": bool(delivery.get("brep_valid")),
+        "total_volume_mm3": float(delivery.get("volume_mm3", 0.0)),
+        "delivery_audit": delivery,
+        "quality_grade": delivery["quality_grade"],
+        "pre_export_num_solids": num_solids,
+        "pre_export_assembly_valid": assembly_valid,
+        "pre_export_volume_mm3": total_volume,
         "elapsed_sec": total_elapsed,
+        "stage_seconds": stage_seconds,
         "bodies": body_reports,
     }
 

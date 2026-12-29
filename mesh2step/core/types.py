@@ -41,9 +41,11 @@ class PipelineConfig:
     enable_denoising: bool = False
     denoise_iterations: int = 4
     denoise_sigma_r_deg: float = 20.0
+    denoise_max_displacement_mm: float = 0.05
+    scan_max_hole_diameter_mm: float = 50.0
     enable_spike_removal: bool = False
     spike_mad_thresh: float = 4.5
-    fill_holes: bool = True
+    fill_holes: bool = False
     enable_regularization: bool = True
     regularize_angle_tol_deg: float = 3.0
     regularize_coaxial_tol_mm: float = 0.2
@@ -52,8 +54,13 @@ class PipelineConfig:
     fillet_max_radius_mm: float = 8.0
     enable_freeform_fallback: bool = True
     safe_mode: bool = False
+    enable_verified_reduced_reference: bool = False  # opt-in; requires optional desktop VTK
     enable_compound_split: bool = True
+    # Bound expensive speculative fitting of a single unresolved region.
+    # Clean analytic fits on dense meshes are not subject to this cap.
+    max_speculative_region_faces: int = 150000
     merge_coplanar_planes: bool = True
+    recover_coarse_cylinders: bool = False  # opt-in: source may intentionally be polygonal
     coplanar_angle_tol_deg: float = 1.5
     coplanar_offset_tol_mm: float = 0.08
     unify_same_domain: bool = False
@@ -82,6 +89,9 @@ class MeshData:
     sharp_edge_mask: np.ndarray  # (K,) bool
     bbox_diag: float
     is_watertight: bool
+    preprocess_report: dict[str, Any] = field(default_factory=dict)
+    source_vertices: np.ndarray | None = None
+    source_faces: np.ndarray | None = None
 
 
 @dataclass
@@ -135,3 +145,7 @@ class ReconstructionReport:
     freeform_faces: int = 0
     recognized_features_summary: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    delivery_audit: dict[str, Any] = field(default_factory=dict)
+    quality_grade: str = "C"
+    analytic_fit_area_ratio: float = 0.0
+    stage_seconds: dict[str, float] = field(default_factory=dict)

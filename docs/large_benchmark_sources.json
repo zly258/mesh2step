@@ -1,0 +1,255 @@
+{
+  "nasa_large_manifest": [
+    {
+      "name": "nasa_roman_telescope",
+      "source_url": "https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Nancy%20Grace%20Roman%20Space%20Telescope/Nancy%20Grace%20Roman%20Space%20Telescope.stl",
+      "repo": "nasa/NASA-3D-Resources",
+      "revision": "11ebb4ee043715aefbba6aeec8a61746fad67fa7",
+      "git_blob": "69701449dd64a2716faddcf69a6d780d1e60fa8e",
+      "license_note": "NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.",
+      "unit": "mm",
+      "unit_note": "Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.",
+      "triangle_count": 544774,
+      "bytes": 27238784,
+      "sha256": "cda908cfddfacc719a6c0e08720f125009b85b52d138147d2db59a8dbc3b2580"
+    },
+    {
+      "name": "nasa_curiosity_rover",
+      "source_url": "https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Curiosity%20Rover%20%28Simplified%29/Curiosity%20%28200uM%29.stl",
+      "repo": "nasa/NASA-3D-Resources",
+      "revision": "11ebb4ee043715aefbba6aeec8a61746fad67fa7",
+      "git_blob": "1c9e900bf38d487d5341fd89cf5addef6e40ed48",
+      "license_note": "NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.",
+      "unit": "mm",
+      "unit_note": "Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.",
+      "triangle_count": 384942,
+      "bytes": 19247184,
+      "sha256": "baf0e822a46bea22b23a7c0bee968f82d4f309b49c53f7e33fa642a0e176fe8a"
+    },
+    {
+      "name": "nasa_moon_mount_hadley",
+      "source_url": "https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Moon%20-%20Mount%20Hadley/Moon%20-%20Mount%20Hadley.stl",
+      "repo": "nasa/NASA-3D-Resources",
+      "revision": "11ebb4ee043715aefbba6aeec8a61746fad67fa7",
+      "git_blob": "6ba7dbf397983e6a9efe7ebda5244313243d0ee6",
+      "license_note": "NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.",
+      "unit": "mm",
+      "unit_note": "Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.",
+      "triangle_count": 950000,
+      "bytes": 47500084,
+      "sha256": "e6ded6b87b3515de2aefe423a06e9460c4133246dca1e76fd115af79bc33cae3"
+    }
+  ],
+  "ros_large_manifest": [
+    {
+      "name": "abb_irb6640_link_3",
+      "source": "files/abb/abb_irb6600_support/meshes/irb6640/visual/link_3.stl",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "license": "Apache-2.0",
+      "unit": "m",
+      "triangles": 46175,
+      "bytes": 2308834,
+      "sha256": "cb8c59550fa4c1f323d44b72ed6317e78a04c7f025809f1488a890acc1fc5119"
+    },
+    {
+      "name": "abb_irb6640_link_1",
+      "source": "files/abb/abb_irb6600_support/meshes/irb6640/visual/link_1.stl",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "license": "Apache-2.0",
+      "unit": "m",
+      "triangles": 45002,
+      "bytes": 2250184,
+      "sha256": "9c1a746c364f9a53b3b1383153c336734cea306ff1dcb179adcd576c0e5789e4"
+    },
+    {
+      "name": "abb_irb6640_link_2",
+      "source": "files/abb/abb_irb6600_support/meshes/irb6640/visual/link_2.stl",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "license": "Apache-2.0",
+      "unit": "m",
+      "triangles": 35797,
+      "bytes": 1789934,
+      "sha256": "b549df6c408185bc769895a6fb1084a3913bfd499f8c221966680acedc7753d6"
+    }
+  ],
+  "nist_complex_manifest": [
+    {
+      "name": "nist_scanner_assembly",
+      "url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/scanner-all.hh.sat.stp",
+      "revision": "dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a",
+      "sha256": "bbc0ab4d793aa676ac833820c4bf16a465a84ced286864b285513b72e033db9d",
+      "license": "NIST public-domain repository",
+      "source_step_bytes": 246634,
+      "purpose": "original CAD, independent ground truth; derive dense STL from this exact STEP",
+      "unit": "mm",
+      "derived_stl": true,
+      "deflection_mm": 0.005,
+      "angular_deflection_rad": 0.08,
+      "triangles": 116742,
+      "stl_sha256": "10431c07f93115208e640c723e88f4501927551cf35e6384d3184df651b90362",
+      "source_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 129,
+        "num_edges": 327,
+        "num_solids": 5,
+        "valid_solids": 5,
+        "num_shells": 5,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 3396.093125096463,
+        "surface_area_mm2": 3861.6854099487605,
+        "bbox_mm": [
+          -0.3067999999999991,
+          -2.4407,
+          2.5,
+          24.6932,
+          17.5593,
+          28.0
+        ],
+        "analytic_area_ratio": 0.9983498564208453,
+        "surface_types": {
+          "GeomAbs_Plane": 43,
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Torus": 24,
+          "GeomAbs_Sphere": 6,
+          "GeomAbs_Cone": 8,
+          "GeomAbs_BSplineSurface": 2
+        },
+        "triangular_planar_faces": 0
+      }
+    },
+    {
+      "name": "nist_spectrometer_flange",
+      "url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/flange_pt201_11.hh.sat.stp",
+      "revision": "dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a",
+      "sha256": "d2c6ec909cc76838b9e83b9a1e7035fe281d399a7a746eb40ecb317aadea7b74",
+      "license": "NIST public-domain repository",
+      "source_step_bytes": 281932,
+      "purpose": "original CAD, independent ground truth; derive dense STL from this exact STEP",
+      "unit": "mm",
+      "derived_stl": true,
+      "deflection_mm": 0.005,
+      "angular_deflection_rad": 0.08,
+      "triangles": 14728,
+      "stl_sha256": "9bdd76954460d27bafcc64cbcf42dc54461ab1174ccdff5ac9ed89dd13fba9ea",
+      "source_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 67,
+        "num_edges": 160,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 5.948588832740751,
+        "surface_area_mm2": 42.65199198866394,
+        "bbox_mm": [
+          -2.2340001,
+          -2.2350001,
+          -4.4670001,
+          2.2340001,
+          2.2330001000000004,
+          -3.7869999
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 44,
+          "GeomAbs_Plane": 21,
+          "GeomAbs_Cone": 2
+        },
+        "triangular_planar_faces": 0
+      }
+    },
+    {
+      "name": "nist_spectrometer_block",
+      "url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp",
+      "revision": "dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a",
+      "sha256": "0df74e3be7c65fb2574d9006acf2312af5495a34b9d7e5cb442ff40ae24e294b",
+      "license": "NIST public-domain repository",
+      "source_step_bytes": 230369,
+      "purpose": "original CAD, independent ground truth; derive dense STL from this exact STEP",
+      "unit": "mm",
+      "derived_stl": true,
+      "deflection_mm": 0.005,
+      "angular_deflection_rad": 0.08,
+      "triangles": 143584,
+      "stl_sha256": "fac84fd7f83ec13d930d988fe74f5da5da2fa9808fb9b8a62777dc7cbd1ae9cd",
+      "source_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 159,
+        "num_edges": 367,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 31.11870378868359,
+        "surface_area_mm2": 147.29885168131395,
+        "bbox_mm": [
+          -3.113326254128824,
+          -2.0624777180695513,
+          5.976890122302947e-06,
+          3.113326254128824,
+          2.0625000000000013,
+          4.238326254128824
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 84,
+          "GeomAbs_Plane": 55,
+          "GeomAbs_Torus": 17,
+          "GeomAbs_Cone": 3
+        },
+        "triangular_planar_faces": 7
+      }
+    }
+  ],
+  "nist_dense_verified_manifest": [
+    {
+      "name": "nist_dense_lens_housing",
+      "source_ref": "nist_cmu_lens_housing.source.step",
+      "source_sha256": "059e951e1d20da6e93ac372fa0fb4faf8ecccdae8ce67c700dfddb7c78e53395",
+      "unit": "mm",
+      "derived_stl": true,
+      "deflection_mm": 0.001,
+      "angular_deflection_rad": 0.04,
+      "triangles": 287650,
+      "stl_sha256": "78a89012ed52ff5ab556ba9e2b6934a169daf02ab476d2ae07c5e777ff0607a0"
+    },
+    {
+      "name": "nist_dense_gimble_ring",
+      "source_ref": "nist_cmu_gimble_ring.source.step",
+      "source_sha256": "b23311cbf3f5d6c515ba7e9d8c48e0de932130872e4b875e642a9e7da4d983fd",
+      "unit": "mm",
+      "derived_stl": true,
+      "deflection_mm": 0.001,
+      "angular_deflection_rad": 0.04,
+      "triangles": 141528,
+      "stl_sha256": "ef7be24064136b47d5901dc156eeb86f95a5076506e7a72f3c64e63e25c1f835"
+    }
+  ]
+}

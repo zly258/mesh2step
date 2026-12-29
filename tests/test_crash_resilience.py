@@ -109,13 +109,14 @@ def _make_degenerate_sliver_stl(path: Path) -> None:
 
 
 def test_zero_qss_and_global_fusion_style() -> None:
-    """Verify zero setStyleSheet calls in source and pure Fusion style at runtime."""
+    """The main workbench keeps pure Fusion; the optional welcome dialog is separately styled."""
     pkg_root = Path(__file__).resolve().parent.parent / "mesh2step"
     offenders: list[str] = []
     for py_file in pkg_root.rglob("*.py"):
         txt = py_file.read_text(encoding="utf-8")
-        if "setStyleSheet" in txt:
-            offenders.append(str(py_file.relative_to(pkg_root)))
+        relative=py_file.relative_to(pkg_root).as_posix()
+        if "setStyleSheet" in txt and relative!="ui/startup_notice.py":
+            offenders.append(relative)
     assert not offenders, f"Found forbidden setStyleSheet calls in: {offenders}"
 
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -250,8 +251,17 @@ def test_degenerate_sliver_stl_never_crashes() -> None:
         assert stp.is_file() and stp.stat().st_size > 100
 
 
-def test_gui_one_click_isolated_rebuild_and_export() -> None:
+def test_gui_one_click_isolated_rebuild_and_export(monkeypatch) -> None:
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    # This is a reconstruction/export test, not an interactive sponsorship
+    # or network update prompt test. Keep the actual window and worker,
+    # but disable the unrelated startup modal in headless automation.
+    from mesh2step.ui.startup_notice import StartupNoticeController
+    monkeypatch.setattr(StartupNoticeController, "schedule_startup_check", lambda *_a, **_kw: None)
+    # Earlier widget/style tests may already have scheduled a controller
+    # timer; patch the actual background entry and dialog as well.
+    monkeypatch.setattr(StartupNoticeController, "_begin", lambda *_a, **_kw: None)
+    monkeypatch.setattr(StartupNoticeController, "show_dialog", lambda *_a, **_kw: None)
     from mesh2step.ui.fluent_theme import configure_fluent_app
     from mesh2step.ui.main_window import MainWindow
     from mesh2step.ui.qt_compat import QtWidgets
@@ -322,7 +332,7 @@ def test_configurable_step_export_styles_decomposed_and_solid() -> None:
 
 
 def test_release_v1_0_0_hygiene_and_gui_default_export_style() -> None:
-    """Verify v1.0.0 version, cleaned redundant dirs, and GUI default editable_regions STEP style."""
+    """Verify packaging hygiene and supported GUI STEP export style."""
     import mesh2step
 
     parts = mesh2step.__version__.split(".")
@@ -330,7 +340,11 @@ def test_release_v1_0_0_hygiene_and_gui_default_export_style() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     assert not (repo_root / "ai_dataset_cache").exists()
     assert not (repo_root / "benchmark_out").exists()
-    assert not (repo_root / "mesh2step" / "ui" / "assets").exists()
+    # The current startup notice explicitly uses these packaged PNG assets.
+    assets=repo_root / "mesh2step" / "ui" / "assets"
+    assert (assets / "alipay_qr.png").is_file()
+    assert (assets / "check_white.png").is_file()
+    assert all(p.is_file() and p.suffix.lower()==".png" for p in assets.iterdir())
 
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from mesh2step.ui.fluent_theme import configure_fluent_app
@@ -344,3 +358,25 @@ def test_release_v1_0_0_hygiene_and_gui_default_export_style() -> None:
     assert win.region_tree.alternatingRowColors() is False
     assert win.prop_tree.alternatingRowColors() is False
     win.close()
+
+
+
+def test_invalid_step_readback_retries_instead_of_reporting_success(tmp_path, monkeypatch):
+    from mesh2step import safe_worker
+    from mesh2step.core.types import PipelineConfig
+    path=tmp_path/"candidate.step"
+    attempts=[]
+    def fake_spawn(output_step, mode, **kwargs):
+        attempts.append(mode)
+        path.write_text("ISO-10303-21; diagnostic test")
+        if mode=="normal":
+            return 0,{"status":"ok","brep_valid":False,"quality_grade":"F",
+                      "delivery_audit":{"quality_reasons":["invalid face on STEP readback"]}},""
+        return 0,{"status":"ok","brep_valid":True,"quality_grade":"C","warnings":[]},""
+    monkeypatch.setattr(safe_worker,"_spawn_worker_once",fake_spawn)
+    monkeypatch.setattr(safe_worker,"_append_crash_log",lambda *_a,**_kw:None)
+    result=safe_worker._run_with_3tier_fallback("test", path, input_mesh="fixture.stl",
+                                              cfg=PipelineConfig(),timeout_sec=5.)
+    assert attempts==["normal","safe"]
+    assert result["fallback_tier"]=="safe" and result["quality_grade"]=="C"
+    assert any("STEP 回读校验失败" in w for w in result["warnings"])

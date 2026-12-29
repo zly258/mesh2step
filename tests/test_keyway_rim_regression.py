@@ -66,3 +66,13 @@ def test_keyway_gap_not_full_revolution():
     # Fine tessellation (~4.6 deg steps) with a ~29 deg keyway interruption.
     gaps = np.concatenate([np.full(72, np.deg2rad(4.6)), [np.deg2rad(29.0)]])
     assert not _is_full_revolution(gaps)
+
+
+def test_thin_open_annulus_is_not_a_closed_circle_or_ellipse():
+    from mesh2step.geometry.complex_topology import fit_2d_ellipse_check
+    ang=np.linspace(.035,2*np.pi-.035,360)
+    outer=np.c_[.755*np.cos(ang),.755*np.sin(ang)]
+    inner=np.c_[.745*np.cos(ang[::-1]),.745*np.sin(ang[::-1])]
+    loop=np.vstack((outer,inner))
+    assert not _fit_2d_circle_check(loop)[0]
+    assert not fit_2d_ellipse_check(loop*np.array([1.4,1.0]))[0]

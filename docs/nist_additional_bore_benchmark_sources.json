@@ -1,0 +1,98 @@
+[
+  {
+    "name": "nist_cmu_scanner_support_frame",
+    "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/support_frame.hh.sat.stp",
+    "source_sha256": "36044d005b3e6ce256f3127bb407f67ee1c44c89b8f8d08d1dfd79e7b7e4f109",
+    "stl_sha256": "e5c46707071047529ca7187bb1ec8b23de0e9e1ebe786f6292487300642c6efd",
+    "triangles": 4256,
+    "watertight": true,
+    "unit": "mm",
+    "source_unit_evidence": [
+      "#1603=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));"
+    ],
+    "ground_truth": {
+      "readable": true,
+      "brep_valid": true,
+      "is_solid": true,
+      "num_faces": 55,
+      "num_edges": 150,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "num_shells": 1,
+      "loose_faces": 0,
+      "faces_outside_solids": 0,
+      "standalone_faces": 0,
+      "invalid_faces": 0,
+      "free_edges": 0,
+      "nonmanifold_edges": 0,
+      "degenerate_edges": 0,
+      "volume_mm3": 1463273.4451380773,
+      "surface_area_mm2": 158386.74840196848,
+      "bbox_mm": [
+        50.0,
+        -9.99998649968802e-08,
+        9.999999999999702,
+        250.0,
+        120.0000001,
+        190.00000000000028
+      ],
+      "analytic_area_ratio": 1.0,
+      "surface_types": {
+        "GeomAbs_Plane": 22,
+        "GeomAbs_Cylinder": 33
+      },
+      "triangular_planar_faces": 0
+    },
+    "deflection_mm": 0.02,
+    "angular_deflection_rad": 0.15,
+    "license": "NIST Engineering Design Model Repository license; same pinned source and attribution as existing NIST benchmarks"
+  },
+  {
+    "name": "nist_cmu_scanner_potentiometer_sleeve",
+    "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/potentiometer_sleeve.hh.sat.stp",
+    "source_sha256": "e354000c733c2726591b88e6b8e2620a60325e4bbf35eb98bb8d7f68aa6d595f",
+    "stl_sha256": "3a41b18adb2b12d966f5eabd11abb0e7eb2e8611f25b0cf66a00bd17dcc45e9a",
+    "triangles": 2052,
+    "watertight": true,
+    "unit": "mm",
+    "source_unit_evidence": [
+      "#527=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));"
+    ],
+    "ground_truth": {
+      "readable": true,
+      "brep_valid": true,
+      "is_solid": true,
+      "num_faces": 22,
+      "num_edges": 48,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "num_shells": 1,
+      "loose_faces": 0,
+      "faces_outside_solids": 0,
+      "standalone_faces": 0,
+      "invalid_faces": 0,
+      "free_edges": 0,
+      "nonmanifold_edges": 0,
+      "degenerate_edges": 0,
+      "volume_mm3": 25802.93743234554,
+      "surface_area_mm2": 11645.881821472363,
+      "bbox_mm": [
+        124.99999,
+        35.0,
+        150.0,
+        174.99999,
+        85.0,
+        190.0
+      ],
+      "analytic_area_ratio": 1.0,
+      "surface_types": {
+        "GeomAbs_Cylinder": 12,
+        "GeomAbs_Plane": 10
+      },
+      "triangular_planar_faces": 0
+    },
+    "deflection_mm": 0.02,
+    "angular_deflection_rad": 0.15,
+    "license": "NIST Engineering Design Model Repository license; same pinned source and attribution as existing NIST benchmarks"
+  }
+]

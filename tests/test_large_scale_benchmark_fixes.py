@@ -36,7 +36,8 @@ def test_noisy_spiked_cylinder_reconstructs_as_analytic_solid(tmp_path: Path) ->
     step_path = tmp_path / "noisy_spiked_cyl.step"
     _make_noisy_spiked_cylinder(stl_path)
 
-    rep = convert_mesh_to_step(stl_path, step_path, PipelineConfig())
+    rep = convert_mesh_to_step(stl_path, step_path, PipelineConfig(enable_spike_removal=True,enable_denoising=True,
+        fill_holes=True,denoise_max_displacement_mm=.30))
     info = inspect_step_file(step_path)
 
     assert rep.brep_valid is True
@@ -45,6 +46,12 @@ def test_noisy_spiked_cylinder_reconstructs_as_analytic_solid(tmp_path: Path) ->
     assert info["step_faces"] == 3
     assert info["analytic_ratio"] == 1.0
     assert rep.brep_rms_mm < 0.30
+    assert rep.quality_grade == "C"  # raw scan altered; manual review required
+    prep=rep.delivery_audit["preprocessing"]
+    assert prep["cylinder_rim_spikes_repaired"] == 3
+    assert prep["denoising_method"] == "source_supported_capped_cylinder"
+    assert prep["denoising_max_displacement_mm"] <= .30
+    assert prep["raw_reference_retained"]
 
 
 def test_twisted_bar_multi_section_loft_solid(tmp_path: Path) -> None:
@@ -133,7 +140,9 @@ def test_non_ascii_path_and_3mf_inch_unit_scaling(tmp_path: Path) -> None:
     out_step = in_dir / "输出_零件_αβ.step"
     _make_noisy_spiked_cylinder(in_stl)
 
-    rep_u = convert_mesh_to_step(in_stl, out_step, PipelineConfig())
+    rep_u = convert_mesh_to_step(in_stl, out_step, PipelineConfig(
+        enable_spike_removal=True,enable_denoising=True,fill_holes=True,
+        denoise_max_displacement_mm=.30))
     assert rep_u.brep_valid is True
     assert rep_u.is_solid is True
     assert out_step.is_file() and out_step.stat().st_size > 0

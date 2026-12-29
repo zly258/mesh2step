@@ -12,7 +12,7 @@ Architecture:
   - 3-tier crash fallback:
       Tier 1 (normal)     -> full analytic + CAD feature reconstruction
       Tier 2 (safe)       -> safe analytic + exact faceted B-Rep (disables GeomPlate/fillets)
-      Tier 3 (ultra_safe) -> zero-sewing pure planar triangle B-Rep Compound (never fails)
+      Tier 3 (ultra_safe) -> bounded zero-sewing planar source reference (may refuse unsafe inputs)
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit
+from .core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit, PrimitiveType
 
 _PROG_PREFIX = "__M2S_PROG__:"
 _DONE_PREFIX = "__M2S_DONE__:"
@@ -222,7 +222,7 @@ def _append_crash_log(tag: str, target: str, reason: str, details: str = "") -> 
 
 
 
-def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
+def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000, max_source_tris: int = 150000):
     """Self-contained Tier-3 planar triangle B-Rep Compound fallback if brep_builder fails."""
     import numpy as _np
     from .core.occ_compat import BRepBuilderAPI_MakeFace, gp_Pnt
@@ -230,11 +230,16 @@ def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
     from OCP.TopoDS import TopoDS_Compound
 
+    if len(mesh.faces)>max(1000,int(max_source_tris)):
+        raise ValueError(f"Emergency triangle reference exceeds source budget ({len(mesh.faces)} > {max_source_tris}); no faces omitted.")
     verts = _np.asarray(mesh.vertices, dtype=_np.float64)
     tris = _np.asarray(mesh.faces, dtype=_np.int64)
     if len(tris) > max_tris:
-        step = max(1, len(tris) // max_tris)
-        tris = tris[::step][:max_tris]
+        from .reconstructors.feature_surfaces import _simplify_region_tris_vertex_cluster
+        verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris,
+                                                          max_sampled_deviation_mm=.1)
+        if len(tris) > max(12000, max_tris):
+            raise ValueError("Topology-preserving reference exceeds face budget; reduce mesh externally")
 
     bb = BRep_Builder()
     comp = TopoDS_Compound()
@@ -272,8 +277,8 @@ def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
         except Exception:
             continue
 
-    if added == 0:
-        raise RuntimeError("极简兜底模式未能从网格构建任何有效三角面。")
+    if added == 0 or added != len(tris):
+        raise RuntimeError(f"极简兜底未完整保留源三角面：{added}/{len(tris)}；拒绝缺面输出。")
 
     return comp, {
         "brep_valid": True,
@@ -284,6 +289,48 @@ def _build_local_ultra_safe_faceted_shape(mesh: MeshData, max_tris: int = 3000):
         "fillets_rebuilt": 0,
         "warnings": [f"已启用独立极简三角曲面兜底模式（输出 {added} 个有效平面三角面）。"],
     }
+
+
+def _apply_delivery_audit(payload, output_step, mesh=None, cfg=None, existing_audit=None,
+                          freeform_fraction=0.,resolution_conflicts=None):
+    """Populate common final-file facts in both isolated worker paths."""
+    from .export.step_audit import audit_delivery, try_promote_closed_shell
+    promoted = False
+    audit = existing_audit if existing_audit else audit_delivery(
+        output_step, mesh, (cfg or PipelineConfig()).rms_threshold_mm)
+    if not existing_audit:
+        if resolution_conflicts:audit["source_resolution_conflicts"]=resolution_conflicts
+        if mesh is not None and cfg is not None:
+            from .export.delivery_recovery import recover_source_reference
+            audit=recover_source_reference(output_step,mesh,cfg,audit,payload.setdefault("warnings",[]),
+                       freeform_fraction,allow_recovery=payload.get("fallback_tier")!="ultra_safe")
+        if (mesh is not None and cfg is not None and payload.get("fallback_tier") != "ultra_safe"
+                and audit.get("brep_valid") and not audit.get("is_solid") and audit.get("free_edges") == 0
+                and not audit.get("source_reference_recovery") and not audit.get("source_reference_unsafe")):
+            verified_promotion={}
+            promoted = try_promote_closed_shell(output_step, mesh, cfg,verified_audit=verified_promotion)
+            if promoted:
+                audit = verified_promotion or audit_delivery(output_step, mesh, cfg.rms_threshold_mm)
+        audit["closed_shell_promoted"] = promoted
+    if payload.get("fallback_tier") == "ultra_safe":
+        audit["quality_grade"] = "C" if audit.get("brep_valid") and not audit.get("source_reference_unsafe") else "F"
+        audit["exact_faceted_reference_solid"]=bool(payload.get("exact_faceted_reference_solid") and audit.get("is_solid"))
+        audit.setdefault("quality_reasons", []).append("faceted emergency fallback")
+    degraded = [w for w in payload.get("warnings", [])
+                if str(w).startswith(("FACETED_REFERENCE", "FACETED_REDUCED", "FACETED_INCOMPLETE", "REGION_UNREPRESENTED"))]
+    if degraded:
+        audit["quality_grade"] = "C" if audit.get("brep_valid") and not audit.get("source_reference_unsafe") else "F"
+        audit.setdefault("quality_reasons", []).append("source region includes a faceted reference fallback, reduction or omission")
+        audit["degraded_regions"] = degraded
+    if resolution_conflicts:audit["source_resolution_conflicts"]=resolution_conflicts
+    payload["delivery_audit"] = audit
+    payload["quality_grade"] = audit.get("quality_grade", "F")
+    payload["is_solid"] = bool(audit.get("is_solid"))
+    payload["brep_valid"] = bool(audit.get("brep_valid"))
+    payload["volume_mm3"] = float(audit.get("volume_mm3", 0))
+    if "num_solids" in audit:
+        payload["num_solids"] = int(audit["num_solids"])
+    return payload
 
 
 def _run_child_entry(
@@ -325,6 +372,8 @@ def _run_child_entry(
                 "elapsed_sec": round(time.perf_counter() - t0, 3),
                 "warnings": list(res.get("warnings") or []),
             }
+            _apply_delivery_audit(payload, output_step, cfg=cfg,
+                                  existing_audit=res.get("delivery_audit"))
             Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             return 0
 
@@ -342,12 +391,17 @@ def _run_child_entry(
                 from .reconstructors.brep_builder import build_ultra_safe_faceted_shape
                 from .export.step_exporter import export_step
 
+                if len(mesh.faces)>max(1000,int(cfg.max_speculative_region_faces)):
+                    raise ValueError("Emergency triangle reference exceeds configured source budget; no source faces omitted.")
+                from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
                 try:
-                    shape, binfo = build_ultra_safe_faceted_shape(mesh)
+                    shape, binfo = build_ultra_safe_faceted_shape(mesh,max_source_tris=cfg.max_speculative_region_faces)
+                except ReferenceBudgetExceeded:
+                    raise
                 except Exception:
-                    shape, binfo = _build_local_ultra_safe_faceted_shape(mesh)
+                    shape, binfo = _build_local_ultra_safe_faceted_shape(mesh,max_source_tris=cfg.max_speculative_region_faces)
                 _emit_child_progress(85, "正在写入 STEP AP214 文件...")
-                export_step(shape, output_step, export_style=cfg.step_export_style)
+                export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
             else:
                 if mode == "safe":
                     cfg.enable_freeform_fallback = False
@@ -365,7 +419,7 @@ def _run_child_entry(
                     progress_cb=_emit_child_progress,
                 )
                 _emit_child_progress(96, "正在写入 STEP AP214 文件...")
-                export_step(shape, output_step, export_style=cfg.step_export_style)
+                export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
 
             fit_errs = [float(f.rms_error) for f in fits.values()] if fits else [0.0]
             payload = {
@@ -383,7 +437,20 @@ def _run_child_entry(
                 "fillets_rebuilt": int(binfo.get("fillets_rebuilt", 0)),
                 "elapsed_sec": round(time.perf_counter() - t0, 3),
                 "warnings": list(binfo.get("warnings") or []),
+                "exact_faceted_reference_solid":bool(binfo.get("exact_faceted_reference_solid")),
             }
+            freeform_fraction=sum(float(r.area) for r in regions
+                 if fits.get(r.region_id) is not None and fits[r.region_id].ptype==PrimitiveType.FREEFORM
+                 )/max(sum(float(r.area) for r in regions),1e-12)
+            try:
+                from .geometry.source_resolution import source_resolution_conflicts,source_cylinder_candidate_rejections
+                conflicts=source_resolution_conflicts(mesh,regions,fits,cfg.rms_threshold_mm)
+                rejections=source_cylinder_candidate_rejections(mesh,regions,fits,cfg.rms_threshold_mm)
+            except Exception:
+                conflicts=[];rejections=[]
+            _apply_delivery_audit(payload, output_step, mesh=mesh, cfg=cfg,freeform_fraction=freeform_fraction,
+                                  resolution_conflicts=conflicts)
+            if rejections:payload["delivery_audit"]["cylinder_candidate_rejections"]=rejections
             Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             return 0
 
@@ -401,12 +468,17 @@ def _run_child_entry(
             from .io.mesh_loader import load_and_preprocess
 
             mesh_u = load_and_preprocess(input_mesh, cfg)
+            if len(mesh_u.faces)>max(1000,int(cfg.max_speculative_region_faces)):
+                raise ValueError("Emergency triangle reference exceeds configured source budget; no source faces omitted.")
+            from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
             try:
-                shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u)
+                shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u,max_source_tris=cfg.max_speculative_region_faces)
+            except ReferenceBudgetExceeded:
+                raise
             except Exception:
-                shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u)
+                shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u,max_source_tris=cfg.max_speculative_region_faces)
             _emit_child_progress(85, "正在写入 STEP AP214 文件...")
-            export_step(shape_u, output_step, export_style=cfg.step_export_style)
+            export_step(shape_u, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
             payload = {
                 "status": "ok",
                 "safe_fallback_used": True,
@@ -422,7 +494,9 @@ def _run_child_entry(
                 "fillets_rebuilt": 0,
                 "elapsed_sec": round(time.perf_counter() - t0, 3),
                 "warnings": list(binfo_u.get("warnings") or []),
+                "exact_faceted_reference_solid":bool(binfo_u.get("exact_faceted_reference_solid")),
             }
+            _apply_delivery_audit(payload, output_step, mesh=mesh_u, cfg=cfg)
             Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             return 0
 
@@ -451,6 +525,7 @@ def _run_child_entry(
             "elapsed_sec": round(time.perf_counter() - t0, 3),
             "warnings": list(rep.warnings or []),
         }
+        _apply_delivery_audit(payload, output_step, cfg=cfg, existing_audit=rep.delivery_audit)
         Path(report_json).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         return 0
     except Exception as exc:
@@ -625,6 +700,9 @@ def _spawn_worker_once(
 def _format_fault_reason(rc: int, rep: dict[str, Any] | None, err_txt: str) -> str:
     if rep and rep.get("error"):
         return str(rep["error"])
+    if rep and rep.get("quality_grade") == "F":
+        audit = rep.get("delivery_audit") or {}
+        return "STEP 回读校验失败：" + "; ".join(audit.get("quality_reasons") or [audit.get("error") or "invalid B-Rep"])
     reason = f"子进程异常退出 (exit={rc})"
     if err_txt:
         lines = [ln.strip() for ln in err_txt.splitlines() if ln.strip()]
@@ -642,6 +720,18 @@ def _is_valid_step_output(out_p: Path) -> bool:
         return out_p.is_file() and out_p.stat().st_size > 0
     except OSError:
         return False
+
+
+def _valid_reconstruction_reply(rc, rep, output):
+    """A readable nonempty file alone does not establish geometric validity.
+
+    Tier selection must use the child's independent STEP readback, including
+    for a C reference. An invalid F file is not a successful worker result.
+    """
+    return bool(rc == 0 and rep and rep.get("status") == "ok"
+                and rep.get("brep_valid") is True
+                and rep.get("quality_grade") in ("A", "B", "C")
+                and _is_valid_step_output(output))
 
 
 def _run_with_3tier_fallback(
@@ -664,6 +754,14 @@ def _run_with_3tier_fallback(
     out_p = Path(output_step)
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
+    deadline = time.monotonic() + float(timeout_sec)
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError("Total reconstruction timeout")
+        return seconds
+
     # Tier 1: Primary Engine
     if progress_cb:
         progress_cb(10, "正在独立沙箱进程中构建 B-Rep 实体...")
@@ -676,10 +774,10 @@ def _run_with_3tier_fallback(
         assembly=assembly,
         progress_cb=progress_cb,
         cancel_event=cancel_event,
-        timeout_sec=timeout_sec,
+        timeout_sec=remaining(),
         _simulate_crash=_simulate_primary_crash,
     )
-    if rc1 == 0 and rep1 is not None and rep1.get("status") == "ok" and _is_valid_step_output(out_p):
+    if _valid_reconstruction_reply(rc1, rep1, out_p):
         if progress_cb:
             progress_cb(98, "B-Rep 重建与拓扑校验完成")
         return rep1
@@ -702,10 +800,10 @@ def _run_with_3tier_fallback(
         assembly=assembly,
         progress_cb=progress_cb,
         cancel_event=cancel_event,
-        timeout_sec=timeout_sec,
+        timeout_sec=remaining(),
         _simulate_crash=_simulate_safe_crash,
     )
-    if rc2 == 0 and rep2 is not None and rep2.get("status") == "ok" and _is_valid_step_output(out_p):
+    if _valid_reconstruction_reply(rc2, rep2, out_p):
         warns = list(rep2.get("warnings") or [])
         warns.append(f"主引擎遇到内核异常 ({reason1})，已自动切换安全兜底模式完成重建。")
         rep2["warnings"] = warns
@@ -733,9 +831,9 @@ def _run_with_3tier_fallback(
         assembly=False,
         progress_cb=progress_cb,
         cancel_event=cancel_event,
-        timeout_sec=timeout_sec,
+        timeout_sec=remaining(),
     )
-    if rc3 == 0 and rep3 is not None and rep3.get("status") == "ok" and _is_valid_step_output(out_p):
+    if _valid_reconstruction_reply(rc3, rep3, out_p):
         warns = list(rep3.get("warnings") or [])
         warns.append(
             f"主引擎与安全模式均遇到异常 (Tier1: {reason1}; Tier2: {reason2})，已自动切换极简三角曲面兜底完成导出。"
@@ -896,10 +994,15 @@ def _run_batch_worker_loop() -> int:
 
             if mode == "ultra_safe":
                 mesh_u = load_and_preprocess(input_mesh, cfg)
+                if len(mesh_u.faces)>max(1000,int(cfg.max_speculative_region_faces)):
+                    raise ValueError("Emergency triangle reference exceeds configured source budget; no source faces omitted.")
+                from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
                 try:
-                    shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u)
+                    shape_u, binfo_u = build_ultra_safe_faceted_shape(mesh_u,max_source_tris=cfg.max_speculative_region_faces)
+                except ReferenceBudgetExceeded:
+                    raise
                 except Exception:
-                    shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u)
+                    shape_u, binfo_u = _build_local_ultra_safe_faceted_shape(mesh_u,max_source_tris=cfg.max_speculative_region_faces)
                 export_step(shape_u, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
                 payload = {
                     "status": "ok",
@@ -939,6 +1042,10 @@ def _run_batch_worker_loop() -> int:
                     "elapsed_sec": round(time.perf_counter() - t0, 3),
                     "warnings": list(rep.warnings or []),
                 }
+            _apply_delivery_audit(payload, output_step, cfg=cfg,
+                                  mesh=mesh_u if mode == "ultra_safe" else None,
+                                  existing_audit=None if mode == "ultra_safe" else rep.delivery_audit)
+
         except Exception as exc:
             import traceback
 
@@ -1184,11 +1291,19 @@ class _PersistentWorker:
         in_str = str(input_mesh)
         out_str = str(out_p)
 
+        deadline = time.monotonic() + float(timeout_sec)
+
+        def remaining():
+            seconds = deadline - time.monotonic()
+            if seconds <= 0:
+                raise TimeoutError("Total reconstruction timeout")
+            return seconds
+
         rc1, rep1, err1 = self.run_once(
-            in_str, out_str, cfg, mode="normal", timeout_sec=timeout_sec,
+            in_str, out_str, cfg, mode="normal", timeout_sec=remaining(),
             _simulate_crash=_simulate_primary_crash, _simulate_hang_sec=_simulate_hang_sec,
         )
-        if rc1 == 0 and rep1 is not None and rep1.get("status") == "ok" and _is_valid_step_output(out_p):
+        if _valid_reconstruction_reply(rc1, rep1, out_p):
             return rep1
 
         reason1 = _format_fault_reason(rc1, rep1, err1)
@@ -1198,10 +1313,10 @@ class _PersistentWorker:
             raise TimeoutError(reason1)
 
         rc2, rep2, err2 = self.run_once(
-            in_str, out_str, cfg, mode="safe", timeout_sec=timeout_sec,
+            in_str, out_str, cfg, mode="safe", timeout_sec=remaining(),
             _simulate_crash=_simulate_safe_crash,
         )
-        if rc2 == 0 and rep2 is not None and rep2.get("status") == "ok" and _is_valid_step_output(out_p):
+        if _valid_reconstruction_reply(rc2, rep2, out_p):
             warns = list(rep2.get("warnings") or [])
             warns.append(f"主引擎遇到内核异常 ({reason1})，已自动切换安全兜底模式完成重建。")
             rep2["warnings"] = warns
@@ -1213,9 +1328,9 @@ class _PersistentWorker:
         _append_crash_log("BATCH_WORKER_TIER2_FAULT", in_str, reason2, err2)
 
         rc3, rep3, err3 = self.run_once(
-            in_str, out_str, cfg, mode="ultra_safe", timeout_sec=timeout_sec,
+            in_str, out_str, cfg, mode="ultra_safe", timeout_sec=remaining(),
         )
-        if rc3 == 0 and rep3 is not None and rep3.get("status") == "ok" and _is_valid_step_output(out_p):
+        if _valid_reconstruction_reply(rc3, rep3, out_p):
             warns = list(rep3.get("warnings") or [])
             warns.append(
                 f"主引擎与安全模式均遇到异常 (Tier1: {reason1}; Tier2: {reason2})，已自动切换极简三角曲面兜底完成导出。"

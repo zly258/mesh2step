@@ -76,7 +76,8 @@ def test_multi_body_split_and_step_compound(tmp_path: Path) -> None:
 
     out_step = tmp_path / "reconstructed_assembly.step"
     cfg = PipelineConfig(enable_fillet_stripping=False)
-    summary = split_and_reconstruct_assembly(merged_stl, out_step, cfg=cfg)
+    summary = split_and_reconstruct_assembly(merged_stl, out_step, cfg=cfg,
+                                             min_component_faces=4, min_component_area_ratio=1e-4)
 
     print(
         f"\n[Case 1] raw_components={summary['raw_components']}, "

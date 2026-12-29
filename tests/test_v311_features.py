@@ -102,8 +102,8 @@ def test_cli_config_json_override_and_validation(tmp_path: Path) -> None:
         capture_output=True, text=True,
     )
     assert r.returncode == 0, r.stderr[-500:]
-    assert "[CONFIG]" in r.stdout
-    rep = json.loads(r.stdout[r.stdout.find("{"):])
+    assert "[CONFIG]" in r.stderr
+    rep = json.loads(r.stdout)
     assert rep["brep_valid"] is True
 
     # unknown field -> fail fast
@@ -322,3 +322,27 @@ def test_fast_brep_deviation_kdtree_large_planar_face() -> None:
     rms, mx, _ = fast_brep_deviation_kdtree(box, pts, linear_deflection=0.05)
     assert mx < 1e-6, f"Expected exact zero on bottom plane, got max={mx}"
     assert rms < 1e-6
+
+
+def test_cli_json_really_applies_repair_and_explicit_precedence(tmp_path):
+    import trimesh
+    from argparse import Namespace
+    from mesh2step.cli import _load_config_file
+    # Config returns a copy; all CLI callers must retain that copy.
+    p=tmp_path/"real_config.json"
+    p.write_text(json.dumps({"fill_holes":True,"scan_max_hole_diameter_mm":10.0,
+                             "enable_denoising":False,"step_schema":"AP242"}))
+    cfg=_load_config_file(Namespace(config=str(p)),PipelineConfig())
+    assert cfg.fill_holes and cfg.scan_max_hole_diameter_mm==10. and cfg.step_schema=="AP242"
+    mesh=trimesh.creation.box(extents=[2.,2.,2.])
+    mesh.update_faces(np.arange(len(mesh.faces))!=0)
+    stl=tmp_path/"gap.stl";mesh.export(stl)
+    out=tmp_path/"repaired.step"
+    r=subprocess.run([sys.executable,"-m","mesh2step","convert",str(stl),str(out),
+                      "--config",str(p),"--step-schema","AP214","--json"],capture_output=True,text=True)
+    assert r.returncode==0,r.stderr[-500:]
+    report=json.loads(r.stdout)
+    prep=report["delivery_audit"]["preprocessing"]
+    assert prep["geometry_repair_applied"] and prep["result_watertight"]
+    assert not prep["source_watertight"]
+    assert report["delivery_audit"]["quality_grade"]=="C"

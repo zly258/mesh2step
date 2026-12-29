@@ -393,6 +393,71 @@ def _orient_pipe_face(face, spine: np.ndarray, want_outward: bool):
     return face
 
 
+def is_source_supported_full_helix(region, mesh, tolerance_mm: float) -> bool:
+    """High-confidence regular helical tube, before speculative patch splitting.
+
+    A uniformly spaced spine with constant nonzero curvature and torsion
+    over more than one complete turn, independently fitted equal circular
+    end rings, every source vertex at the same tube radius, and matching
+    source area supports preserving the full sweep. This is deliberately
+    narrow; irregular sweeps, elbows, interrupted bands and radius changes
+    continue through normal compound-region refinement. It is not a
+    substitute for the later B-Rep construction or delivery audit.
+    """
+    if len(region.boundary_loops)!=2 or not 100<=len(region.face_indices)<=12000:
+        return False
+    verts=np.asarray(mesh.vertices,dtype=float)
+    l0,l1=(np.asarray(loop,dtype=np.int64) for loop in region.boundary_loops)
+    if len(l0)<12 or len(l1)<12:
+        return False
+    f0,f1=_fit_3d_circle_loop(verts[l0]),_fit_3d_circle_loop(verts[l1])
+    if f0 is None or f1 is None:
+        return False
+    c0,n0,r0=f0;c1,n1,r1=f1
+    radius=(r0+r1)*.5
+    tol=max(1e-6,min(.02,float(tolerance_mm)*.2,radius*.005))
+    if abs(r0-r1)>tol:
+        return False
+    for ids,c,n,r in ((l0,c0,n0,r0),(l1,c1,n1,r1)):
+        rel=verts[ids]-c
+        if np.max(np.abs(rel@n))>tol or np.max(np.abs(np.linalg.norm(rel,axis=1)-r))>tol:
+            return False
+    tris=mesh.faces[region.face_indices]
+    spine=_extract_bfs_spine(l0,l1,tris,verts,c0,c1)
+    if spine is None or not 24<=len(spine)<=512:
+        return False
+    ds=np.diff(spine,axis=0)
+    lens=np.linalg.norm(ds,axis=1)
+    length=float(np.median(lens))
+    if length<=1e-8 or np.max(np.abs(lens-length))>length*.02:
+        return False
+    tangents=ds/lens[:,None]
+    if min(abs(float(n0@tangents[0])),abs(float(n1@tangents[-1])))<.995:
+        return False
+    turns=np.arccos(np.clip(np.einsum("ij,ij->i",tangents[1:],tangents[:-1]),-1.,1.))
+    turn=float(np.median(turns))
+    if turn<1e-3 or turns.sum()<2*np.pi or np.max(np.abs(turns-turn))>turn*.05:
+        return False
+    bins=np.cross(tangents[:-1],tangents[1:])
+    norms=np.linalg.norm(bins,axis=1)
+    if np.min(norms)<1e-8:
+        return False
+    bins/=norms[:,None]
+    tors=np.einsum("ij,ij->i",np.cross(bins[:-1],bins[1:]),tangents[1:-1])
+    torsion=float(np.median(tors))
+    if abs(torsion)<.002 or np.max(np.abs(tors-torsion))>abs(torsion)*.10:
+        return False
+    expect=2*np.pi*radius*float(lens.sum())
+    if expect<=0 or abs(float(region.area)-expect)>expect*.02:
+        return False
+    pts=verts[np.unique(tris)]
+    for start in range(0,len(pts),128):
+        d=_point_to_polyline_distances(pts[start:start+128],spine)
+        if np.max(np.abs(d-radius))>tol:
+            return False
+    return True
+
+
 def try_build_helical_pipe_faces(
     region,
     mesh,

@@ -290,7 +290,7 @@ def _build_meshdata_from_vf_fast(
 
 
 def _weld_and_split_stl_components_fast(
-    path: Path,
+    path: Path, length_unit: str | None = None,
 ) -> list[tuple[np.ndarray, np.ndarray]] | None:
     """Fast pure-NumPy/SciPy STL loader + vertex welder + edge-adjacency component splitter.
 
@@ -309,6 +309,9 @@ def _weld_and_split_stl_components_fast(
         from scipy.sparse import coo_matrix
         from scipy.sparse.csgraph import connected_components
 
+        scale = length_scale_for_unit(path, length_unit)
+        if scale not in (None, 1.0):
+            tris = tris * float(scale)
         vertices, faces = _weld_vertices_fast(tris.reshape(-1, 3))
         if len(faces) == 0 or len(vertices) < 3:
             return None
@@ -404,6 +407,9 @@ def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
         tris = _parse_stl_triangles_fast(path)
         if tris is None:
             return None
+        scale = length_scale_for_unit(path, cfg.input_unit)
+        if scale not in (None, 1.0):
+            tris = tris * float(scale)
         return _build_meshdata_from_triangles_fast(tris, cfg)
     except Exception:
         return None
@@ -758,6 +764,67 @@ def load_mesh_with_fbx_bridge(path: str | Path, length_unit: str | None = "auto"
     )
 
 
+def _optional_geometry_repair(mesh, cfg):
+    """Explicit opt-in scan repair with source metrics and source snapshot.
+
+    Cleanup of duplicate/zero-area data is separate. For large repaired
+    meshes the raw snapshot is withheld and grading stays reference-only.
+    """
+    requested = bool(cfg.fill_holes or cfg.enable_denoising or cfg.enable_spike_removal)
+    report = {"unit": "mm", "source_faces": len(mesh.faces), "source_vertices": len(mesh.vertices),
+              "source_watertight": bool(mesh.is_watertight), "geometry_repair_applied": False,
+              "added_triangles": 0, "removed_triangles": 0, "denoising": False,
+              "spike_removal": False}
+    src_v = src_f = None
+    if requested and len(mesh.faces) <= 500_000:
+        src_v = np.array(mesh.vertices, copy=True)
+        src_f = np.array(mesh.faces, copy=True)
+    if cfg.fill_holes and not mesh.is_watertight and len(mesh.faces) <= 20000:
+        from .denoising import fill_mesh_holes
+        report["added_triangles"] = int(fill_mesh_holes(mesh, max_diameter_mm=cfg.scan_max_hole_diameter_mm))
+    if cfg.enable_spike_removal:
+        from .denoising import remove_outlier_spikes, recover_isolated_cylinder_rim_spikes
+        count = len(mesh.faces)
+        mesh, local_count = remove_outlier_spikes(mesh, mad_thresh=cfg.spike_mad_thresh)
+        mesh, rim_count = recover_isolated_cylinder_rim_spikes(mesh, noise_mm=max(.03,cfg.rms_threshold_mm*1.6))
+        report["removed_triangles"] = max(0, count - len(mesh.faces))
+        report["spike_removal_requested"] = True
+        report["spike_vertices_repaired"] = int(local_count+rim_count)
+        report["cylinder_rim_spikes_repaired"] = int(rim_count)
+        report["spike_removal"] = bool(local_count+rim_count)
+    if cfg.enable_denoising:
+        from .denoising import bilateral_denoise_mesh, denoise_supported_cylinder_scan
+        before_denoise=np.asarray(mesh.vertices).copy()
+        projected=denoise_supported_cylinder_scan(mesh,cfg.denoise_max_displacement_mm)
+        if projected is not None:
+            mesh,max_move=projected
+            report["denoising_method"]="source_supported_capped_cylinder"
+            report["denoising_max_displacement_mm"]=max_move
+        else:
+            mesh = bilateral_denoise_mesh(mesh, iterations=cfg.denoise_iterations,
+                                         sigma_r_deg=cfg.denoise_sigma_r_deg,
+                                         max_displacement_mm=cfg.denoise_max_displacement_mm,
+                                         preserve_feature_angle_deg=cfg.sharp_angle_deg)
+            report["denoising_method"]="feature_preserving_bilateral"
+        after_denoise=np.asarray(mesh.vertices)
+        report["denoising_requested"] = True
+        report["denoising"] = bool(before_denoise.shape!=after_denoise.shape or
+                                     np.any(np.linalg.norm(before_denoise-after_denoise,axis=1)>1e-10))
+    report["geometry_repair_applied"] = bool(report["added_triangles"] or report["removed_triangles"] or report["denoising"] or report["spike_removal"])
+    if report["geometry_repair_applied"]:
+        report["raw_reference_retained"] = src_v is not None
+        if src_v is not None and len(src_v) == len(mesh.vertices):
+            report["max_vertex_displacement_mm"] = float(np.linalg.norm(np.asarray(mesh.vertices)-src_v,axis=1).max())
+        else:
+            report["max_vertex_displacement_mm"] = None
+    else:
+        src_v = src_f = None
+    report["result_faces"] = len(mesh.faces)
+    report["result_vertices"] = len(mesh.vertices)
+    report["result_watertight"] = bool(mesh.is_watertight)
+    return mesh,report,src_v,src_f
+
+
 def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData:
     """Preprocess an in-memory Trimesh component into MeshData (matching io_preprocess.py)."""
     if not cfg.enable_denoising and not cfg.enable_spike_removal:
@@ -781,29 +848,12 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
         mesh.update_faces(valid_mask)
         mesh.remove_unreferenced_vertices()
 
-    if cfg.fill_holes and not mesh.is_watertight:
-        from .denoising import fill_mesh_holes
-
-        fill_mesh_holes(mesh)
-
+    mesh, repair_report, source_v, source_f = _optional_geometry_repair(mesh, cfg)
     try:
         trimesh.repair.fix_winding(mesh)
         trimesh.repair.fix_normals(mesh)
     except Exception:
         pass
-
-    if cfg.enable_denoising:
-        from .denoising import bilateral_denoise_mesh
-
-        mesh = bilateral_denoise_mesh(
-            mesh,
-            iterations=cfg.denoise_iterations,
-            sigma_r_deg=cfg.denoise_sigma_r_deg,
-        )
-        try:
-            trimesh.repair.fix_normals(mesh)
-        except Exception:
-            pass
 
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
@@ -845,7 +895,16 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
         sharp_edge_mask=sharp_edge_mask,
         bbox_diag=bbox_diag,
         is_watertight=bool(mesh.is_watertight),
+        preprocess_report=repair_report, source_vertices=source_v, source_faces=source_f,
     )
+
+
+def effective_geometry_config(mesh: MeshData, cfg: PipelineConfig) -> PipelineConfig:
+    """Keep scan-specific geometry algorithms opt-in *and* source-supported."""
+    if cfg.enable_denoising and not (getattr(mesh,"preprocess_report",{}) or {}).get("denoising",False):
+        from dataclasses import replace
+        return replace(cfg,enable_denoising=False)
+    return cfg
 
 
 def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> MeshData:
@@ -855,10 +914,43 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
     if not file_path.exists():
         raise FileNotFoundError(f"Mesh file not found: {file_path}")
 
+    # Canonicalize STL exactly once, independently of the scan repair
+    # switches. A requested but rejected/no-op repair must leave not only
+    # geometry but vertex/face order and adjacency identical: these affect
+    # deterministic segmentation and fitted boundaries downstream.
+    requested = bool(cfg.fill_holes or cfg.enable_denoising or cfg.enable_spike_removal)
+    if requested and file_path.suffix.lower()==".stl":
+        from dataclasses import replace
+        basic_cfg=replace(cfg,fill_holes=False,enable_denoising=False,enable_spike_removal=False)
+        base=_try_load_stl_fast(file_path,basic_cfg)
+        if base is not None:
+            import trimesh
+            source=trimesh.Trimesh(vertices=np.array(base.vertices,copy=True),
+                                  faces=np.array(base.faces,copy=True),process=False)
+            repaired,report,sv,sf=_optional_geometry_repair(source,cfg)
+            if not report["geometry_repair_applied"]:
+                base.preprocess_report=report
+                return base
+            # Use the same canonical adjacency/winding builder after
+            # actual, explicit source edits. Do not change the pre-repair
+            # source snapshots or silently omit a failed repair.
+            result=_build_meshdata_from_vf_fast(np.asarray(repaired.vertices),
+                       np.asarray(repaired.faces),basic_cfg,weld=False)
+            if result is not None:
+                result.preprocess_report=report
+                result.source_vertices=sv
+                result.source_faces=sf
+                return result
+
     # Fast pure-NumPy binary/ASCII STL path (avoids ~1.3s trimesh cold import)
     fast_data = _try_load_stl_fast(file_path, cfg)
     if fast_data is not None:
-        _scale_meshdata(fast_data, length_scale_for_unit(file_path, cfg.input_unit))
+        fast_data.preprocess_report = {
+            "geometry_repair_applied": False, "source_faces": len(fast_data.faces),
+            "result_faces": len(fast_data.faces), "source_watertight": fast_data.is_watertight,
+            "result_watertight": fast_data.is_watertight, "unit": "mm",
+            "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding",
+        }
         return fast_data
 
     import trimesh
@@ -875,31 +967,12 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
         mesh.update_faces(valid_mask)
         mesh.remove_unreferenced_vertices()
 
-    if cfg.fill_holes and not mesh.is_watertight and len(mesh.faces) <= 20000:
-        from .denoising import fill_mesh_holes
-
-        fill_mesh_holes(mesh)
-
+    mesh, repair_report, source_v, source_f = _optional_geometry_repair(mesh, cfg)
     try:
         trimesh.repair.fix_winding(mesh)
         trimesh.repair.fix_normals(mesh)
     except Exception:
         pass
-
-    if cfg.enable_denoising or cfg.enable_spike_removal:
-        from .denoising import bilateral_denoise_mesh, remove_outlier_spikes
-
-        mesh, _ = remove_outlier_spikes(mesh, mad_thresh=cfg.spike_mad_thresh)
-        if cfg.enable_denoising:
-            mesh = bilateral_denoise_mesh(
-                mesh,
-                iterations=cfg.denoise_iterations,
-                sigma_r_deg=cfg.denoise_sigma_r_deg,
-            )
-        try:
-            trimesh.repair.fix_normals(mesh)
-        except Exception:
-            pass
 
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
@@ -941,4 +1014,5 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
         sharp_edge_mask=sharp_edge_mask,
         bbox_diag=bbox_diag,
         is_watertight=bool(mesh.is_watertight),
+        preprocess_report=repair_report, source_vertices=source_v, source_faces=source_f,
     )

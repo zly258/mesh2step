@@ -301,8 +301,7 @@ def segment_mesh(
             # Group faces by component in O(M) and vectorize seed-component filtering
             c_order = np.argsort(comp_ids, kind="mergesort")
             c_counts = np.bincount(comp_ids, minlength=n_comp)
-            c_splits = np.cumsum(c_counts)[:-1]
-            comp_groups = np.split(c_order, c_splits)
+            c_offsets = np.r_[0,np.cumsum(c_counts)]
 
             # Vectorized pre-filter: skip components with zero locally_planar faces
             comp_has_seed = np.zeros(n_comp, dtype=bool)
@@ -366,7 +365,7 @@ def segment_mesh(
             # Identify which components contain at least one locally_planar seed
             need_bfs_seeds: list[int] = []
             for cid in active_cids:
-                cf = comp_groups[cid]
+                cf = c_order[c_offsets[cid]:c_offsets[cid+1]]
                 if cf.size == 1:
                     if not should_release_comp[cid]:
                         fl_arr_p1[cf[0]] = current_label

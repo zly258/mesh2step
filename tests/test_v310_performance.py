@@ -263,7 +263,7 @@ def test_cli_batch_persistent_pool_and_skip_existing(tmp_path: Path) -> None:
     assert res2.returncode == 0
     rep2 = json.loads((out_dir / "batch_report.json").read_text(encoding="utf-8"))
     assert len(rep2) == 4
-    assert all(r["status"] == "skipped" and r["brep_valid"] is True for r in rep2)
+    assert all(r["status"] == "skipped" and r["brep_valid"] is None and r["quality_grade"] == "UNVERIFIED" for r in rep2)
 
 
 # ---------------------------------------------------------------------------

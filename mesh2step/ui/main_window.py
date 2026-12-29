@@ -1324,11 +1324,13 @@ class MainWindow(QtWidgets.QMainWindow):
             fb_note = "（已自动启用安全兜底模式）" if info.get("safe_fallback_used") else ""
             for w_msg in (info.get("warnings") or [])[:3]:
                 self.log_console.log(w_msg, "WARN")
+            grade = info.get("quality_grade", "F")
+            accepted = grade in ("A", "B")
             self.log_console.log(
-                f"一键重建完成{fb_note}：共 {n_reg} 个区域，合法={info.get('brep_valid')}，RMS={rms:.3f} mm，现可点击“导出 STP”。",
-                "OK",
+                f"一键重建完成{fb_note}：共 {n_reg} 个区域，STEP 交付等级={grade}，拟合重建 RMS={rms:.3f} mm。",
+                "OK" if accepted else "WARN",
             )
-            self._show_message_box(f"重建完成{fb_note}，可点击“导出 STP”", "success")
+            self._show_message_box(f"重建完成，交付等级 {grade}：{'通过抽样验收' if accepted else '未通过验收；如导出仅供参考'}", "success" if accepted else "info")
 
         self._run_async("正在执行一键重建...", _work, _done)
 
@@ -1357,12 +1359,12 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             self._refresh_region_tree()
             self._refresh_property_grid()
-            ok = info.get("brep_valid") and info.get("is_solid")
+            ok = info.get("quality_grade") in ("A", "B")
             self.log_console.log(
                 f"重建完成：合法={info['brep_valid']}，实体={info['is_solid']}，体积={info['volume_mm3']:.2f} mm³，RMS={info['brep_rms_mm']:.4f} mm",
                 "OK" if ok else "WARN",
             )
-            self._show_message_box("B-Rep 实体重建完成" if ok else "多曲面 Compound 已重建", "success" if ok else "info")
+            self._show_message_box("B-Rep 抽样验收通过" if ok else "STEP 未通过验收；如导出仅供参考", "success" if ok else "info")
 
         self._run_async("正在重建解析实体...", _work, _done)
 
@@ -1382,9 +1384,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._run_async(
             f"正在导出 {Path(path).name}...",
             lambda: self.session.export_current_step(path),
-            lambda _info: (
-                self.log_console.log(f"已导出 STEP：{path}", "OK"),
-                self._show_message_box(f"已导出 {Path(path).name}", "success"),
+            lambda info: (
+                self.log_console.log(f"已导出 STEP：{path}，等级={info.get('quality_grade', 'F')}",
+                                     "OK" if info.get("quality_grade") in ("A", "B") else "WARN"),
+                self._show_message_box(f"已导出 {Path(path).name}，交付等级 {info.get('quality_grade', 'F')}",
+                                       "success" if info.get("quality_grade") in ("A", "B") else "info"),
             ),
         )
 
@@ -1814,8 +1818,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.session.brep_info:
             bi = self.session.brep_info
             g_br = self.prop_tree.add_category("B-Rep 验收")
-            ok = bool(bi.get("brep_valid") and bi.get("is_solid"))
-            self.prop_tree.add_pill_row(g_br, "实体状态", "合法 Solid" if ok else "多曲面体", "success" if ok else "info")
+            ok = bi.get("quality_grade") in ("A", "B")
+            self.prop_tree.add_pill_row(g_br, "STEP 交付", str(bi.get("quality_grade", "未验收")), "success" if ok else "info")
+            self.prop_tree.add_text_row(g_br, "最终文件闭合", "是" if bi.get("is_solid") else "否")
             self.prop_tree.add_text_row(g_br, "实体体积", f"{bi.get('volume_mm3', 0.0):.2f} mm³")
             self.prop_tree.add_text_row(g_br, "实体 RMS", f"{bi.get('brep_rms_mm', 0.0):.5f} mm")
             if bi.get("fillets_rebuilt", 0):

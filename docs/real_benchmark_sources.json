@@ -1,0 +1,887 @@
+{
+  "description": "Independent public industrial robot visualization meshes and NIST geometry-only CAD interchange benchmark models. The NIST models are designed test artifacts, not production field parts. ROS-I STL lengths follow URDF meters; NIST metric models are tessellated in millimeters. No raw assets are bundled.",
+  "ros_industrial": [
+    {
+      "name": "abb_irb6700_piston",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/piston.stl",
+      "sha256": "8be60c11d2f2f9160c5fec9c6c475e5a84b5f37d9ebd3c292a418b39ae6aad3b",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/LICENSE",
+      "attribution": "Michael Ripperger; Levi Armstrong (SwRI)",
+      "triangles": 1244,
+      "watertight": true,
+      "extent_m": [
+        0.05499999225139618,
+        0.6755013316869736,
+        0.11799462139606476
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb120_wrist",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support/meshes/irb120_3_58/visual/link_6.stl",
+      "sha256": "c38e09e1e787164fbeacb52105d0d3016a34eaa495063a474a64718647a6ffbc",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support/LICENSE",
+      "attribution": "Mark Culleton (Trinity College Dublin); Kevin Kelly (Trinity College Dublin); Levi Armstrong (SwRI)",
+      "triangles": 898,
+      "watertight": true,
+      "extent_m": [
+        0.013000011280179358,
+        0.039863381534814835,
+        0.039999961853027344
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb6700_cylinder",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/cylinder.stl",
+      "sha256": "ab59e02de09beae97313e40550631fee978119a88ef5f3cec3b8c6f27ab95dba",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/LICENSE",
+      "attribution": "Michael Ripperger; Levi Armstrong (SwRI)",
+      "triangles": 2266,
+      "watertight": true,
+      "extent_m": [
+        0.6085363477468491,
+        0.3889971971511841,
+        0.4644377529621124
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb4400_base",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/base_link.stl",
+      "sha256": "71a57b3f05b81c1b5c3b7cd83adadae7d7858944db87a89e314363dd87d1a772",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/LICENSE",
+      "attribution": "Dan Solomon; Levi Armstrong (SwRI)",
+      "triangles": 692,
+      "watertight": true,
+      "extent_m": [
+        0.9199999570846558,
+        0.6417818665504456,
+        0.2200000733137131
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp12_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_link_6_t.stl",
+      "sha256": "45848ec278f7d789cdcbebd578e02abe227ac76073a520cacc8f196bb06a1582",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/package.xml",
+      "attribution": "Eric Marcil",
+      "triangles": 1124,
+      "watertight": true,
+      "extent_m": [
+        0.0059999823570251465,
+        0.06200000271201134,
+        0.06200003623962402
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp110_base",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/base_link.stl",
+      "sha256": "5dfe2b6286eeaf9d5c9eaeb1b479e3afb4567e62a70b60a5e88f5b5636fd1342",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/package.xml",
+      "attribution": "Christian Juelg",
+      "triangles": 1222,
+      "watertight": false,
+      "extent_m": [
+        0.6655000746250153,
+        0.4650000184774399,
+        0.25900001317292265
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_ar2010_base",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/base_link.stl",
+      "sha256": "a45502cd0e7556af8c2faa3978856fe00ee72259bfa395aefe739db29d51553f",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/package.xml",
+      "attribution": "Alec Tiefenthal",
+      "triangles": 3497,
+      "watertight": false,
+      "extent_m": [
+        0.5478500574827194,
+        0.39552609622478485,
+        0.20819999277591705
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_crb15000_link1",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_crb15000_support/meshes/crb15000_5_95/visual/link_1.stl",
+      "sha256": "b492eba1bfd2bf89f74768d834dea242e0b254186d023b099a275a092d5e7ce7",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_crb15000_support/LICENSE",
+      "attribution": "G.A. vd. Hoorn (TU Delft Robotics Institute); Marco Palma (TU Vienna Institute of Art and Design)",
+      "triangles": 5068,
+      "watertight": false,
+      "extent_m": [
+        0.12725193053483963,
+        0.1969808116555214,
+        0.14008774608373642
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb1600_base",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb1600_support/meshes/irb1600/visual/base_link.stl",
+      "sha256": "a77b3aa83a74d148b78f976444015ef7d40f1f9efbf76398da60864a219526c7",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb1600_support/LICENSE",
+      "attribution": "Ahmed Abdelmawgoud (SwRI); Austin Deric (SwRI); Levi Armstrong (SwRI)",
+      "triangles": 1472,
+      "watertight": false,
+      "extent_m": [
+        0.6602622270584106,
+        0.48326829075813293,
+        0.17100000381469727
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb2600_wrist",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb2600_support/meshes/irb2600_12_165/visual/link_6.stl",
+      "sha256": "cca83fb5200d20a11edde06c822a2ddf7ee1c992b0c3965da61f9bee910ec0c3",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb2600_support/LICENSE",
+      "attribution": "Cody Bressler (SwRI); Jonathan Meyer (SwRI); Anouk Leunissen; Menno Sytsma; Levi Armstrong (SwRI)",
+      "triangles": 4410,
+      "watertight": true,
+      "extent_m": [
+        0.339999806880968,
+        0.6297767162322998,
+        0.6299996376037598
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb4400_link5",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_5.stl",
+      "sha256": "93ecb4bd38828a13f83093ca81a3285905401d93f05e6b2db86e48bf96d277e8",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/LICENSE",
+      "attribution": "Dan Solomon; Levi Armstrong (SwRI)",
+      "triangles": 824,
+      "watertight": true,
+      "extent_m": [
+        0.18949997425079346,
+        0.06650000065565109,
+        0.1532050371170044
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb52_wrist",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb52_support/meshes/irb52/visual/link_6.stl",
+      "sha256": "5b7bc1c84ba756a1a04e7ba5b3faea6ed11dcbd46aa81991702f5d1d21a0af23",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb52_support/LICENSE",
+      "attribution": "Michael Ripperger; Levi Armstrong (SwRI)",
+      "triangles": 1752,
+      "watertight": true,
+      "extent_m": [
+        0.06499999523162847,
+        0.04996823891997337,
+        0.049990177154541016
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb6640_wrist",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_6.stl",
+      "sha256": "4c051301df04b87fdaedd083d15f094c8aab40606eba44ac68b0d64dd3f785a0",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/LICENSE",
+      "attribution": "Dan Solomon (SwRI); Levi Armstrong (SwRI)",
+      "triangles": 10000,
+      "watertight": true,
+      "extent_m": [
+        0.03700008342275396,
+        0.20000000298023224,
+        0.2034786492586136
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb6650s_base",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6650s_support/meshes/irb6650s/visual/base_link.stl",
+      "sha256": "179753e4f27e9ba5a3e5a76a395d09754884bbfb0159d5559974dfb21271c213",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6650s_support/LICENSE",
+      "attribution": "Michael Ripperger; Levi Armstrong (SwRI)",
+      "triangles": 2232,
+      "watertight": true,
+      "extent_m": [
+        1.1358836591243744,
+        0.7900000214576721,
+        0.3499999940395355
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "abb_irb7600_piston",
+      "source_repo": "ros-industrial/abb",
+      "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+      "url": "https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/meshes/irb7600/visual/balancer_piston.stl",
+      "sha256": "ae68adefbb34044a6434b908bba778e15d9391996a7c07c20f4b44bb67c361d7",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/LICENSE",
+      "attribution": "Michael Ripperger; Levi Armstrong (SwRI)",
+      "triangles": 1930,
+      "watertight": true,
+      "extent_m": [
+        0.9775478839874268,
+        0.445999993942678,
+        0.4684480130672455
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp8_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_6_t.stl",
+      "sha256": "96b447d0b63871ef6a3a77521e49a54e577b59c7ec59cadf6966e58260fbd0dc",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/package.xml",
+      "attribution": "Eric Marcil",
+      "triangles": 636,
+      "watertight": true,
+      "extent_m": [
+        0.012500017881393433,
+        0.05996318161487579,
+        0.06009465456008911
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_ar2010_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/link_6_t.stl",
+      "sha256": "ecd700ab1b91a99e8f2c4013062fc9c8e408f6fe4f76b4e646eb640a0a745481",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/package.xml",
+      "attribution": "Alec Tiefenthal",
+      "triangles": 1558,
+      "watertight": true,
+      "extent_m": [
+        0.12098102271556854,
+        0.12094283849000931,
+        0.025500017683953047
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp110_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/link_6_t.stl",
+      "sha256": "0c42c1fcd60af3a6e8fcab2edc2f7b92fe96198e6d16c07523bb905166c1d005",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/package.xml",
+      "attribution": "Christian Juelg",
+      "triangles": 4736,
+      "watertight": true,
+      "extent_m": [
+        0.021000027656555176,
+        0.14250002056360245,
+        0.14499998092651367
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp180_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/link_6_t.stl",
+      "sha256": "a55a4c6eea4ddf4253fab1bee3cc2469e1fa0143a8c10d5dcea1bbb69e921e02",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/package.xml",
+      "attribution": "Jakub Marsik; Alec Tiefenthal",
+      "triangles": 4004,
+      "watertight": false,
+      "extent_m": [
+        0.025500059127807617,
+        0.15993276983499527,
+        0.1599595546722412
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp200r_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp200r_support/meshes/gp200r/visual/link_6_t.stl",
+      "sha256": "7f5d747bcaa0f5e9a164cf60e3f4393556720b5c5b8449f501ec3901a7734139",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp200r_support/package.xml",
+      "attribution": "Dylan Rolleigh; Akash Jinandra (Bastian Solutions)",
+      "triangles": 2850,
+      "watertight": true,
+      "extent_m": [
+        0.030028451435555326,
+        0.1864575818181038,
+        0.1871093213558197
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp50_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/meshes/gp50/visual/link_6_t.stl",
+      "sha256": "dc841aa7fdad89f43587e2ad6e6ad49cc0cd3ca0c7068cee1a29b30feee472e3",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/package.xml",
+      "attribution": "Eric Marcil",
+      "triangles": 1188,
+      "watertight": true,
+      "extent_m": [
+        0.01654648780822754,
+        0.10710814595222473,
+        0.11212050914764404
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_d500_link2",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_motopos_d500_support/meshes/motopos_d500/visual/link_2.stl",
+      "sha256": "ef8947f40d99ac3eb752cc71c709c51e5aa0d5759bc69674e8922290536c52ff",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_motopos_d500_support/package.xml",
+      "attribution": "Thomas Lehmann",
+      "triangles": 4936,
+      "watertight": true,
+      "extent_m": [
+        0.49999578297138214,
+        0.4999999850988388,
+        0.16676823736634105
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_sda10f_wrist",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_sda10f_support/meshes/sda10f/visual/link_t.stl",
+      "sha256": "5c1314b38605e859988455e7bc9d529d343f9a2eefe9356f6094b2df23d62915",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_sda10f_support/package.xml",
+      "attribution": "Amrith Ganesh; Daniel Ordonez; Thiago de Freitas; Shaun Edwards",
+      "triangles": 1074,
+      "watertight": true,
+      "extent_m": [
+        0.08000000193715096,
+        0.07993519306182861,
+        0.01370006799697876
+      ],
+      "unit": "m"
+    },
+    {
+      "name": "motoman_gp12_base",
+      "source_repo": "ros-industrial/motoman",
+      "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+      "url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_base_link.stl",
+      "sha256": "db524d029ddf112457a13a4bfb8ecb679c73e847136503068262b0f350fb2d18",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/ros-industrial/motoman/blob/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/package.xml",
+      "attribution": "Eric Marcil",
+      "triangles": 9230,
+      "watertight": true,
+      "extent_m": [
+        0.43840038776397705,
+        0.3030019551515579,
+        0.1745001287687984
+      ],
+      "unit": "m"
+    }
+  ],
+  "nist": {
+    "archive_url": "https://www.nist.gov/document/nist-pmi-step-files",
+    "archive_sha256": "8fa78429e6d8d9b0d7681d223b6aa9ec98c3772185c55b1a0e3679b21c181911",
+    "license_page": "https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0",
+    "cases": [
+      {
+        "name": "nist_ctc_01_asme1_rd",
+        "source_zip_path": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp",
+        "source_url": "https://www.nist.gov/document/nist-pmi-step-files",
+        "source_sha256": "e081d518484d5c708c6729353237f94a7d97da2b74a10d60d4c0d146d67a5855",
+        "stl_sha256": "13e21f6ee4f92e01269d74d9ef512d3b3412c25ca5529794c634df047548801a",
+        "triangles": 9768,
+        "watertight": false,
+        "unit": "mm",
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15,
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 139,
+          "num_edges": 468,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 2,
+          "volume_mm3": 14642823.557384422,
+          "surface_area_mm2": 807968.5577546859,
+          "bbox_mm": [
+            -590.0,
+            -325.0,
+            -100.0000001,
+            580.0,
+            325.00000000000006,
+            50.00000000000004
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 80,
+            "GeomAbs_Cylinder": 57,
+            "GeomAbs_Cone": 2
+          },
+          "triangular_planar_faces": 0
+        }
+      },
+      {
+        "name": "nist_ctc_02_asme1_rc",
+        "source_zip_path": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_02_asme1_rc.stp",
+        "source_url": "https://www.nist.gov/document/nist-pmi-step-files",
+        "source_sha256": "e6df6d0ed68fd8a91bd3f8360c7047f2af3d61068b89050d84423fe8ddb93bcf",
+        "stl_sha256": "723e1fe319ea3a73d70b92e2e944cfb344617251b04cb7c1abaca819f6daaa9a",
+        "triangles": 173224,
+        "watertight": false,
+        "unit": "mm",
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15,
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": false,
+          "num_faces": 664,
+          "num_edges": 1647,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 2,
+          "loose_faces": 1,
+          "invalid_faces": 0,
+          "free_edges": 4,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 148,
+          "volume_mm3": 47100535.49281981,
+          "surface_area_mm2": 2486260.0067521273,
+          "bbox_mm": [
+            -340.0000001,
+            -40.000000100000015,
+            -360.00000000000233,
+            340.0000001,
+            820.0000001,
+            40.00000010000219
+          ],
+          "analytic_area_ratio": 0.9744247759931951,
+          "surface_types": {
+            "GeomAbs_Plane": 130,
+            "GeomAbs_Cylinder": 318,
+            "GeomAbs_Cone": 158,
+            "GeomAbs_BSplineSurface": 34,
+            "GeomAbs_Sphere": 24
+          },
+          "triangular_planar_faces": 0
+        }
+      },
+      {
+        "name": "nist_ctc_04_asme1_rd",
+        "source_zip_path": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp",
+        "source_url": "https://www.nist.gov/document/nist-pmi-step-files",
+        "source_sha256": "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a",
+        "stl_sha256": "b51536e7076475a603a285bbea30cd76a9d5537799fb1a3edb63d702488b0e34",
+        "triangles": 86938,
+        "watertight": false,
+        "unit": "mm",
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15,
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": false,
+          "num_faces": 518,
+          "num_edges": 1272,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 2,
+          "loose_faces": 1,
+          "invalid_faces": 0,
+          "free_edges": 2,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 66,
+          "volume_mm3": 17519087.703822747,
+          "surface_area_mm2": 1024011.8364119567,
+          "bbox_mm": [
+            -250.0,
+            -7.1054273576e-15,
+            -100.60393307795158,
+            250.0,
+            780.0,
+            30.000000000096417
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Cone": 116,
+            "GeomAbs_Cylinder": 238,
+            "GeomAbs_Plane": 113,
+            "GeomAbs_Torus": 29,
+            "GeomAbs_Sphere": 22
+          },
+          "triangular_planar_faces": 4
+        }
+      },
+      {
+        "name": "nist_ftc_10_asme1_rb",
+        "source_zip_path": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_10_asme1_rb.stp",
+        "source_url": "https://www.nist.gov/document/nist-pmi-step-files",
+        "source_sha256": "2bd726f9fe86aeb96ab517ce876e5696e7951310df5c4fbca36276d65879067b",
+        "stl_sha256": "69ad6f525353671b06b2e20af8c880a285601d64be288caa2031f53693ad1108",
+        "triangles": 65564,
+        "watertight": false,
+        "unit": "mm",
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15,
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 214,
+          "num_edges": 503,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 8,
+          "volume_mm3": 188318.0666989932,
+          "surface_area_mm2": 48531.23308221566,
+          "bbox_mm": [
+            -79.00000010000001,
+            -1e-07,
+            -37.500000099999994,
+            79.00000000000001,
+            31.0000001,
+            37.50000010000001
+          ],
+          "analytic_area_ratio": 0.9995709580468556,
+          "surface_types": {
+            "GeomAbs_Cylinder": 103,
+            "GeomAbs_Torus": 39,
+            "GeomAbs_Plane": 53,
+            "GeomAbs_Sphere": 10,
+            "GeomAbs_Cone": 8,
+            "GeomAbs_BSplineSurface": 1
+          },
+          "triangular_planar_faces": 0
+        }
+      }
+    ]
+  },
+  "nist_industry": {
+    "description": "NIST Engineering Design Model Repository: five actual archived CMU metric CAD components, not reconstructed approximations. Native STEP explicit SI millimeters. Published public domain by NIST.",
+    "source_repo": "https://github.com/usnistgov/engineering-design-models",
+    "revision": "dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a",
+    "rights_url": "https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/README.md",
+    "tessellation_backend": "OCP 8.0.1.2.0",
+    "cases": [
+      {
+        "name": "nist_cmu_10mm_combination_wrench",
+        "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/10mm_combination_wrench.hh.sat.stp",
+        "source_sha256": "d73dd340ffb59ccd6f1f358d6f3462762aed3ac4662ff41e8620fd040151bb7b",
+        "stl_sha256": "f82ed419d7992c0f3436d35481ecdcca1227e50aa403ab14f30816ff3abc07cc",
+        "triangles": 552,
+        "watertight": true,
+        "unit": "mm",
+        "source_unit_evidence": [
+          "#559=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+          "#560=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));",
+          "#561=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());"
+        ],
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 20,
+          "num_edges": 54,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 4064.1962624124167,
+          "surface_area_mm2": 3734.1693137667517,
+          "bbox_mm": [
+            -10.000000000000002,
+            -118.6602540378443,
+            -3.0,
+            10.0,
+            10.0,
+            0.0
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 13,
+            "GeomAbs_Cylinder": 7
+          },
+          "triangular_planar_faces": 0
+        },
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15
+      },
+      {
+        "name": "nist_cmu_5mm_allen_wrench",
+        "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_allen_wrench.hh.sat.stp",
+        "source_sha256": "0deaafcb1abab676c563c746854bcb33ecff70bf64362a5ba4ec62313263d887",
+        "stl_sha256": "5658594a9354cb146d99ce98303747f7d027b52d1e014fd556677a32a93c50a0",
+        "triangles": 460,
+        "watertight": true,
+        "unit": "mm",
+        "source_unit_evidence": [
+          "#514=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+          "#515=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));",
+          "#516=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());"
+        ],
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 20,
+          "num_edges": 42,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 2636.637212542009,
+          "surface_area_mm2": 2152.6103433806284,
+          "bbox_mm": [
+            -3.7209200021361526,
+            -2.58493941422821e-26,
+            -100.00000000041109,
+            2.0525800000000087,
+            30.00000000148,
+            1.47997680777223e-09
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 14,
+            "GeomAbs_Cone": 4,
+            "GeomAbs_Cylinder": 2
+          },
+          "triangular_planar_faces": 0
+        },
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15
+      },
+      {
+        "name": "nist_cmu_base",
+        "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/base.hh.sat.stp",
+        "source_sha256": "3e9a82b1d8642c0696526c80d1165cecf0efde59322d1fac89321cfb8348ba4a",
+        "stl_sha256": "b171f73a8ba9fe47440b100c2e070d7c40129785c794fa1a080a7600fc432c4c",
+        "triangles": 728,
+        "watertight": true,
+        "unit": "mm",
+        "source_unit_evidence": [
+          "#594=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+          "#595=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));",
+          "#596=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());"
+        ],
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 19,
+          "num_edges": 52,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 1494.3362941491953,
+          "surface_area_mm2": 1569.3982237577,
+          "bbox_mm": [
+            -0.3067999999999991,
+            -2.4407,
+            2.5,
+            24.6932,
+            17.5593,
+            7.5
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 15,
+            "GeomAbs_Cylinder": 4
+          },
+          "triangular_planar_faces": 0
+        },
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15
+      },
+      {
+        "name": "nist_cmu_gimble_ring",
+        "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/gimble-ring.hh.sat.stp",
+        "source_sha256": "b23311cbf3f5d6c515ba7e9d8c48e0de932130872e4b875e642a9e7da4d983fd",
+        "stl_sha256": "7937252cd2b6ff1f9a4215bf9027e48c423435f3a76807ad4a0ee3637543881a",
+        "triangles": 9432,
+        "watertight": true,
+        "unit": "mm",
+        "source_unit_evidence": [
+          "#1142=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+          "#1143=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));",
+          "#1144=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());"
+        ],
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 40,
+          "num_edges": 104,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 1636.4857107003577,
+          "surface_area_mm2": 1620.8501685000492,
+          "bbox_mm": [
+            1.9640000000000004,
+            -0.4199000000000007,
+            4.999999999999999,
+            21.964,
+            15.5801,
+            25.5393920141695
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Cylinder": 12,
+            "GeomAbs_Plane": 14,
+            "GeomAbs_Torus": 8,
+            "GeomAbs_Sphere": 6
+          },
+          "triangular_planar_faces": 0
+        },
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15
+      },
+      {
+        "name": "nist_cmu_lens_housing",
+        "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/lens-housing.hh.sat.stp",
+        "source_sha256": "059e951e1d20da6e93ac372fa0fb4faf8ecccdae8ce67c700dfddb7c78e53395",
+        "stl_sha256": "37367019f467fe33b7ac4a1e6d55cdace2c07a22dde6b7ee0a486f3a83d31940",
+        "triangles": 23912,
+        "watertight": true,
+        "unit": "mm",
+        "source_unit_evidence": [
+          "#1591=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+          "#1592=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));",
+          "#1593=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());"
+        ],
+        "ground_truth": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 53,
+          "num_edges": 141,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 48.809001441664364,
+          "surface_area_mm2": 391.71078302235424,
+          "bbox_mm": [
+            9.213999900000001,
+            1.5462600960129582,
+            12.3689999,
+            14.7140001,
+            13.5801,
+            17.8690001
+          ],
+          "analytic_area_ratio": 0.9837320399127784,
+          "surface_types": {
+            "GeomAbs_Plane": 7,
+            "GeomAbs_Torus": 16,
+            "GeomAbs_Cone": 8,
+            "GeomAbs_Cylinder": 20,
+            "GeomAbs_BSplineSurface": 2
+          },
+          "triangular_planar_faces": 0
+        },
+        "deflection_mm": 0.02,
+        "angular_deflection_rad": 0.15
+      }
+    ]
+  }
+}

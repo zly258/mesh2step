@@ -271,6 +271,13 @@ def export_qa_report_html(
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # Top acceptance badges
+    delivery = report.delivery_audit
+    grade = report.quality_grade
+    grade_cls = "badge-pass" if grade in ("A", "B") else "badge-warn" if grade == "C" else "badge-fail"
+    measurements = delivery.get("deviation", {})
+    delivery_summary = html.escape(str({k: delivery.get(k) for k in ("num_solids", "num_shells", "free_edges", "faces_outside_solids", "standalone_faces", "invalid_faces")}))
+    reasons = html.escape("; ".join(delivery.get("quality_reasons", [])))
+    deviation_summary = html.escape(str({k: measurements.get(k) for k in ("mesh_to_step", "step_to_mesh", "bbox_max_difference_mm", "volume_relative_difference")}))
     brep_badge_cls = "badge-pass" if report.brep_valid else "badge-fail"
     brep_badge_txt = "BRepCheck 合法 · PASS" if report.brep_valid else "BRepCheck 异常 · FAIL"
 
@@ -467,10 +474,11 @@ def export_qa_report_html(
         <span>生成时间: <strong>{now_str}</strong></span>
       </div>
       <div class="badges">
+        <span class="badge {grade_cls}">STEP 交付等级: {html.escape(grade)}</span>
         <span class="badge {brep_badge_cls}">{brep_badge_txt}</span>
         <span class="badge {solid_badge_cls}">{solid_badge_txt}</span>
-        <span class="badge {fit_rms_cls}">拟合 RMS: {report.fit_rms_mm:.4f} mm</span>
-        <span class="badge {brep_rms_cls}">实体 RMS: {report.brep_rms_mm:.4f} mm</span>
+        <span class="badge {fit_rms_cls}">解析区域拟合 RMS: {report.fit_rms_mm:.4f} mm （面积覆盖 {report.analytic_fit_area_ratio:.1%}）</span>
+        <span class="badge {brep_rms_cls}">重建过程 RMS: {report.brep_rms_mm:.4f} mm</span>
         <span class="badge badge-info">耗时: {report.elapsed_sec:.2f} s</span>
       </div>
     </header>
@@ -486,14 +494,17 @@ def export_qa_report_html(
         <span>分割区域数: <strong>{report.num_regions}</strong></span>
         <span>实体体积: <strong>{report.volume_mm3:,.2f} mm³</strong></span>
         <span>最大拟合偏差: <strong>{report.fit_max_mm:.4f} mm</strong></span>
-        <span>最大实体偏差: <strong>{report.brep_max_mm:.4f} mm</strong></span>
+        <span>重建过程最大偏差: <strong>{report.brep_max_mm:.4f} mm</strong></span>
         <span>重建圆角: <strong>{report.fillets_rebuilt}</strong></span>
         <span>自由曲面: <strong>{report.freeform_faces}</strong></span>
       </div>
     </section>
 
     <section class="card">
-      <h2>顶点偏差分布与累计误差分位曲线</h2>
+      <h2>最终 STEP 独立回读</h2>
+      <p>{delivery_summary}</p><p>{reasons}</p>
+      <p>双向抽样偏差（非连续 Hausdorff 或制造认证）：{deviation_summary}</p>
+      <h2>拟合顶点偏差分布与累计误差分位曲线</h2>
       <div class="chart-wrap">
         <img src="data:image/png;base64,{chart_b64}" alt="Vertex Deviation Histogram and CDF" />
       </div>

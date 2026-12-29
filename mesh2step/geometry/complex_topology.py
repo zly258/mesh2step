@@ -252,6 +252,10 @@ def split_tangent_plane_cylinder_regions(
 
     for reg in regions:
         f_indices = reg.face_indices
+        if len(f_indices)>max(1000,int(cfg.max_speculative_region_faces)):
+            # Avoid allocating a Python graph for a giant unresolved
+            # terrain/scan surface. The main analytic fit still runs.
+            continue
         if len(f_indices) < 4:
             continue
 
@@ -569,8 +573,8 @@ def fit_2d_ellipse_check(
 
     theta_sorted = np.sort(theta)
     gaps = np.diff(np.concatenate([theta_sorted, [theta_sorted[0] + 2.0 * np.pi]]))
-    max_gap = float(np.max(gaps))
-    if max_gap > np.deg2rad(60.0):
+    from ..reconstructors.analytic_faces import _is_full_revolution, _single_ordered_winding
+    if not _is_full_revolution(gaps) or not _single_ordered_winding(theta):
         return False, np.zeros(2, dtype=np.float64), 0.0, 0.0, 0.0
 
     return True, center_2d, major_r, minor_r, angle_rad
@@ -1320,11 +1324,232 @@ def _compound_split_acceptable(
     )
 
 
+def _try_split_analytic_patches(mesh: MeshData, region: FaceRegion, cfg: PipelineConfig):
+    """Bounded, deterministic local analytic hypotheses for compound blends.
+
+    Grow small graph neighbourhoods, validate a primitive over the whole
+    region's source vertices and face normals, then peel connected support.
+    Keep every remaining triangle as a residual group for the outer gate.
+    """
+    from dataclasses import replace
+    from .segmentation import extract_boundary_loops
+    from ..reconstructors.analytic_faces import _project_points_onto_fit_vec
+
+    fids=np.asarray(region.face_indices,dtype=np.int64)
+    if len(fids)<100 or len(fids)>40000:return None
+    dense=len(fids)>6000
+    ctr=mesh.face_centroids[fids]
+    raw_normals=mesh.face_normals[fids]
+    areas=mesh.face_areas[fids]
+    if dense:
+        lookup=np.full(len(mesh.faces),-1,dtype=np.int64)
+        lookup[fids]=np.arange(len(fids))
+        links=lookup[mesh.face_adjacency]
+        links=links[np.all(links>=0,axis=1)]
+        adj=[[] for _ in range(len(fids))]
+        for a,b in links:
+            adj[int(a)].append(int(b));adj[int(b)].append(int(a))
+    else:
+        lookup={int(f):i for i,f in enumerate(fids)}
+        graph=_build_face_graph(mesh)
+        adj=[[lookup[n] for n,_,_ in graph[int(f)] if n in lookup] for f in fids]
+    vids=np.unique(mesh.faces[fids])
+    compact=np.searchsorted(vids,mesh.faces[fids])
+    vertices=mesh.vertices[vids]
+    tol=max(.001,min(.005 if dense else .02,cfg.rms_threshold_mm*(.1 if dense else .4)))
+    local_cfg=replace(cfg,rms_threshold_mm=tol,plane_preference_rms_mm=min(.003,tol*.2))
+    seeds=[int(np.argmax(areas))]
+    # Include normal direction in dense CAD seed diversity. Each local
+    # hypothesis is still projected onto all source vertices and normals.
+    features=np.hstack((ctr,raw_normals*max(.1,mesh.bbox_diag*.15))) if dense else ctr
+    nearest=np.sum((features-features[seeds[0]])**2,axis=1)
+    for _ in range(31 if dense else 15):
+        i=int(np.argmax(nearest))
+        if nearest[i]<1e-12:break
+        seeds.append(i);nearest=np.minimum(nearest,np.sum((features-features[i])**2,axis=1))
+    hypotheses=[]
+    for seed in seeds:
+        seen={seed};queue=deque([seed]);neigh=[]
+        while queue and len(neigh)<(400 if dense else 100):
+            i=queue.popleft();neigh.append(i)
+            for j in adj[i]:
+                if j not in seen:seen.add(j);queue.append(j)
+        if len(neigh)<24:continue
+        part=fids[neigh]
+        w=mesh.face_areas[part]
+        n=(mesh.face_normals[part]*w[:,None]).sum(axis=0)
+        nr=np.linalg.norm(n)
+        r=FaceRegion(-1,part,float(w.sum()),n/max(nr,1e-12),extract_boundary_loops(mesh,part))
+        try:fit=fit_region_primitive(mesh,r,local_cfg)
+        except Exception:continue
+        if fit.max_error>tol or fit.params.get("normal_rms_deg",99.)>5.5 or fit.ptype==PrimitiveType.FREEFORM:
+            continue
+        projected=_project_points_onto_fit_vec(vertices,fit)
+        vd=np.linalg.norm(vertices-projected,axis=1)
+        # Surface normals must match at the source triangle centres; a
+        # shape happening to intersect the sampled vertices is insufficient.
+        p=fit.params
+        if fit.ptype==PrimitiveType.PLANE:
+            ns=np.broadcast_to(p["normal"],ctr.shape)
+        elif fit.ptype==PrimitiveType.SPHERE:
+            ns=ctr-p["center"]
+        else:
+            axis=np.asarray(p["axis"])
+            origin=np.asarray(p["center"] if fit.ptype==PrimitiveType.TORUS else p["origin"])
+            d=ctr-origin;h=d@axis;rad=d-h[:,None]*axis
+            unit=rad/np.maximum(np.linalg.norm(rad,axis=1)[:,None],1e-12)
+            if fit.ptype==PrimitiveType.CYLINDER:ns=unit
+            elif fit.ptype==PrimitiveType.CONE:ns=unit*np.cos(p["half_angle"])-axis*np.sin(p["half_angle"])
+            elif fit.ptype==PrimitiveType.TORUS:ns=rad-p["major_radius"]*unit+h[:,None]*axis
+            else:continue
+        ns=ns/np.maximum(np.linalg.norm(ns,axis=1)[:,None],1e-12)
+        matched=(vd[compact].max(axis=1)<=tol)&(np.abs(np.einsum("ij,ij->i",ns,raw_normals))>=np.cos(np.deg2rad(6.)))
+        if np.count_nonzero(matched)>=24:
+            hypotheses.append(matched)
+    if not hypotheses:return None
+    remaining=np.ones(len(fids),dtype=bool);sub=[]
+    def components(mask):
+        if dense:
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            ids=np.flatnonzero(mask)
+            if not len(ids):return []
+            remap=np.full(len(mask),-1,dtype=np.int64);remap[ids]=np.arange(len(ids))
+            local=remap[links]
+            local=local[np.all(local>=0,axis=1)]
+            graph=coo_matrix((np.ones(len(local),dtype=np.int8),(local[:,0],local[:,1])),
+                             shape=(len(ids),len(ids))).tocsr()
+            n,labels=connected_components(graph,directed=False)
+            return [ids[labels==i] for i in range(n)]
+        seen=np.zeros(len(mask),dtype=bool);result=[]
+        for seed in np.flatnonzero(mask):
+            if seen[seed]:continue
+            q=[int(seed)];seen[seed]=True;component=[]
+            while q:
+                i=q.pop();component.append(i)
+                for j in adj[i]:
+                    if mask[j] and not seen[j]:seen[j]=True;q.append(j)
+            result.append(np.asarray(component,dtype=np.int64))
+        return result
+    while len(sub)<12:
+        best=None;score=0.
+        for hypothesis in hypotheses:
+            for comp in components(hypothesis&remaining):
+                area=float(areas[comp].sum())
+                if len(comp)>=24 and area>score:
+                    best=comp;score=area
+        if best is None or score<region.area*.025:break
+        remaining[best]=False;sub.append(fids[best])
+    if len(sub)<2:return None
+    for comp in components(remaining):
+        sub.append(fids[comp])
+    return sub if len(sub)<=24 else None
+
+
+def _partition_covers_region(source_faces, sub_groups) -> bool:
+    """Every original triangle must occur exactly once in the proposed split."""
+    if sub_groups is None or len(sub_groups) < 2 or any(len(g) == 0 for g in sub_groups):
+        return False
+    source = np.asarray(source_faces, dtype=np.int64)
+    merged = np.concatenate([np.asarray(g, dtype=np.int64) for g in sub_groups])
+    return (len(merged) == len(source) and len(np.unique(source)) == len(source)
+            and np.array_equal(np.sort(merged), np.sort(source)))
+
+
+def _split_touching_torus_charts(mesh, region, fit, cfg):
+    """Partition an exact torus into connected source charts at touching trim vertices.
+
+    A CAD face cannot safely contain multiple inner wires touching at a
+    vertex. Partition the original triangles, rather than fill or delete
+    the touching holes. All charts retain the same fitted analytic torus;
+    their new interfaces follow actual mesh edges and are never fabricated.
+    """
+    if (fit.ptype!=PrimitiveType.TORUS or len(region.boundary_loops)<3 or
+            fit.max_error>max(1e-7,min(.005,cfg.rms_threshold_mm*.1))):
+        return None
+    p=fit.params
+    R,r=float(p["major_radius"]),float(p["minor_radius"])
+    if R<=r:return None
+    loops=[set(map(int,l)) for l in region.boundary_loops]
+    touching=set()
+    for i,a in enumerate(loops):
+        for b in loops[i+1:]:touching.update(a&b)
+    if not 2<=len(touching)<=12:return None
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from .segmentation import extract_boundary_loops
+    from copy import deepcopy
+
+    x,y,z=_orthonormal_axes(p["axis"]);center=p["center"]
+    fids=np.asarray(region.face_indices,dtype=np.int64)
+    tris=mesh.faces[fids]
+    verts=np.asarray(mesh.vertices,dtype=float)
+    rel=verts-center
+    rx,ry=rel@x,rel@y
+    u=np.mod(np.arctan2(ry,rx),2*np.pi)
+    v=np.mod(np.arctan2(rel@z,np.hypot(rx,ry)-R),2*np.pi)
+    used_vertices=np.unique(tris)
+    vs=np.sort(v[used_vertices])
+    gaps=np.diff(np.r_[vs,vs[0]+2*np.pi]);kk=int(np.argmax(gaps))
+    v_start=float(vs[(kk+1)%len(vs)]);v_width=2*np.pi-float(gaps[kk])
+    # The source may have a full minor wrap, in which case no bounded
+    # cross-cut can be proven and this specialization declines.
+    if not .01<v_width<2*np.pi-.15:return None
+    v_chart=np.mod(v-v_start,2*np.pi)
+    v_chart=np.where(v_chart>2*np.pi-1e-5,0.,v_chart)
+    shared_v=v_chart[list(touching)]
+    v_cut=float(np.median(shared_v))
+    if not .1*v_width<v_cut<.9*v_width:return None
+    if np.ptp(shared_v)>.15*v_width:return None
+    # Cut through the touching-hole chain in the minor angle. Assign
+    # whole source triangles by their chart centroids, keeping the true
+    # jagged shared boundary rather than making a synthetic planar cut.
+    assignments=(v_chart[tris].mean(axis=1)>v_cut).astype(np.int64)
+    result=[]
+    for k in range(2):
+        members=fids[assignments==k]
+        if len(members)==0:return None
+        local=np.full(len(mesh.faces),-1,dtype=np.int64)
+        local[members]=np.arange(len(members))
+        adj=local[mesh.face_adjacency]
+        adj=adj[(adj>=0).all(axis=1)]
+        graph=coo_matrix((np.ones(len(adj),dtype=np.int8),(adj[:,0],adj[:,1])),
+                         shape=(len(members),len(members)))
+        n,cc=connected_components(graph,directed=False)
+        for comp in range(n):
+            ids=np.sort(members[cc==comp])
+            if len(ids)<2:return None
+            boundaries=extract_boundary_loops(mesh,ids)
+            if not boundaries:return None
+            bi=[set(map(int,l)) for l in boundaries]
+            if any(a&b for i,a in enumerate(bi) for b in bi[i+1:]):return None
+            # Each resulting periodic band must have exactly two winding
+            # contours, which the analytic ordered-band builder supports.
+            if len(boundaries)!=2:return None
+            for loop in boundaries:
+                a=u[loop]
+                delta=np.arctan2(np.sin(np.roll(a,-1)-a),np.cos(np.roll(a,-1)-a))
+                if abs(abs(delta.sum())-2*np.pi)>1e-3:return None
+            areas=mesh.face_areas[ids]
+            normal=(mesh.face_normals[ids]*areas[:,None]).sum(axis=0)
+            norm=float(np.linalg.norm(normal))
+            sub=FaceRegion(-1,ids,float(areas.sum()),normal/max(norm,1e-12),
+                           boundaries,set())
+            sf=deepcopy(fit)
+            sf.region_id=-1
+            sf.params["source_touching_torus_chart"]=True
+            result.append((sub,sf))
+    if not 2<=len(result)<=8 or not _partition_covers_region(fids,[x[0].face_indices for x in result]):
+        return None
+    return result
+
+
 def split_compound_curved_regions(
     mesh: MeshData,
     regions: list[FaceRegion],
     fits: dict[int, PrimitiveFit],
     cfg: PipelineConfig,
+    profile_only: bool = False,
 ) -> tuple[list[FaceRegion], dict[int, PrimitiveFit], dict[int, set[int]]]:
     """Detect high-RMS compound curved regions (coaxial cylinder+cone or intersecting cylinders) and split them."""
     from ..geometry.fitting import fit_region_primitive
@@ -1336,13 +1561,77 @@ def split_compound_curved_regions(
 
     for reg in regions:
         fit = fits[reg.region_id]
+        if fit.ptype == PrimitiveType.TORUS and len(reg.boundary_loops)>2:
+            charts=_split_touching_torus_charts(mesh,reg,fit,cfg)
+            if charts is not None:
+                for sr,sf in charts:
+                    out_regions.append(sr)
+                    out_fits[id(sr)]=sf
+                any_split=True
+                continue
+        if len(reg.face_indices)>max(1000,int(cfg.max_speculative_region_faces)):
+            out_regions.append(reg);out_fits[id(reg)]=fit
+            continue
         # Only inspect regions that failed analytic fitting and have enough faces
-        if fit.rms_error <= cfg.rms_threshold_mm * 1.5 or len(reg.face_indices) < 24:
+        # Tiny curved parts can have a compound fit whose RMS looks
+        # acceptable (e.g. a 0.25 mm fillet) while the worst vertex fails.
+        inspect_small = (mesh.bbox_diag <= 30.0 and len(reg.face_indices)>=100
+                         and fit.max_error>cfg.rms_threshold_mm
+                         and fit.rms_error>cfg.rms_threshold_mm*.35)
+        inspect_dense = (profile_only and len(reg.face_indices)>=3000
+                         and fit.params.get("normal_rms_deg",0)>5.5)
+        # Dense, small source CAD blends may have near-tangent adjacent
+        # exact tori/cylinders. The single-fit error can look modest even
+        # when the actual surfaces differ. Permit bounded source-analytic
+        # hypotheses; the existing complete-partition/analytic-area/RMS
+        # gate remains unchanged.
+        inspect_precision_compound=(6000<len(reg.face_indices)<=40000 and
+            mesh.bbox_diag<=100. and fit.ptype==PrimitiveType.FREEFORM
+            and fit.max_error>cfg.rms_threshold_mm)
+        if (fit.rms_error <= cfg.rms_threshold_mm * 1.5 and not inspect_small and not inspect_dense
+            and not inspect_precision_compound) or len(reg.face_indices) < 24:
             out_regions.append(reg)
             out_fits[reg.region_id] = fit
             continue
 
         orig_rms = float(fit.rms_error)
+        if profile_only:
+            # A dense CAD surface may contain many tiny planar fragments,
+            # but a large measured revolution region still deserves the
+            # bounded exact-profile strategy. No generic local splitting.
+            profile=None
+            if len(reg.face_indices)>=3000:
+                from .revolution_profile import split_revolution_profile
+                profile=split_revolution_profile(mesh,reg,fits,cfg)
+            if profile is not None:
+                for sr,sf in profile:
+                    out_regions.append(sr);out_fits[id(sr)]=sf
+                any_split=True
+            else:
+                out_regions.append(reg);out_fits[id(reg)]=fit
+            continue
+        if fit.ptype == PrimitiveType.FREEFORM and len(reg.boundary_loops) == 2:
+            from ..reconstructors.helical_pipe import is_source_supported_full_helix
+            if is_source_supported_full_helix(reg,mesh,cfg.rms_threshold_mm):
+                # A source-supported complete helix is a sweep, not a
+                # collection of accidental local cylinder/torus fits.
+                out_regions.append(reg)
+                out_fits[id(reg)] = fit
+                continue
+        # The exact compact radial profile is a stronger source hypothesis
+        # than local fragment fitting. Try it first only on large strongly
+        # mismatched regions, after the dedicated helix certificate. A
+        # failed attempt does not weaken any subsequent recovery gate.
+        profile_attempted=False
+        if len(reg.face_indices)>=15000 and orig_rms>3*cfg.rms_threshold_mm:
+            from .revolution_profile import split_revolution_profile
+            profile_attempted=True
+            profile=split_revolution_profile(mesh,reg,fits,cfg)
+            if profile is not None:
+                for sr,sf in profile:
+                    out_regions.append(sr);out_fits[id(sr)]=sf
+                any_split=True
+                continue
         # Never shatter a 2-loop smooth torus elbow or swept pipe (let dedicated torus_elbow/swept reconstructor handle it)
         # Try every strategy and keep the first whose sub-fits pass acceptance:
         # an early strategy returning groups must not block a later, correct one
@@ -1350,10 +1639,12 @@ def split_compound_curved_regions(
         strategies = [_try_split_coaxial_bands]
         if len(reg.boundary_loops) != 2:
             strategies += [_try_split_intersecting_cylinders, _try_split_cylinder_and_caps]
+        if (orig_rms >= max(.15, cfg.rms_threshold_mm * 3) or inspect_small or inspect_precision_compound) and len(reg.face_indices) >= 100:
+            strategies.append(_try_split_analytic_patches)
         accepted = False
         for strategy in strategies:
             sub_groups = strategy(mesh, reg, cfg)
-            if sub_groups is None or len(sub_groups) < 2:
+            if not _partition_covers_region(reg.face_indices, sub_groups):
                 continue
             cand_regs: list[FaceRegion] = []
             cand_fits: list[PrimitiveFit] = []
@@ -1401,6 +1692,15 @@ def split_compound_curved_regions(
             if accepted:
                 break
 
+        if not accepted and not profile_attempted and len(reg.face_indices)>=300:
+            from .revolution_profile import split_revolution_profile
+            profile = split_revolution_profile(mesh, reg, fits, cfg)
+            if profile is not None:
+                for sr, sf in profile:
+                    out_regions.append(sr)
+                    out_fits[id(sr)] = sf
+                accepted = True
+                any_split = True
         if not accepted:
             out_regions.append(reg)
             out_fits[id(reg)] = fit

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..core.occ_compat import (
     BRepCheck_Analyzer,
+    as_face, as_shell, as_edge, as_wire,
     IFSelect_RetDone,
     STEPControl_AsIs,
     STEPControl_Writer,
@@ -23,8 +24,6 @@ def _sanitize_shape_for_step(shape: TopoDS_Shape) -> TopoDS_Shape:
     from OCP.BRep import BRep_Builder
     from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shell
     from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_FACE
-    as_face = TopoDS.Face
-    as_shell = TopoDS.Shell
 
     # V8.6: If the shape (Solid, Shell, or Compound of Solids/Shells/Faces) is already 100% BRepCheck-valid,
     # return it untouched so ZERO free faces or sub-solids are ever dropped!
@@ -152,7 +151,7 @@ def _decompose_shape_to_editable_xde_specs(clean_shape: TopoDS_Shape, max_indivi
     all_faces = []
     exp = TopExp_Explorer(clean_shape, TopAbs_FACE)
     while exp.More():
-        all_faces.append(TopoDS.Face(exp.Current()))
+        all_faces.append(as_face(exp.Current()))
         exp.Next()
 
     if len(all_faces) <= 1:
@@ -255,7 +254,7 @@ def _rebuild_faces_from_pcurves(shape):
         faces = []
         exp = TopExp_Explorer(shape, TopAbs_FACE)
         while exp.More():
-            faces.append(TopoDS.Face(exp.Current()))
+            faces.append(as_face(exp.Current()))
             exp.Next()
         if not faces:
             return None, 0
@@ -276,11 +275,11 @@ def _rebuild_faces_from_pcurves(shape):
                 wires = []
                 wexp = TopExp_Explorer(face, TopAbs_WIRE)
                 while wexp.More():
-                    wire = TopoDS.Wire(wexp.Current())
+                    wire = as_wire(wexp.Current())
                     make_wire = BRepBuilderAPI_MakeWire()
                     wire_exp = BRepTools_WireExplorer(wire, face)
                     while wire_exp.More():
-                        edge = TopoDS.Edge(wire_exp.Current())
+                        edge = as_edge(wire_exp.Current())
                         pcurve = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
                         if pcurve is None:
                             raise RuntimeError("no pcurve")
@@ -295,7 +294,7 @@ def _rebuild_faces_from_pcurves(shape):
                             raise RuntimeError("make edge failed")
                         new_edge = maker.Edge()
                         if edge.Orientation() == TopAbs_REVERSED:
-                            new_edge = TopoDS.Edge(new_edge.Reversed())
+                            new_edge = as_edge(new_edge.Reversed())
                         make_wire.Add(new_edge)
                         wire_exp.Next()
                     wires.append(make_wire.Wire())
@@ -354,7 +353,16 @@ def _roundtrip_repair(out, clean_shape):
     p-curve-rebuilt faces and keep the rewrite only if it reads back
     fully valid.  Returns True when the file was repaired."""
     try:
-        if _readback_invalid_faces(out) <= 0:
+        from .step_audit import audit_shape, audit_step
+
+        original = audit_step(out)
+        if not original.get("readable") or original.get("invalid_faces", 0) <= 0:
+            return False
+        source = audit_shape(clean_shape)
+        # Face-wise reconstruction breaks shared edges and assembly identity.
+        # Only allow it on intentionally independent loose faces, not on
+        # a solid/shell/assembly or a source that has shared topology.
+        if source["num_solids"] or source["num_shells"] or source["num_faces"] != source["loose_faces"]:
             return False
         rebuilt_shape, rebuilt = _rebuild_faces_from_pcurves(clean_shape)
         if rebuilt_shape is None or rebuilt == 0:
@@ -373,7 +381,16 @@ def _roundtrip_repair(out, clean_shape):
                 return False
             if writer.Write(str(tmp_path)) != IFSelect_RetDone:
                 return False
-            if _readback_invalid_faces(tmp_path) != 0:
+            candidate = audit_step(tmp_path)
+            if not candidate.get("brep_valid"):
+                return False
+            if candidate["num_faces"] != source["num_faces"] or candidate["num_solids"] != source["num_solids"]:
+                return False
+            if candidate["free_edges"] > original["free_edges"]:
+                return False
+            if max(abs(a-b) for a,b in zip(candidate["bbox_mm"], source["bbox_mm"])) > 0.05:
+                return False
+            if abs(candidate["surface_area_mm2"]-source["surface_area_mm2"]) > max(1e-9, source["surface_area_mm2"]*0.01):
                 return False
             shutil.move(str(tmp_path), str(out))
             return True
@@ -413,6 +430,19 @@ def export_step(
     set_step_unit_mm()
 
     clean_shape = _sanitize_shape_for_step(shape)
+    # Sanitization may repair a face, but must never make an invalid face
+    # disappear. A smaller "valid" model with missing source geometry is
+    # not a successful conversion. Return a clear failure so the caller
+    # can retry through bounded source-preserving reconstruction.
+    if not clean_shape.IsSame(shape):
+        from OCP.TopAbs import TopAbs_FACE
+        def face_count(s):
+            e=TopExp_Explorer(s,TopAbs_FACE);n=0
+            while e.More():n+=1;e.Next()
+            return n
+        before,after=face_count(shape),face_count(clean_shape)
+        if before!=after:
+            raise RuntimeError(f"STEP sanitization changed face count ({before} -> {after}); export refused to prevent missing geometry")
     if use_xde:
         try:
             from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_SHELL, TopAbs_SOLID
@@ -424,7 +454,6 @@ def export_step(
                 specs = _decompose_shape_to_editable_xde_specs(clean_shape)
                 if len(specs) >= 2:
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable", step_schema=step_schema)
-                    _roundtrip_repair(out, clean_shape)
                     return
 
             if prebuilt_xde_groups and export_style != "editable_regions":
@@ -436,7 +465,6 @@ def export_step(
                     specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=inst_trfs))
                 if specs:
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
-                    _roundtrip_repair(out, clean_shape)
                     return
 
             if export_style == "split_bodies" or clean_shape.ShapeType() == TopAbs_COMPOUND:
@@ -455,7 +483,7 @@ def export_step(
                         if children:
                             break
                 if 2 <= len(children) <= 400:
-                    groups = group_identical_components(children, tol_mm=0.5)
+                    groups = group_identical_components(children, tol_mm=0.01)
                     specs = []
                     for proto_idx, inst_list in groups:
                         proto_shape = children[proto_idx]
@@ -464,7 +492,6 @@ def export_step(
                         trsf_list = [tr for _, tr in inst_list] if len(inst_list) > 1 else None
                         specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=trsf_list))
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
-                    _roundtrip_repair(out, clean_shape)
                     return
         except Exception:
             pass

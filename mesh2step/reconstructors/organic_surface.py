@@ -800,7 +800,7 @@ def _heal_and_validate_face(
             except Exception:
                 surface_properties(f, gp_props)
             f_area = abs(float(gp_props.Mass()))
-            return 0.40 * patch_area <= f_area <= 2.35 * patch_area
+            return 0.85 * patch_area <= f_area <= 1.15 * patch_area
         except Exception:
             return False
 
@@ -858,6 +858,8 @@ def _fit_patch_bspline_face(
     loop_chains: list[list[tuple[tuple[int, ...], bool]]],
     seam_curve_map: dict[tuple[int, ...], tuple[Any | None, np.ndarray, np.ndarray, np.ndarray]],
     diag: float,
+    source_vertices: np.ndarray | None = None,
+    source_tolerance_mm: float = .1,
 ) -> TopoDS_Shape | None:
     """Fit a single trimmed bicubic OCCT Geom_BSplineSurface face for one organic patch."""
     if not loop_chains:
@@ -990,9 +992,239 @@ def _fit_patch_bspline_face(
 
         healed = _heal_and_validate_face(raw_face, surf_tol, diag, patch_area)
         if healed is not None:
-            return healed
+            from ..geometry.brep_sampling import sampled_patch_matches_source
+            if sampled_patch_matches_source([healed], verts if source_vertices is None else source_vertices,
+                                             patch_tris, source_tolerance_mm):
+                return healed
 
     return None
+
+
+def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None):
+    """Fit a height B-spline to the *actual* projected source triangles.
+
+    No Delaunay retriangulation or smoothed replacement seam: interior
+    heights are barycentric source samples; outside-domain heights only
+    extend the underlying surface which is trimmed at original UV edges.
+    Multi-valued/overlapping charts and missing boundary loops are refused.
+    """
+    if not 12 <= len(triangles) <= 3000 or tolerance_mm <= 0:
+        return None
+    loops = _trace_patch_boundary_loops(triangles)
+    if not 1<=len(loops)<=24 or any(len(set(loop))!=len(loop) for loop in loops):
+        return None
+    if len(set(i for loop in loops for i in loop))!=sum(map(len,loops)):
+        return None  # pinched/shared vertices cannot be a simple multiply trimmed face
+    try:
+        from OCP.BRepLib import BRepLib
+        from OCP.Geom2d import Geom2d_Line, Geom2d_TrimmedCurve
+        from OCP.gp import gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt2d, gp_Trsf
+        try:
+            from OCP.collections import Array2_double
+        except ImportError:
+            from OCP.TColStd import TColStd_Array2OfReal as Array2_double
+        from ..geometry.brep_sampling import sampled_patch_matches_source
+        verts = np.asarray(vertices, dtype=float)
+        data = verts[triangles]
+        crosses = np.cross(data[:, 1]-data[:, 0], data[:, 2]-data[:, 0])
+        norms = np.linalg.norm(crosses, axis=1)
+        normal = crosses.sum(axis=0)
+        if np.linalg.norm(normal) < 1e-10 or np.min(norms) < 1e-12:
+            return None
+        normal /= np.linalg.norm(normal)
+        if np.min((crosses @ normal) / norms) <= .15:
+            return None
+        pts = verts[np.unique(triangles)]
+        center = pts.mean(axis=0)
+        frame = pts-center
+        tangent = frame - np.outer(frame @ normal, normal)
+        u_axis = np.linalg.svd(tangent, full_matrices=False)[2][0]
+        u_axis -= (u_axis @ normal)*normal
+        u_axis /= np.linalg.norm(u_axis)
+        v_axis = np.cross(normal, u_axis)
+        basis = np.column_stack((u_axis,v_axis,normal))
+        local = (data-center) @ basis
+        uv = local[:,:,:2]
+        lo = uv.min(axis=(0,1)); hi = uv.max(axis=(0,1))
+        span = hi-lo
+        if np.min(span) < 1e-4:
+            return None
+        # Limit the model complexity and never fit a high-degree global
+        # extrapolation over unsupported geometry.
+        grid_n = int(grid_n)
+        if not 12 <= grid_n <= 60:
+            return None
+        margin = span*.025
+        us = np.linspace(lo[0]-margin[0],hi[0]+margin[0],grid_n)
+        vs = np.linspace(lo[1]-margin[1],hi[1]+margin[1],grid_n)
+        uu,vv = np.meshgrid(us,vs,indexing="ij")
+        grid = np.c_[uu.ravel(),vv.ravel()]
+        heights = np.full(len(grid),np.nan)
+        owner = np.full(len(grid),-1,dtype=int)
+        planes=[]
+        # A source-connected smooth halo can support the derivative on the
+        # far side of an internal chart seam. It never changes the trim or
+        # overwrites measurements in the core chart. Ambiguous projected
+        # halo measurements are discarded, not averaged across sheets.
+        core_count=len(local)
+        if support_triangles is not None and len(support_triangles):
+            support=verts[np.asarray(support_triangles,dtype=np.int64)]
+            sc=np.cross(support[:,1]-support[:,0],support[:,2]-support[:,0])
+            sn=np.linalg.norm(sc,axis=1)
+            good=(sn>1e-12)&((sc@normal)>sn*.15)
+            sup=(support[good]-center)@basis
+            local=np.concatenate([local,sup],axis=0)
+        core_owner=None
+        ambiguous=np.zeros(len(grid),dtype=bool)
+        for k,t in enumerate(local):
+            if k==core_count:
+                core_owner=owner.copy()
+            is_halo=k>=core_count
+            mat = np.column_stack((t[:,:2],np.ones(3)))
+            coeff = np.linalg.solve(mat,t[:,2])
+            planes.append(coeff)
+            a,b,c=t[:,:2]
+            inv = np.linalg.inv(np.column_stack((b-a,c-a)))
+            # Rasterize only the occupied grid rectangle. On dense source
+            # tessellation this avoids rechecking thousands of distant
+            # grid points for every tiny triangle. The same barycentric
+            # and overlap tests apply to every potentially covered point.
+            low=t[:,:2].min(axis=0)-1e-7*span
+            high=t[:,:2].max(axis=0)+1e-7*span
+            i0,i1=np.searchsorted(us,[low[0],high[0]],side="left")
+            j0,j1=np.searchsorted(vs,[low[1],high[1]],side="left")
+            if i0>=i1 or j0>=j1:
+                continue
+            ids=(np.arange(i0,i1)[:,None]*grid_n+np.arange(j0,j1)[None,:]).ravel()
+            subset=grid[ids]
+            bary=(subset-a)@inv.T
+            inside=(bary.min(axis=1)>=-1e-8)&(bary.sum(axis=1)<=1+1e-8)
+            ids=ids[inside]
+            if not len(ids):continue
+            z=grid[ids]@coeff[:2]+coeff[2]
+            conflict=np.isfinite(heights[ids])
+            if not is_halo:
+                if np.any(np.abs(heights[ids[conflict]]-z[conflict])>tolerance_mm*.1):
+                    return None
+                heights[ids]=z
+                owner[ids]=k
+            else:
+                # Core wins even where another projected local sheet lies
+                # above it. Conflicting halo values are unusable.
+                valid=(core_owner[ids]<0)&(~ambiguous[ids])
+                bad=valid&conflict&(np.abs(heights[ids]-z)>tolerance_mm*.1)
+                ambiguous[ids[bad]]=True
+                heights[ids[bad]]=np.nan
+                owner[ids[bad]]=-1
+                valid &= ~conflict & ~bad
+                heights[ids[valid]]=z[valid]
+                owner[ids[valid]]=k
+        known = np.flatnonzero(owner>=0)
+        unknown = np.flatnonzero(owner<0)
+        core_valid=owner>=0 if core_owner is None else core_owner>=0
+        if np.count_nonzero(core_valid)<.12*len(grid):
+            return None
+        if len(unknown):
+            _,nearest = cKDTree(grid[known]).query(grid[unknown])
+            coeff = np.asarray(planes)[owner[known[nearest]]]
+            heights[unknown] = (coeff[:,:2]*grid[unknown]).sum(axis=1)+coeff[:,2]
+        heights = heights.reshape(grid_n,grid_n)
+        array = Array2_double(1,grid_n,1,grid_n)
+        for i in range(grid_n):
+            for j in range(grid_n):
+                array.SetValue(i+1,j+1,float(heights[i,j]))
+        maker = GeomAPI_PointsToBSplineSurface(array,float(us[0]),float(us[1]-us[0]),
+                    float(vs[0]),float(vs[1]-vs[0]),3,5,GeomAbs_C2,max(1e-5,tolerance_mm*.08))
+        if not maker.IsDone():
+            return None
+        surf = maker.Surface()
+        transform = gp_Trsf()
+        transform.SetDisplacement(gp_Ax3(),gp_Ax3(_to_pnt(center),gp_Dir(*normal),gp_Dir(*u_axis)))
+        surf.Transform(transform)
+        # A dense source chart can hide a small missing lobe between
+        # area-weighted audit samples. ZPoints gives the source UV map
+        # directly, so test every observed vertex and triangle centroid
+        # against the actual fitted surface before accepting the chart.
+        witness=np.vstack((pts,data.mean(axis=1)))
+        uvw=(witness-center) @ basis
+        fitted=np.array([surf.Value(float(x),float(y)).Coord()
+                         for x,y in uvw[:,:2]])
+        if np.max(np.linalg.norm(fitted-witness,axis=1))>tolerance_mm*.9:
+            return None
+        # Source winding and projected signed area identify one outer
+        # boundary and any genuine interior holes. Do not fill holes or
+        # infer an outer boundary by guessed radial proximity.
+        uv_loops=[((verts[np.asarray(loop,dtype=np.int64)]-center)@basis)[:,:2] for loop in loops]
+        signed=np.array([.5*np.sum(xy[:,0]*np.roll(xy[:,1],-1)-xy[:,1]*np.roll(xy[:,0],-1))
+                         for xy in uv_loops])
+        outer=np.flatnonzero(signed>1e-12)
+        if len(outer)!=1 or np.any(np.abs(signed)<=1e-12):
+            return None
+        index=int(outer[0])
+        # Projected source triangles are positively oriented in the local
+        # frame; the boundary must retain their measured signed area.
+        projected_area=float(np.sum(crosses@normal)*.5)
+        if abs(float(signed.sum())-projected_area)>max(1e-8,projected_area*1e-6):
+            return None
+        order=[index]+[i for i in range(len(loops)) if i!=index]
+        wires=[]
+        alphas=np.linspace(0.,1.,9)
+        for loop_idx in order:
+            loop_ids=np.asarray(loops[loop_idx],dtype=np.int64)
+            xy=uv_loops[loop_idx]
+            source_boundary=verts[loop_ids]
+            if np.any(np.linalg.norm(np.array([surf.Value(float(x),float(y)).Coord()
+                      for x,y in xy])-source_boundary,axis=1)>tolerance_mm*.8):
+                return None
+            # Every outer and inner edge must follow the measured source
+            # contour, including between the original source vertices.
+            for i,j in enumerate(np.roll(np.arange(len(xy)),-1)):
+                uv=xy[i]+(xy[j]-xy[i])*alphas[:,None]
+                source_edge=source_boundary[i]+(source_boundary[j]-source_boundary[i])*alphas[:,None]
+                boundary_fit=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
+                if np.max(np.linalg.norm(boundary_fit-source_edge,axis=1))>tolerance_mm*.95:
+                    return None
+            vs_topo=[BRepBuilderAPI_MakeVertex(surf.Value(float(x),float(y))).Vertex() for x,y in xy]
+            wire=BRepBuilderAPI_MakeWire()
+            for i,(a,b) in enumerate(zip(xy,np.roll(xy,-1,axis=0))):
+                delta=b-a;length=float(np.linalg.norm(delta))
+                if length<1e-8:return None
+                pc=Geom2d_TrimmedCurve(Geom2d_Line(gp_Pnt2d(*a),gp_Dir2d(*delta)),0.,length)
+                edge=BRepBuilderAPI_MakeEdge(pc,surf,vs_topo[i],vs_topo[(i+1)%len(xy)])
+                if not edge.IsDone():return None
+                wire.Add(edge.Edge())
+            if not wire.IsDone():return None
+            wires.append(wire.Wire())
+        fm=BRepBuilderAPI_MakeFace(surf,wires[0],True)
+        if not fm.IsDone():return None
+        for hole in wires[1:]:
+            fm.Add(hole)
+        face=fm.Face()
+        BRepLib.BuildCurves3d_s(face)
+        if not BRepCheck_Analyzer(face).IsValid():return None
+        # Local extrema must be source-supported as well as surface
+        # samples; a spline spike can fall between sparse samples.
+        from OCP.Bnd import Bnd_Box
+        from OCP.BRepBndLib import BRepBndLib
+        from ..core.occ_compat import bbox_bounds
+        bounds=Bnd_Box()
+        BRepBndLib.AddOptimal_s(face,bounds,False,False)
+        if np.max(np.abs(np.asarray(bbox_bounds(bounds)) -
+                         np.r_[pts.min(axis=0),pts.max(axis=0)]))>tolerance_mm:
+            return None
+        props=GProp_GProps();surface_properties(face,props,1e-3)
+        area=float(norms.sum()*.5)
+        if abs(float(props.Mass())-area)>.05*area:return None
+        if not sampled_patch_matches_source([face],verts,triangles,tolerance_mm,sample_count=96):
+            return None
+        if with_source_trim:
+            # Existing indexed chart-sharing path supports a single loop;
+            # multi-trim faces stay independent with their exact hole wires.
+            spec=(surf,np.asarray(loops[index],dtype=np.int64),uv_loops[index].copy()) if len(loops)==1 else None
+            return face,spec
+        return face
+    except Exception:
+        return None
 
 
 def _faceted_patch_fallback(
@@ -1031,6 +1263,11 @@ def _faceted_patch_fallback(
     return out
 
 
+class OrganicPatchResult(list):
+    """Shape list carrying explicit source-fallback accounting."""
+    faceted_triangles: int = 0
+
+
 def try_build_organic_bspline_faces(
     region: FaceRegion,
     mesh: MeshData,
@@ -1052,7 +1289,7 @@ def try_build_organic_bspline_faces(
 
     tris_raw = mesh.faces[region.face_indices]
     in_bounds = np.all((tris_raw >= 0) & (tris_raw < len(verts)), axis=1)
-    if int(in_bounds.sum()) < 24:
+    if not np.all(in_bounds):
         return None
     tris_raw = tris_raw[in_bounds]
 
@@ -1067,7 +1304,8 @@ def try_build_organic_bspline_faces(
     cross = np.cross(v1 - v0, v2 - v0)
     lens = np.linalg.norm(cross, axis=1)
     valid_mask = finite_mask & (lens > 1e-10)
-    if int(valid_mask.sum()) < 24:
+    if not np.all(valid_mask):
+        # Do not silently drop source triangles that collapsed during refinement.
         return None
 
     tris = tris_raw[valid_mask]
@@ -1108,6 +1346,8 @@ def try_build_organic_bspline_faces(
     result_faces: list[TopoDS_Shape] = []
     smooth_area = 0.0
     n_smooth = 0
+    faceted_triangles = 0
+    source_tolerance=max(.05,2*(cfg or PipelineConfig()).rms_threshold_mm)
 
     for pid in range(n_patches):
         p_idx = patch_tri_indices[pid]
@@ -1119,22 +1359,418 @@ def try_build_organic_bspline_faces(
         face = None
         try:
             face = _fit_patch_bspline_face(
-                p_tris, verts, p_normals, p_areas, p_chains, seam_curve_map, diag
+                p_tris, verts, p_normals, p_areas, p_chains, seam_curve_map, diag,
+                source_vertices=mesh.vertices, source_tolerance_mm=source_tolerance
             )
         except Exception:
             face = None
 
+        if face is None:
+            face = _fit_source_heightfield_patch(p_tris,mesh.vertices,
+                                                 min(.05,source_tolerance*.5))
         if face is not None:
             result_faces.append(face)
             smooth_area += float(p_areas.sum())
             n_smooth += 1
         else:
             # Keep model watertight by falling back only on this individual patch
-            fb = _faceted_patch_fallback(p_tris, verts)
+            fb = _faceted_patch_fallback(p_tris, mesh.vertices)
+            # A valid subset is not equivalent to a complete patch.
+            # Reject missing triangles and use explicit region fallback.
+            if len(fb) != len(p_tris):
+                return None
             result_faces.extend(fb)
+            faceted_triangles += len(p_tris)
 
     # Accept only if smooth B-Spline patches cover >= 70% of region area and reduce face count
     if n_smooth == 0 or (smooth_area / total_area) < 0.70 or len(result_faces) >= int(n_tris * 0.65):
         return None
 
-    return result_faces
+    result=OrganicPatchResult(result_faces)
+    result.faceted_triangles=faceted_triangles
+    return result
+
+
+def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
+    """Build common indexed source edges with verified on-surface pcurves.
+
+    The 3-D line and vertices come from the actual source boundary, never
+    from proximity matching. Each pcurve is the existing source UV trim;
+    its discrepancy from the common line is measured before sharing.
+    Exact residual triangles use the same indexed vertices and edges.
+    Reject the entire alternate if any trim, tolerance or topology fails.
+    """
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.Geom2d import Geom2d_BSplineCurve
+    from OCP.gp import gp_Pnt2d
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS_Wire, TopoDS_Compound
+    from ..core.occ_compat import as_edge
+    from .feature_surfaces import _build_indexed_triangle_faces,_pack_connected_reference_patches
+    from ..export.step_audit import audit_shape
+    try:
+        from OCP.collections import Array1_gp_Pnt2d,Array1_double,Array1_int
+    except ImportError:
+        from OCP.TColgp import TColgp_Array1OfPnt2d as Array1_gp_Pnt2d
+        from OCP.TColStd import TColStd_Array1OfReal as Array1_double,TColStd_Array1OfInteger as Array1_int
+    import os
+    debug=bool(os.environ.get("MESH2STEP_SOURCE_CHART_DEBUG"))
+    def fail(reason):
+        if debug:print("[source chart share]",reason,flush=True)
+        return None
+    source=np.asarray(vertices,dtype=float)
+    if not specs or tolerance_mm<=0:return fail("empty input")
+    points={};edges={}
+    try:
+        # Construct exact residual faces before increasing any shared
+        # tolerance: their source geometry and topology remain exact.
+        exact=_build_indexed_triangle_faces(source,exact_tris,source_points=points,source_edges=edges) if len(exact_tris) else []
+        if len(exact)!=len(exact_tris):return fail("exact coverage")
+        bb=BRep_Builder();loc=TopLoc_Location()
+        chart_faces=[]
+        pending_tol={}
+        chart_edge_keys=set()
+        for surf,ids,xy in specs:
+            wire=TopoDS_Wire();bb.MakeWire(wire)
+            for i,(ia,ib) in enumerate(zip(ids,np.roll(ids,-1))):
+                ia=int(ia);ib=int(ib)
+                key=(min(ia,ib),max(ia,ib))
+                if ia==ib:return fail("duplicate vertex")
+                u0=np.asarray(xy[i]);u1=np.asarray(xy[(i+1)%len(ids)])
+                if ia>ib:u0,u1=u1,u0
+                a,b=source[key[0]],source[key[1]]
+                length=float(np.linalg.norm(b-a))
+                if length<=1e-8:return fail("degenerate edge")
+                # Every shared curve uses its exact source line parameter.
+                lambdas=np.linspace(0.,1.,9)
+                p3=a+(b-a)*lambdas[:,None]
+                uv=u0+(u1-u0)*lambdas[:,None]
+                on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
+                residual=float(np.max(np.linalg.norm(p3-on,axis=1)))
+                if not np.isfinite(residual) or residual+1e-6>tolerance_mm*.9:return fail(("edge residual",residual))
+                edge_tol=min(tolerance_mm*.9,max(1e-6,2.*residual+1e-5))
+                if key not in edges:
+                    for j in key:
+                        if j not in points:points[j]=BRepBuilderAPI_MakeVertex(_to_pnt(source[j])).Vertex()
+                    maker=BRepBuilderAPI_MakeEdge(points[key[0]],points[key[1]])
+                    if not maker.IsDone():return fail("maker failed")
+                    edges[key]=maker.Edge()
+                edge=edges[key]
+                chart_edge_keys.add(key)
+                poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*map(float,u0)));poles.SetValue(2,gp_Pnt2d(*map(float,u1)))
+                knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
+                mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
+                pc=Geom2d_BSplineCurve(poles,knots,mult,1,False)
+                bb.UpdateEdge(edge,pc,surf,loc,edge_tol)
+                bb.Range(edge,surf,loc,0.,length)
+                bb.SameParameter(edge,False);bb.SameRange(edge,True)
+                for j in key:
+                    pending_tol[j]=max(pending_tol.get(j,1e-7),edge_tol)
+                    bb.UpdateVertex(points[j],pending_tol[j])
+                bb.UpdateVertex(points[key[0]],0.,edge,surf,loc,edge_tol)
+                bb.UpdateVertex(points[key[1]],length,edge,surf,loc,edge_tol)
+                bb.Add(wire,edge if ia<ib else as_edge(edge.Reversed()))
+            wire.Closed(True)
+            maker=BRepBuilderAPI_MakeFace(surf,wire,True)
+            if not maker.IsDone():return fail("maker failed")
+            chart_faces.append(maker.Face())
+        for j,tt in pending_tol.items():
+            bb.UpdateVertex(points[j],tt)
+        # Let the kernel verify/reparameterize the edge after all source
+        # trim pcurves exist. Do not assert SameParameter merely because
+        # nine discrete samples were within tolerance.
+        from OCP.BRepLib import BRepLib
+        for key in sorted(chart_edge_keys):
+            edge=edges[key]
+            BRepLib.SameParameter_s(edge,min(1e-5,tolerance_mm*.1))
+            if BRep_Tool.Tolerance_s(edge)>tolerance_mm:return fail("same-parameter tolerance exceeds source bound")
+        if any(BRep_Tool.Tolerance_s(vertex)>tolerance_mm for vertex in points.values()):
+            return fail("same-parameter vertex tolerance exceeds source bound")
+        all_faces=chart_faces+list(exact)
+        for fi,f in enumerate(all_faces):
+            checker=BRepCheck_Analyzer(f,True)
+            if checker.IsValid():continue
+            if debug:
+                print("invalid native face index",fi,"is chart",fi<len(chart_faces),flush=True)
+                from OCP.BRepCheck import BRepCheck_Wire,BRepCheck_Face
+                from OCP.TopAbs import TopAbs_WIRE,TopAbs_EDGE,TopAbs_VERTEX
+                from ..core.occ_compat import as_wire
+                try:
+                    fcheck=BRepCheck_Face(f)
+                    print("face wire orientation",fcheck.OrientationOfWires(),"intersection",fcheck.IntersectWires(),flush=True)
+                    ex=TopExp_Explorer(f,TopAbs_WIRE)
+                    while ex.More():
+                        wcheck=BRepCheck_Wire(as_wire(ex.Current()))
+                        print("wire closed",wcheck.Closed(),wcheck.Closed2d(f),flush=True)
+                        ex.Next()
+                    for k in (TopAbs_EDGE,TopAbs_VERTEX):
+                        ex=TopExp_Explorer(f,k);bad=0
+                        while ex.More():
+                            if not checker.IsValid(ex.Current()):bad+=1
+                            ex.Next()
+                        print("bad subshape",k,bad,flush=True)
+                except Exception as dbg:print("diagnostic unavailable",repr(dbg),flush=True)
+            return fail("invalid face")
+        if any(BRep_Tool.Tolerance_s(e)>tolerance_mm for e in edges.values()):return fail("edge tolerance exceeds bound")
+        comp=TopoDS_Compound();bb.MakeCompound(comp)
+        for part in _pack_connected_reference_patches(all_faces):bb.Add(comp,part)
+        audit=audit_shape(comp)
+        if not audit["brep_valid"] or audit["num_faces"]!=len(all_faces) or audit["nonmanifold_edges"]:
+            return fail(("invalid compound",audit))
+        return all_faces,audit
+    except Exception as exc:
+        return fail(repr(exc))
+
+
+
+def _share_compatible_source_charts(accepted,exact,exact_tris,vertices,tolerance_mm,source_triangles):
+    """Keep independent trims where sharing would exceed source error.
+
+    Group sharing is a reversible alternate; a failed group must never
+    modify an accepted independent chart. Prefer exact residual reuse
+    when possible, otherwise bounded independent groups share only
+    source-indexed edges. Source face count must remain unchanged.
+    """
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    from .feature_surfaces import _pack_connected_reference_patches
+    from ..export.step_audit import audit_shape
+    good=[]
+    alphas=np.linspace(0.,1.,9)
+    for idx,(_,_,spec) in enumerate(accepted):
+        if spec is None:continue
+        surf,ids,xy=spec
+        ok=True
+        for i,j in enumerate(np.roll(np.arange(len(ids)),-1)):
+            a,b=vertices[ids[i]],vertices[ids[j]]
+            uv=xy[i]+(xy[j]-xy[i])*alphas[:,None]
+            src=a+(b-a)*alphas[:,None]
+            on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
+            if np.max(np.linalg.norm(src-on,axis=1))+1e-6>tolerance_mm*.9:
+                ok=False;break
+        if ok:good.append(idx)
+    if not good:return None
+    original_curves=[face for _,face,_ in accepted]
+    result=list(original_curves)
+    residual=list(exact)
+    specs=lambda ids:[accepted[i][2] for i in ids]
+    all_shared=_try_share_source_chart_edges(specs(good),exact_tris,vertices,tolerance_mm)
+    successful=0
+    if all_shared is not None:
+        faces,_=all_shared
+        for i,fc in zip(good,faces[:len(good)]):result[i]=fc
+        residual=faces[len(good):]
+        successful=len(good)
+    else:
+        # Group attempts may fail due a problematic tiny native edge.
+        # Split deterministically and keep the original validated trim
+        # for single charts or groups that cannot be shared.
+        queue=deque([good])
+        budget=12
+        while queue and budget:
+            ids=queue.popleft()
+            if len(ids)<2:continue
+            budget-=1
+            shared=_try_share_source_chart_edges(specs(ids),np.empty((0,3),dtype=np.int64),vertices,tolerance_mm)
+            if shared is not None:
+                faces,_=shared
+                for i,fc in zip(ids,faces):result[i]=fc
+                successful+=len(ids)
+            else:
+                mid=len(ids)//2
+                queue.extend([ids[:mid],ids[mid:]])
+    if not successful:return None
+    # Sharing geometry cannot enlarge the local trim bounds or change
+    # the actual sampled face beyond the independently measured source.
+    # Keep the independent chart if the new edge representation makes
+    # OCCT evaluate a different trim (observed in a dense CAD region).
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from ..core.occ_compat import bbox_bounds
+    from ..geometry.brep_sampling import sampled_patch_matches_source
+    shared_count=0
+    for i,fc in enumerate(result):
+        if fc.IsSame(original_curves[i]):continue
+        ix=accepted[i][0];tri=source_triangles[ix]
+        pts=vertices[np.unique(tri)]
+        box=Bnd_Box();BRepBndLib.AddOptimal_s(fc,box,False,False)
+        if (np.max(np.abs(np.asarray(bbox_bounds(box))-np.r_[pts.min(axis=0),pts.max(axis=0)]))>tolerance_mm
+                or not sampled_patch_matches_source([BRepBuilderAPI_Copy(fc,True,False).Shape()],
+                             vertices,tri,tolerance_mm,sample_count=64)):
+            result[i]=original_curves[i]
+        else:shared_count+=1
+    if not shared_count:return None
+    all_faces=result+residual
+    original=original_curves+list(exact)
+    bb=BRep_Builder()
+    def check(faces):
+        comp=TopoDS_Compound();bb.MakeCompound(comp)
+        for patch in _pack_connected_reference_patches(faces):bb.Add(comp,patch)
+        return audit_shape(comp)
+    qa=check(all_faces);before=check(original)
+    pts=vertices[np.unique(source_triangles)]
+    if (not qa["brep_valid"] or qa["nonmanifold_edges"] or qa["num_faces"]!=len(original)
+            or qa["free_edges"]>=before["free_edges"]
+            or np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[pts.min(axis=0),pts.max(axis=0)]))>tolerance_mm):
+        return None
+    return all_faces,qa,shared_count,before["free_edges"]
+
+def _smooth_chart_halo(indices, adjacency, normals, *, hops=2, limit=1200):
+    """Only actual adjacent source triangles, across a locally smooth edge."""
+    core=set(map(int,indices)); seen=set(core); frontier=set(core)
+    extra=[]
+    # Sharp transitions and nonmanifold edges are never crossed.
+    cos_limit=float(np.cos(np.deg2rad(22.5)))
+    for _ in range(hops):
+        nxt=set()
+        for i in sorted(frontier):
+            for j in adjacency[i]:
+                if j not in seen and float(normals[i]@normals[j])>=cos_limit:
+                    nxt.add(j)
+        if not nxt:break
+        if len(extra)+len(nxt)>limit:
+            return np.empty(0,dtype=np.int64)
+        extra.extend(sorted(nxt));seen.update(nxt);frontier=nxt
+    return np.asarray(extra,dtype=np.int64)
+
+
+def _build_source_chart_patches(t, v, cfg, *, max_seconds, max_trials, max_depth,
+                                min_area_ratio, max_exact, share_edges=False, diagnostics=None):
+    """Bounded source-spline chart partition with exact source residuals."""
+    import time
+    tri=v[t]
+    cross=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+    n=np.linalg.norm(cross,axis=1)
+    if (n<=1e-12).any():return None
+    a=n*.5
+    normals=cross/n[:,None]
+    labels,adj=_partition_organic_region(t,v,normals,a,max_patches=56 if len(t)>5000 else 48)
+    queue=deque((np.flatnonzero(labels==i),0) for i in np.unique(labels))
+    accepted=[];failed=[];smooth_area=0.;trials=0;halo_charts=0
+    deadline=time.monotonic()+float(max_seconds)
+    while queue:
+        ix,depth=queue.popleft()
+        if time.monotonic()>=deadline or trials>=max_trials:
+            failed.append(ix)
+            failed.extend(x for x,_ in queue)
+            break
+        trials+=1
+        # Compact chart first; the larger grid remains the bounded
+        # fallback. Both use the identical source trim and fidelity gate.
+        face=None
+        if share_edges:
+            halo=_smooth_chart_halo(ix,adj,normals)
+            if len(halo):
+                face=_fit_source_heightfield_patch(t[ix],v,float(cfg.rms_threshold_mm),grid_n=36,
+                    with_source_trim=True,support_triangles=t[halo])
+                if face is not None:halo_charts+=1
+        if face is None:
+            face=_fit_source_heightfield_patch(t[ix],v,float(cfg.rms_threshold_mm),grid_n=36,with_source_trim=share_edges)
+        if face is None and time.monotonic()<deadline:
+            face=_fit_source_heightfield_patch(t[ix],v,float(cfg.rms_threshold_mm),grid_n=60,with_source_trim=share_edges)
+        if face is not None:
+            chart, spec = face if share_edges else (face,None)
+            accepted.append((ix,chart,spec));smooth_area+=float(a[ix].sum());continue
+        if depth>=max_depth or len(ix)<30:
+            failed.append(ix);continue
+        cent=tri[ix].mean(axis=1)
+        rel=cent-cent.mean(axis=0)
+        axis=np.linalg.svd(rel,full_matrices=False)[2][0]
+        val=rel@axis
+        child=_split_disconnected_labels((val>np.median(val)).astype(np.int32),_build_region_adjacency(t[ix]))
+        groups=[ix[child==k] for k in np.unique(child)]
+        if len(groups)<2:
+            failed.append(ix);continue
+        queue.extend((part,depth+1) for part in groups)
+    fraction=smooth_area/float(a.sum())
+    if diagnostics is not None:
+        diagnostics.update({"smooth_source_area_ratio":fraction,"accepted_charts":len(accepted),
+                            "residual_triangles":sum(len(ix) for ix in failed),"trials":trials,
+                            "source_halo_charts":halo_charts,"source_triangles":len(t)})
+    if fraction<min_area_ratio or not accepted:
+        if diagnostics is not None:diagnostics["rejected"]="insufficient source-supported smooth surface area"
+        return None
+    all_ids=np.concatenate([ix for ix,_,_ in accepted]+failed)
+    if len(all_ids)!=len(t) or not np.array_equal(np.sort(all_ids),np.arange(len(t))):
+        if diagnostics is not None:diagnostics["rejected"]="non-exact source partition"
+        return None
+    exact_tris=np.concatenate(failed) if failed else np.empty(0,dtype=int)
+    if len(exact_tris)>max_exact or len(exact_tris)+len(accepted)>.75*len(t):
+        if diagnostics is not None:diagnostics["rejected"]="exact source residual budget or insufficient face reduction"
+        return None
+    # Preserve actual topology of the exact residual mesh. Shared source
+    # vertex/edge indices identify neighbors, without spatial sewing or
+    # invented topology across a spline boundary. OPEN_SHELL packing keeps
+    # those references through STEP rather than exporting each facet alone.
+    from .feature_surfaces import _build_indexed_triangle_faces
+    exact=_build_indexed_triangle_faces(v,t[exact_tris]) if len(exact_tris) else []
+    if len(exact)!=len(exact_tris):return None
+    info={"smooth_source_area_ratio":fraction,"spline_faces":len(accepted),
+          "exact_faceted_triangles":len(exact_tris),"source_triangle_coverage":len(all_ids),
+          "trials":trials,"source_halo_charts":halo_charts}
+    independent=[face for _,face,_ in accepted]+list(exact)
+    if share_edges:
+        shared=_share_compatible_source_charts(accepted,exact,t[exact_tris],v,float(cfg.rms_threshold_mm),t)
+        if shared is not None:
+            candidate,qa,n_shared,previous_free=shared
+            if qa["num_faces"]==len(independent):
+                info["source_indexed_shared_edges"]=True
+                info["source_shared_charts"]=n_shared
+                info["native_shared_free_edges"]=qa["free_edges"]
+                info["native_unshared_free_edges"]=previous_free
+                return candidate,info
+        info["source_indexed_shared_edges"]=False
+    return independent,info
+
+
+def build_dense_source_region_reference(mesh, region, cfg):
+    """Recover a dense measured freeform region without guessing a surface.
+
+    Each local heightfield is source-trimmed and bidirectionally validated.
+    Require most source area to be smooth and keep every unfit triangle
+    exactly, within a bounded residual-face budget. Not a solid claim.
+    """
+    count=len(region.face_indices)
+    if not 5000<count<=40000:
+        return None
+    t=np.asarray(mesh.faces[region.face_indices],dtype=int)
+    v=np.asarray(mesh.vertices,float)
+    result=_build_source_chart_patches(t,v,cfg,max_seconds=75.,max_trials=200,
+                                  max_depth=3,min_area_ratio=.65,max_exact=6000,share_edges=True)
+    if result is None:return None
+    faces,info=result
+    if info["source_triangle_coverage"]!=count:return None
+    # Require a complete source partition and all valid face geometry.
+    # Whole assembly/export readback remains the final independent gate.
+    if not all(BRepCheck_Analyzer(face).IsValid() for face in faces):
+        return None
+    return faces,info
+
+
+def build_bounded_source_surface_reference(mesh, cfg):
+    """Try a mixed source-verified spline/facet reference for a small mesh."""
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    from .feature_surfaces import _pack_connected_reference_patches
+    if not 500 <= len(mesh.faces) <= 5000:
+        return None
+    t=np.asarray(mesh.faces,dtype=int);v=np.asarray(mesh.vertices,float)
+    result=_build_source_chart_patches(t,v,cfg,max_seconds=45.,max_trials=240,
+                              max_depth=2,min_area_ratio=.40,max_exact=len(t),share_edges=True)
+    if result is None:return None
+    faces,info=result
+    spline_count=info["spline_faces"]
+    bb=BRep_Builder();compound=TopoDS_Compound();bb.MakeCompound(compound)
+    if info.get("source_indexed_shared_edges"):
+        # Export the actual shared topology, not individual independent
+        # face children that would duplicate native edges during writing.
+        for patch in _pack_connected_reference_patches(faces):bb.Add(compound,patch)
+    else:
+        for face in faces[:spline_count]:bb.Add(compound,face)
+        for patch in _pack_connected_reference_patches(faces[spline_count:]):bb.Add(compound,patch)
+    from ..export.step_audit import audit_shape
+    q=audit_shape(compound)
+    if not q["brep_valid"] or q["num_faces"]!=len(faces):return None
+    return compound,info

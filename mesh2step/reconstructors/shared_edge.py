@@ -22,6 +22,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from ..core.occ_compat import as_face, as_edge, as_wire, as_vertex, edge_face_map
+
 _DEBUG = bool(os.environ.get("MESH2STEP_SHARED_EDGE_DEBUG"))
 
 
@@ -45,7 +47,7 @@ def _edge_pts(edge, n=25):
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.TopoDS import TopoDS
 
-    curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
+    curve = BRepAdaptor_Curve(as_edge(edge))
     a, b = curve.FirstParameter(), curve.LastParameter()
     if not np.isfinite([a, b]).all():
         return np.zeros((0, 3))
@@ -81,7 +83,7 @@ def _endpoints(edge):
 
     pts = []
     for v in _sub(edge, TopAbs_VERTEX):
-        p = BRep_Tool.Pnt_s(TopoDS.Vertex(v))
+        p = BRep_Tool.Pnt_s(as_vertex(v))
         pts.append(np.array([p.X(), p.Y(), p.Z()]))
     return pts
 
@@ -104,9 +106,9 @@ def _face_normal(face):
         BRepGProp.SurfaceProperties_s(face, props)
         centre = props.CentreOfMass()
         loc = TopLoc_Location()
-        surf = BRep_Tool.Surface_s(TopoDS.Face(face), loc)
+        surf = BRep_Tool.Surface_s(as_face(face), loc)
         uv = ShapeAnalysis_Surface(surf).ValueOfUV(centre, 1e-6)
-        adaptor = BRepAdaptor_Surface(TopoDS.Face(face))
+        adaptor = BRepAdaptor_Surface(as_face(face))
         p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
         adaptor.D1(uv.X(), uv.Y(), p, du, dv)
         n = np.array(
@@ -143,15 +145,14 @@ def free_edge_count(faces) -> int:
     """Number of edges belonging to exactly one face."""
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
     from OCP.TopExp import TopExp
-    from OCP.collections import (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    )
 
     comp = _compound(faces)
-    amap = IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
+    amap = edge_face_map()
     TopExp.MapShapesAndAncestors_s(comp, TopAbs_EDGE, TopAbs_FACE, amap)
+    from OCP.BRep import BRep_Tool
     return sum(
-        1 for i in range(1, amap.Extent() + 1) if amap.FindFromIndex(i).Extent() == 1
+        1 for i in range(1, amap.Extent() + 1)
+        if amap.FindFromIndex(i).Extent() == 1 and not BRep_Tool.Degenerated_s(as_edge(amap.FindKey(i)))
     )
 
 
@@ -159,23 +160,20 @@ def _find_chains(faces):
     """Connected runs of free edges, per face and wire."""
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
     from OCP.TopExp import TopExp
-    from OCP.collections import (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    )
 
     comp = _compound(faces)
-    amap = IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
+    amap = edge_face_map()
     TopExp.MapShapesAndAncestors_s(comp, TopAbs_EDGE, TopAbs_FACE, amap)
-    free_list = [
-        amap.FindKey(i)
-        for i in range(1, amap.Extent() + 1)
-        if amap.FindFromIndex(i).Extent() == 1
-    ]
-    if not free_list:
+    from OCP.BRep import BRep_Tool
+    free_ids = {
+        i for i in range(1, amap.Extent() + 1)
+        if amap.FindFromIndex(i).Extent() == 1 and not BRep_Tool.Degenerated_s(as_edge(amap.FindKey(i)))
+    }
+    if not free_ids:
         return []
 
     def is_free(edge):
-        return any(edge.IsSame(x) for x in free_list)
+        return amap.FindIndex(edge) in free_ids
 
     chains = []
     for fi, face in enumerate(faces):
@@ -192,12 +190,14 @@ def _find_chains(faces):
                 return x
 
             eps = [_endpoints(e) for e in fedges]
-            for a in range(len(fedges)):
-                for b in range(a + 1, len(fedges)):
-                    if any(
-                        np.linalg.norm(p - q) < 1e-5 for p in eps[a] for q in eps[b]
-                    ):
-                        parent[find(a)] = find(b)
+            from scipy.spatial import cKDTree
+            endpoint_rows = [(i, p) for i, points in enumerate(eps) for p in points]
+            if endpoint_rows:
+                coords = np.asarray([p for _,p in endpoint_rows])
+                for a, b in sorted(cKDTree(coords).query_pairs(1e-5)):
+                    ia, ib = endpoint_rows[a][0], endpoint_rows[b][0]
+                    if ia != ib and np.linalg.norm(coords[a]-coords[b]) < 1e-5:
+                        parent[find(ia)] = find(ib)
             groups = defaultdict(list)
             for a in range(len(fedges)):
                 groups[find(a)].append(a)
@@ -226,6 +226,7 @@ def _pair_chains(chains, max_score):
         return []
     cents = np.array([c["cent"] for c in chains])
     tree = cKDTree(cents)
+    point_trees = [cKDTree(c["pts"]) for c in chains]
     cand = []
     for i, chain in enumerate(chains):
         diag = float(np.linalg.norm(chain["pts"].max(axis=0) - chain["pts"].min(axis=0)))
@@ -237,8 +238,8 @@ def _pair_chains(chains, max_score):
                 continue
             if not (0.7 < chain["length"] / other["length"] < 1.43):
                 continue
-            d1, _ = cKDTree(other["pts"]).query(chain["pts"])
-            d2, _ = cKDTree(chain["pts"]).query(other["pts"])
+            d1, _ = point_trees[j].query(chain["pts"])
+            d2, _ = point_trees[i].query(other["pts"])
             score = float(max(np.percentile(d1, 90), np.percentile(d2, 90)))
             if score <= max_score:
                 cand.append((score, i, j))
@@ -265,15 +266,15 @@ def _rebuild_face_with_wire(face, old_wire, new_wire):
     from OCP.TopoDS import TopoDS
 
     loc = TopLoc_Location()
-    surf = BRep_Tool.Surface_s(TopoDS.Face(face), loc)
-    outer = BRepTools.OuterWire_s(TopoDS.Face(face))
+    surf = BRep_Tool.Surface_s(as_face(face), loc)
+    outer = BRepTools.OuterWire_s(as_face(face))
     all_wires = _sub(face, TopAbs_WIRE)
     wires2 = [new_wire if w.IsSame(old_wire) else w for w in all_wires]
     outer2 = new_wire if outer.IsSame(old_wire) else outer
-    maker = BRepBuilderAPI_MakeFace(surf, TopoDS.Wire(outer2), True)
+    maker = BRepBuilderAPI_MakeFace(surf, as_wire(outer2), True)
     for w in wires2:
         if not w.IsSame(outer2):
-            maker.Add(TopoDS.Wire(w))
+            maker.Add(as_wire(w))
     if not maker.IsDone():
         return None
     new_face = maker.Face()
@@ -289,7 +290,7 @@ def _rebuild_face_with_wire(face, old_wire, new_wire):
     return fixed if BRepCheck_Analyzer(fixed).IsValid() else new_face
 
 
-def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_face=None):
+def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_face=None, precision_cap=None):
     """Rewrite chain's face so its wire reuses donor_edges (shared topology)."""
     from OCP.BRep import BRep_Builder
     from OCP.BRepCheck import BRepCheck_Analyzer
@@ -318,7 +319,10 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
         from OCP.TopoDS import TopoDS as _T
 
         for e in donor_edges:
-            BRepLib.UpdateEdgeTol_s(_T.Edge(e), max(0.05, float(score) * 1.5))
+            if precision_cap is None:
+                BRepLib.UpdateEdgeTol_s(_T.Edge(e), max(0.05, float(score) * 1.5))
+            else:
+                BRepLib.UpdateEdgeTol_s(as_edge(e),1e-7,float(precision_cap))
     except Exception:
         pass
     for rev, use_fix in ((True, False), (False, False), (True, True), (False, True)):
@@ -331,10 +335,10 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
         try:
             if not use_fix:
                 raise RuntimeError("skip ShapeFix to preserve shared edge identity")
-            sfw = ShapeFix_Wire(
-                new_wire, TopoDS.Face(face), max(1.0, float(score) * 3)
-            )
-            sfw.SetMaxTolerance(max(2.0, float(score) * 4))
+            repair_precision=(max(1.,float(score)*3) if precision_cap is None
+                              else min(float(precision_cap),max(1e-5,float(score)*2)))
+            sfw=ShapeFix_Wire(new_wire,as_face(face),repair_precision)
+            sfw.SetMaxTolerance(max(2.,float(score)*4) if precision_cap is None else float(precision_cap))
             sfw.Perform()
             new_wire = sfw.Wire()
         except Exception as exc:  # pragma: no cover - OCCT guard
@@ -702,7 +706,7 @@ def repair_invalid_faces(faces):
             continue
         area0 = _face_area(face)
         try:
-            fixer = ShapeFix_Face(TopoDS.Face(face))
+            fixer = ShapeFix_Face(as_face(face))
             fixer.FixOrientation()
             fixer.FixMissingSeam()
             fixer.Perform()
@@ -725,12 +729,9 @@ def edge_ancestor_dist(faces):
 
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
     from OCP.TopExp import TopExp
-    from OCP.collections import (
-        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher,
-    )
 
     comp = _compound(faces) if not hasattr(faces, "ShapeType") else faces
-    amap = IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
+    amap = edge_face_map()
     TopExp.MapShapesAndAncestors_s(comp, TopAbs_EDGE, TopAbs_FACE, amap)
     return dict(
         Counter(
@@ -745,7 +746,7 @@ def _surface_info(face):
         from OCP.BRepAdaptor import BRepAdaptor_Surface
         from OCP.TopoDS import TopoDS
 
-        adaptor = BRepAdaptor_Surface(TopoDS.Face(face))
+        adaptor = BRepAdaptor_Surface(as_face(face))
         kind = str(adaptor.GetType()).split(".")[-1].replace("GeomAbs_", "")
         if kind == "Plane":
             ax = adaptor.Plane().Axis()
@@ -867,10 +868,18 @@ def _split_chains_at_junctions(faces, chains):
 
 def _pair_segments(segments, max_endpoint_dev=0.25):
     """Pair segments from different faces by matching both endpoints."""
+    from scipy.spatial import cKDTree
     cand = []
-    for i in range(len(segments)):
-        for j in range(i + 1, len(segments)):
-            a, b = segments[i], segments[j]
+    if not segments:
+        return []
+    endpoints = np.asarray([p for seg in segments for p in seg["ends"]], dtype=float)
+    tree = cKDTree(endpoints)
+    for i, a in enumerate(segments):
+        # Any matching segment must have at least one endpoint near a[0].
+        # Exact same endpoint-distance criterion is still evaluated below.
+        possible = sorted({idx//2 for idx in tree.query_ball_point(a["ends"][0], max_endpoint_dev) if idx//2 > i})
+        for j in possible:
+            b = segments[j]
             if a["face"] == b["face"]:
                 continue
             dev = min(
@@ -906,8 +915,8 @@ def _intss_new_edge(faces, seg_a, seg_b):
         from OCP.gp import gp_Pnt
         from scipy.spatial import cKDTree
 
-        surf_a = BRep_Tool.Surface_s(TopoDS.Face(faces[seg_a["face"]]), TopLoc_Location())
-        surf_b = BRep_Tool.Surface_s(TopoDS.Face(faces[seg_b["face"]]), TopLoc_Location())
+        surf_a = BRep_Tool.Surface_s(as_face(faces[seg_a["face"]]), TopLoc_Location())
+        surf_b = BRep_Tool.Surface_s(as_face(faces[seg_b["face"]]), TopLoc_Location())
         inter = GeomAPI_IntSS(surf_a, surf_b, 1e-7)
         if not inter.IsDone() or inter.NbLines() == 0:
             return None, float("inf")
@@ -1062,3 +1071,176 @@ def stitch_intersection_edges(faces, max_rounds=16, time_budget_sec=30.0):
             break
     stats["free_after"] = free_edge_count(faces)
     return faces, stats
+
+
+def try_source_intersection_repair(sewed, mesh, cfg, time_budget_sec=18.):
+    """Repair only a few residual cross-cylinder edge-chain mismatches.
+
+    Choose the exact analytic intersection from the two fitted surfaces;
+    source mesh witnesses, endpoints and actual material checks (by the
+    caller) are mandatory. The input shape is deep-copied and any failed
+    replacement round is discarded. Never infer a missing boundary.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.TopAbs import TopAbs_FACE
+    from scipy.spatial import cKDTree
+    from ..export.step_audit import audit_shape,_shape_map,_map_items,_surface_distances
+    if not mesh.is_watertight:
+        return None
+    original=audit_shape(sewed)
+    if not original["brep_valid"] or original["num_solids"] or not 0<original["free_edges"]<=40:
+        return None
+    deadline=time.perf_counter()+time_budget_sec
+    source_tol=min(.02,float(cfg.rms_threshold_mm)*.4)
+    precision=min(.05,float(cfg.sewing_tolerance_mm))
+    if source_tol<=0 or precision<=0:return None
+    copy=BRepBuilderAPI_Copy(sewed,True,False).Shape()
+    faces=[as_face(f) for f in _map_items(_shape_map(copy,TopAbs_FACE))]
+    if len(faces)!=original["num_faces"]:return None
+    replaced=0
+    for _ in range(2):
+        if time.perf_counter()>=deadline:break
+        chains=_find_chains(faces)
+        if len(chains)<2 or len(chains)>8:break
+        for c in chains:
+            c["pts"]=np.vstack([_edge_pts(e,n=129) for e in c["edges"]])
+            c["cent"]=c["pts"].mean(axis=0)
+            ends=np.vstack([_endpoints(e) for e in c["edges"]])
+            _,inv,counts=np.unique(np.round(ends,5),axis=0,return_inverse=True,return_counts=True)
+            c["ends"]=ends[counts[inv]==1]
+        done=False
+        for _score,i,j in _pair_chains(chains,.25):
+            if time.perf_counter()>=deadline:break
+            a,b=chains[i],chains[j]
+            if len(a["ends"])!=2 or len(b["ends"])!=2:continue
+            e1,e2=a["ends"],b["ends"]
+            if min(np.max(np.linalg.norm(e1-e2,axis=1)),
+                   np.max(np.linalg.norm(e1-e2[::-1],axis=1)))>source_tol:continue
+            ia,ib=_surface_info(faces[a["face"]]),_surface_info(faces[b["face"]])
+            if (not ia or not ib or ia["kind"]!="Cylinder" or ib["kind"]!="Cylinder"
+                    or abs(float(ia["axis"]@ib["axis"]))>.999):continue
+            edge,dev=_intss_new_edge(faces,a,b)
+            if edge is None or not np.isfinite(dev) or dev>source_tol:continue
+            pp=_edge_pts(edge,n=257)
+            if not len(pp):continue
+            d_source=_surface_distances(pp,mesh.vertices,mesh.faces)
+            da=cKDTree(a["pts"]).query(pp)[0]
+            db=cKDTree(b["pts"]).query(pp)[0]
+            if (d_source.max()>source_tol or min(da.max(),db.max())>source_tol
+                    or max(da.max(),db.max())>.25):continue
+            # A one-sided rewrite is never returned. Limit healing of both
+            # wires to the actual configured sewing tolerance.
+            if not _replace_chain(faces,a,[edge],source_tol,
+                                  donor_face=faces[b["face"]],precision_cap=precision):
+                return None
+            if not _replace_chain(faces,b,[edge],source_tol,
+                                  donor_face=faces[a["face"]],precision_cap=precision):
+                return None
+            replaced+=2;done=True;break
+        if not done:break
+    if not replaced:return None
+    return faces,replaced
+
+def try_source_plane_cylinder_residual_repair(shape, mesh, cfg, time_budget_sec=45.):
+    """Close a bounded set of source-supported plane/cylinder rim gaps.
+
+    This is a geometry repair, not a larger sewing tolerance. Both
+    affected wires receive the same exact analytic surface intersection.
+    Only unambiguous short residual chains, whose existing endpoints
+    and new curve lie close to the original STL, are eligible.
+    """
+    from collections import Counter
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepLib import BRepLib
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL
+    from scipy.spatial import cKDTree
+    from ..core.occ_compat import as_shell
+    from ..export.step_audit import audit_shape,_shape_map,_map_items,_surface_distances,mesh_source_metrics
+
+    orig=audit_shape(shape)
+    tol=float(cfg.rms_threshold_mm)
+    # Do not stretch the geometric sewing budget. These are genuinely
+    # tiny planar/circular rim differences inside the requested error.
+    precision=min(.005,tol*.1,float(cfg.sewing_tolerance_mm))
+    if (not mesh.is_watertight or not orig["brep_valid"] or orig["num_solids"]
+            or not 1<=orig["free_edges"]<=24 or orig["nonmanifold_edges"]
+            or orig["invalid_faces"] or orig["num_faces"]>150 or precision<=1e-6):
+        return None
+    source=mesh_source_metrics(mesh.vertices,mesh.faces)
+    if not source["is_volume"] or source["components"]!=1:return None
+    deadline=time.perf_counter()+time_budget_sec
+    native=BRepBuilderAPI_Copy(shape,True,False).Shape()
+    faces=[as_face(f) for f in _map_items(_shape_map(native,TopAbs_FACE))]
+    evidence=[]
+    for _ in range(6):
+        if time.perf_counter()>=deadline:return None
+        chains=_find_chains(faces)
+        if not 2<=len(chains)<=16:break
+        for c in chains:
+            c["pts"]=np.vstack([_edge_pts(e,n=129) for e in c["edges"]])
+            c["cent"]=c["pts"].mean(axis=0)
+            ep=np.vstack([_endpoints(e) for e in c["edges"]])
+            _,inv,n=np.unique(np.round(ep,5),axis=0,return_inverse=True,return_counts=True)
+            c["ends"]=ep[n[inv]==1]
+        infos=[_surface_info(faces[c["face"]]) for c in chains]
+        pairs=[]
+        for i,a in enumerate(chains):
+            if len(a["ends"])!=2 or not infos[i]:continue
+            for j in range(i+1,len(chains)):
+                b=chains[j]
+                if len(b["ends"])!=2 or not infos[j] or a["face"]==b["face"]:continue
+                if {infos[i]["kind"],infos[j]["kind"]}!={"Plane","Cylinder"}:continue
+                if min(a["length"],b["length"])<=0 or not .7<a["length"]/b["length"]<1.43:continue
+                endpoint=min(np.max(np.linalg.norm(a["ends"]-b["ends"],axis=1)),
+                             np.max(np.linalg.norm(a["ends"]-b["ends"][::-1],axis=1)))
+                if endpoint>precision:continue
+                da=cKDTree(b["pts"]).query(a["pts"])[0];db=cKDTree(a["pts"]).query(b["pts"])[0]
+                score=float(max(da.max(),db.max()))
+                if score<=precision:pairs.append((score,i,j))
+        degree=Counter(i for _,a,b in pairs for i in (a,b))
+        done=False
+        for score,i,j in sorted(pairs):
+            if degree[i]!=1 or degree[j]!=1:continue
+            a,b=chains[i],chains[j]
+            edge,dev=_intss_new_edge(faces,a,b)
+            if edge is None or not np.isfinite(dev) or dev>precision:continue
+            pts=_edge_pts(edge,n=257)
+            end=np.array(_endpoints(edge))
+            if not len(pts) or len(end)!=2:continue
+            def end_error(c):
+                return min(np.max(np.linalg.norm(c["ends"]-end,axis=1)),
+                           np.max(np.linalg.norm(c["ends"]-end[::-1],axis=1)))
+            if max(end_error(a),end_error(b))>precision:continue
+            src=float(_surface_distances(pts,mesh.vertices,mesh.faces).max())
+            da=float(cKDTree(a["pts"]).query(pts)[0].max())
+            db=float(cKDTree(b["pts"]).query(pts)[0].max())
+            if not np.isfinite(src+da+db) or src>precision*.5 or max(da,db)>precision:continue
+            if not _replace_chain(faces,a,[edge],precision,donor_face=faces[b["face"]],precision_cap=precision):
+                return None
+            if not _replace_chain(faces,b,[edge],precision,donor_face=faces[a["face"]],precision_cap=precision):
+                return None
+            evidence.append({"source_max_mm":src,"wire_endpoint_max_mm":float(max(end_error(a),end_error(b))),
+                             "old_chain_max_mm":float(max(da,db))})
+            done=True;break
+        if not done:break
+    if not evidence or time.perf_counter()>=deadline:return None
+    sew=BRepBuilderAPI_Sewing(precision)
+    sew.SetMaxTolerance(precision)
+    for f in faces:sew.Add(f)
+    sew.Perform();sewed=sew.SewedShape()
+    if sewed.IsNull():return None
+    a=audit_shape(sewed)
+    if (not a["brep_valid"] or a["free_edges"] or a["nonmanifold_edges"] or a["invalid_faces"]
+            or a["num_faces"]!=orig["num_faces"] or a["surface_types"]!=orig["surface_types"]):
+        return None
+    shells=list(_map_items(_shape_map(sewed,TopAbs_SHELL)))
+    if len(shells)!=1:return None
+    solid=BRepBuilderAPI_MakeSolid(as_shell(shells[0])).Solid()
+    if not BRepLib.OrientClosedSolid_s(solid) or not BRepCheck_Analyzer(solid).IsValid():return None
+    a=audit_shape(solid)
+    if (not a["is_solid"] or a["num_faces"]!=orig["num_faces"] or a["surface_types"]!=orig["surface_types"]
+            or abs(a["volume_mm3"]-source["volume_mm3"])>.01*source["volume_mm3"]):
+        return None
+    return solid,{"initial_free_edges":orig["free_edges"],"final_free_edges":0,
+                  "sewing_precision_mm":precision,"pairs":evidence}

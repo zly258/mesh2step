@@ -569,6 +569,9 @@ def test_area4_cli_end_to_end_convert(tmp_path: Path):
         check=False,
     )
     assert proc.returncode == 0, f"CLI failed (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    import json
+    machine_report=json.loads(proc.stdout)
+    assert machine_report["delivery_audit"]["readable"]
     assert out_stp.exists() and out_stp.stat().st_size > 200
 
     step_check = _read_and_validate_step(out_stp)

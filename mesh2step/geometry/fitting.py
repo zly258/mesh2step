@@ -402,46 +402,44 @@ def _fit_cone(
     pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
     u0, v0 = _orthonormal_basis(axis0)
     p_mean = pts_init.mean(axis=0)
-    t_vals = (pts_init - p_mean) @ axis0
-    t_med = float(np.median(t_vals))
-    low_pts = pts_init[t_vals <= t_med]
-    high_pts = pts_init[t_vals >= t_med]
-    if len(low_pts) < 3 or len(high_pts) < 3:
+    # Estimate the transverse cone axis from the projected source
+    # normals. The radial component of a conical normal points towards
+    # (or away from) the axis, independent of the cone radius at that z.
+    # This is more stable for a partial cone than fitting two circles to
+    # mixed radii and avoids the incorrect sign change of one basis axis.
+    xy_c = np.column_stack([(face_centroids-p_mean)@u0,(face_centroids-p_mean)@v0])
+    radial_n = np.column_stack([face_normals@u0,face_normals@v0])
+    nr = np.linalg.norm(radial_n,axis=1)
+    good = nr>0.1
+    if np.count_nonzero(good)<4:
         return None
-    rel_l = low_pts - p_mean
-    rel_h = high_pts - p_mean
-    c_l, r_l = _fit_circle_2d_kasa(np.column_stack([rel_l @ u0, rel_l @ v0]))
-    c_h, r_h = _fit_circle_2d_kasa(np.column_stack([rel_h @ u0, rel_h @ v0]))
-    if r_h < r_l:
-        axis0 = -axis0
-        u0, v0 = _orthonormal_basis(axis0)
-        t_vals = -t_vals
-        r_l, r_h = r_h, r_l
-        c_l, c_h = -c_l, -c_h
-
-    t_min = float(t_vals.min())
-    t_max = float(t_vals.max())
-    if t_max - t_min < 1e-4:
+    tangent = np.column_stack([-radial_n[good,1],radial_n[good,0]]) / nr[good,None]
+    weights = np.sqrt(np.maximum(w[good],1e-15))
+    A = tangent*weights[:,None]
+    rhs = np.einsum("ij,ij->i",tangent,xy_c[good])*weights
+    center,_,rank,_ = np.linalg.lstsq(A,rhs,rcond=None)
+    if rank<2 or not np.isfinite(center).all():
         return None
-    c_mid = 0.5 * (c_l + c_h)
-    o_init = p_mean + c_mid[0] * u0 + c_mid[1] * v0 + t_min * axis0
-    d_init = pts_init - o_init
-    h_init = d_init @ axis0
-    rho_init = np.linalg.norm(d_init - h_init[:, None] * axis0[None, :], axis=1)
-
-    # Closed-form 1D linear regression (faster & warning-free vs np.polyfit)
-    h_mean = float(h_init.mean())
-    rho_mean = float(rho_init.mean())
-    dh = h_init - h_mean
-    denom = float(np.dot(dh, dh))
-    if denom < 1e-12:
+    center_3d=p_mean+center[0]*u0+center[1]*v0
+    d=pts_init-center_3d
+    h=d@axis0
+    rho=np.linalg.norm(d-h[:,None]*axis0,axis=1)
+    dh=h-h.mean()
+    denom=float(np.dot(dh,dh))
+    if denom<1e-12:
         return None
-    slope = float(np.dot(dh, rho_init - rho_mean) / denom)
-    r_ref0 = rho_mean - slope * h_mean
-    if slope <= np.tan(np.deg2rad(min_half_angle_deg)):
+    slope=float(np.dot(dh,rho-rho.mean())/denom)
+    if slope<0:
+        axis0=-axis0
+        u0,v0=_orthonormal_basis(axis0)
+        h=-h
+        slope=-slope
+    if slope<=np.tan(np.deg2rad(min_half_angle_deg)):
         return None
-    alpha0 = float(np.arctan(slope))
-    r_ref0 = max(1e-3, float(r_ref0))
+    h_min=float(h.min())
+    o_init=center_3d+h_min*axis0
+    alpha0=float(np.arctan(slope))
+    r_ref0=max(1e-3,float(rho.mean()-slope*(h.mean()-h_min)))
 
     x0 = np.array([0.0, 0.0, 0.0, 0.0, r_ref0, alpha0], dtype=np.float64)
 
@@ -547,6 +545,54 @@ def _fit_cone(
     )
 
 
+def _torus_normal_seeds(points, centroids, normals, areas, bbox_diag):
+    """Derive circle-spine seeds from source normal offsets, including partial arcs.
+
+    On a ring torus, offsetting each surface point by its signed tube
+    radius along the normal puts it on one circle. Weighted planarity of
+    that offset cloud is a cheap scalar initialization, not a final fit.
+    """
+    from scipy.optimize import minimize_scalar
+    if len(centroids)<12:return []
+    if len(centroids)>1200:
+        ii=np.linspace(0,len(centroids)-1,1200,dtype=int)
+        centroids,normals,areas=centroids[ii],normals[ii],areas[ii]
+    w=areas/max(float(areas.sum()),1e-12)
+    scale=max(float(np.linalg.norm(np.ptp(points,axis=0))),.01)
+    lo=max(.001,scale*.0001);hi=min(bbox_diag*2,scale*5)
+    if hi<=lo:return []
+    def cloud(signed_radius):
+        spine=centroids-signed_radius*normals
+        mean=(spine*w[:,None]).sum(axis=0)
+        cov=((spine-mean)*w[:,None]).T@(spine-mean)
+        vals,vecs=np.linalg.eigh(cov)
+        return spine,mean,vals,vecs[:,0]
+    def loss(signed_radius):
+        _,_,vals,_=cloud(signed_radius)
+        if vals[1]<scale*scale*1e-10:return 1.
+        return max(0.,float(vals[0]))/max(float(vals[1]),1e-12)
+    grid=np.geomspace(lo,hi,24)
+    seeds=[]
+    for sign in (-1.,1.):
+        val=np.array([loss(sign*r) for r in grid])
+        orders=np.argsort(val)[:3]
+        for idx in orders:
+            low=grid[max(0,idx-1)];high=grid[min(len(grid)-1,idx+1)]
+            if high<=low:continue
+            res=minimize_scalar(lambda r:loss(sign*r),bounds=(low,high),method="bounded",options={"maxiter":24})
+            minor=float(res.x);spine,mean,vals,axis=cloud(sign*minor)
+            u,v=_orthonormal_basis(axis)
+            rel=spine-mean
+            c2,major=_fit_circle_2d_kasa(np.column_stack([rel@u,rel@v]))
+            center=mean+c2[0]*u+c2[1]*v
+            if major<=minor*1.001 or major>bbox_diag*10 or not np.isfinite(center).all():continue
+            d=points-center;h=d@axis;rho=np.linalg.norm(d-h[:,None]*axis,axis=1)
+            err=float(np.sqrt(np.mean((np.hypot(rho-major,h)-minor)**2)))
+            if np.isfinite(err):seeds.append((err,center,axis,major,minor))
+    seeds.sort(key=lambda t:t[0])
+    return [x[1:] for x in seeds[:2]]
+
+
 def _fit_torus(
     points: np.ndarray,
     face_centroids: np.ndarray,
@@ -554,25 +600,34 @@ def _fit_torus(
     face_areas: np.ndarray,
     bbox_diag: float,
 ) -> PrimitiveFit | None:
-    if len(points) < 12:
-        return None
-    pts_init = _subsample_for_lm(points, _MAX_INIT_PTS)
-    c0 = pts_init.mean(axis=0)
-    centered = pts_init - c0
-    cov = (centered.T @ centered) / max(len(pts_init), 1)
-    _eigvals, eigvecs = np.linalg.eigh(cov)
-    # Smallest variance axis of a full or planar-arc torus is its revolution axis
-    axis0 = eigvecs[:, 0]
-    axis0 /= np.linalg.norm(axis0) + 1e-12
-    u0, v0 = _orthonormal_basis(axis0)
+    if len(points)<12:return None
+    pts_init=_subsample_for_lm(points,_MAX_INIT_PTS)
+    c0=pts_init.mean(axis=0)
+    centered=pts_init-c0
+    _,eigvecs=np.linalg.eigh(centered.T@centered/max(len(pts_init),1))
+    axis0=eigvecs[:,0]
+    h0=centered@axis0
+    rho0=np.linalg.norm(centered-h0[:,None]*axis0,axis=1)
+    R0=float(np.median(rho0));r0=min(max(.005,float(np.std(h0)*1.4)),R0*.8)
+    best=None
+    args=(points,face_centroids,face_normals,face_areas,bbox_diag)
+    if R0>1e-3 and R0<=bbox_diag*10:
+        best=_fit_torus_with_seed(*args,c0,axis0,R0,r0)
+    if best is not None and best.max_error<=.002 and best.params.get("normal_rms_deg",99.)<=3.:
+        return best
+    for seed in _torus_normal_seeds(pts_init,face_centroids,face_normals,face_areas,bbox_diag):
+        cand=_fit_torus_with_seed(*args,*seed)
+        if cand is None:continue
+        score=lambda f:f.rms_error+.002*f.params.get("normal_rms_deg",99.)
+        if best is None or score(cand)<score(best):best=cand
+        if best.max_error<=.002 and best.params.get("normal_rms_deg",99.)<=3.:break
+    return best
 
-    h0 = centered @ axis0
-    rho0 = np.linalg.norm(centered - h0[:, None] * axis0[None, :], axis=1)
-    R0 = float(np.median(rho0))
-    r0 = float(max(0.5, np.std(h0) * 1.4))
-    if R0 < 1e-2 or R0 > bbox_diag * 10.0:
-        return None
 
+def _fit_torus_with_seed(points,face_centroids,face_normals,face_areas,bbox_diag,c0,axis0,R0,r0):
+    axis0=np.asarray(axis0,dtype=float).copy()
+    axis0/=max(np.linalg.norm(axis0),1e-12)
+    u0,v0=_orthonormal_basis(axis0)
     x0 = np.array([0.0, 0.0, 0.0, 0.0, 0.0, R0, min(r0, R0 * 0.8)], dtype=np.float64)
 
     def unpack(x: np.ndarray):
@@ -624,11 +679,11 @@ def _fit_torus(
         return J
 
     try:
-        opt = least_squares(res_fn, x0, jac=jac_fn, method="trf", max_nfev=45, ftol=1e-4, xtol=1e-4)
+        opt = least_squares(res_fn, x0, jac=jac_fn, method="trf", max_nfev=75, ftol=1e-5, xtol=1e-5)
     except Exception:
         return None
     center, axis, R, r = unpack(opt.x)
-    if r < 0.2 or R <= r * 1.05 or R > bbox_diag * 10.0 or not np.all(np.isfinite(center)):
+    if r < 0.005 or R <= r * 1.001 or R > bbox_diag * 10.0 or not np.all(np.isfinite(center)):
         return None
 
     pts_eval = _subsample_for_lm(points, _MAX_EVAL_PTS)
@@ -695,7 +750,11 @@ def fit_region_primitive(
         np.mean(np.abs((points - plane_fit.params["origin"]) @ plane_fit.params["normal"]) <= cfg.rms_threshold_mm)
     )
 
-    if (plane_fit.rms_error <= cfg.plane_preference_rms_mm and plane_fit.params["normal_rms_deg"] <= 5.0) or len(f_idx) <= 3:
+    # Early returns require near-exact source evidence, not merely a
+    # result small enough to hide a fillet/cone on a tiny component.
+    early_tol=max(1e-5,min(.005,cfg.rms_threshold_mm*.1))
+    if (plane_fit.rms_error <= cfg.plane_preference_rms_mm and plane_fit.max_error <= early_tol
+        and plane_fit.params["normal_rms_deg"] <= 5.0) or len(f_idx) <= 3:
         return plane_fit
 
     # Spiked planar face guard: if >=90% of vertices are tight planar inliers (robust_rms <= plane_preference_rms_mm)
@@ -719,7 +778,7 @@ def fit_region_primitive(
     cyl = _fit_cylinder(points, centroids, normals, areas, mesh.bbox_diag)
     if cyl is not None:
         cyl.region_id = region.region_id
-        if cyl.rms_error <= fast_rms and cyl.params.get("normal_rms_deg", 99.0) <= 3.5:
+        if cyl.rms_error <= fast_rms and cyl.max_error <= early_tol and cyl.params.get("normal_rms_deg", 99.0) <= 3.5:
             return cyl
         # Spiked cylinder guard: if >=88% of vertices lie tightly on the cylinder and only
         # a few extreme spike vertices inflate least-squares RMS, use the inlier RMS.
@@ -740,14 +799,14 @@ def fit_region_primitive(
     sph = _fit_sphere(points, centroids, normals, areas, mesh.bbox_diag)
     if sph is not None:
         sph.region_id = region.region_id
-        if sph.rms_error <= fast_rms and sph.params.get("normal_rms_deg", 99.0) <= 3.5:
+        if sph.rms_error <= fast_rms and sph.max_error <= early_tol and sph.params.get("normal_rms_deg", 99.0) <= 3.5:
             return sph
         candidates.append(sph)
 
     cone = _fit_cone(points, centroids, normals, areas, mesh.bbox_diag, cfg.cone_min_half_angle_deg)
     if cone is not None:
         cone.region_id = region.region_id
-        if cone.rms_error <= fast_rms and cone.params.get("normal_rms_deg", 99.0) <= 3.5:
+        if cone.rms_error <= fast_rms and cone.max_error <= early_tol and cone.params.get("normal_rms_deg", 99.0) <= 3.5:
             return cone
         candidates.append(cone)
 

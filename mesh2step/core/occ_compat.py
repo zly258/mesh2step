@@ -322,3 +322,22 @@ def ascii_temp_write_path(dest, prefix: str = "mesh2step_write_"):
                     pass
 
     return _cm()
+
+
+def as_wire(shape: TopoDS_Shape):
+    """Downcast across cadquery-ocp 7.x/8.x bindings."""
+    return TopoDS.Wire_s(shape) if hasattr(TopoDS, "Wire_s") else TopoDS.Wire(shape)
+
+
+def as_vertex(shape: TopoDS_Shape):
+    return TopoDS.Vertex_s(shape) if hasattr(TopoDS, "Vertex_s") else TopoDS.Vertex(shape)
+
+
+def edge_face_map():
+    """Version-neutral indexed map of topological edge/face ancestry."""
+    try:
+        from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+        return TopTools_IndexedDataMapOfShapeListOfShape()
+    except ImportError:
+        from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher
+        return IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()

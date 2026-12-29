@@ -36,93 +36,97 @@ def _simplify_region_tris_vertex_cluster(
     verts: np.ndarray,
     tris: np.ndarray,
     target_tris: int,
+    max_sampled_deviation_mm: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Fast deterministic spatial vertex-clustering to keep huge freeform regions CAD-openable in STEP."""
     n_in = len(tris)
     if n_in <= target_tris:
         return verts, tris
-    # For extremely dense single regions, pre-bound with deterministic stride sampling when clustering fails
+    # Preserve the interface to adjacent analytic regions. Never stride-sample
+    # triangles: that creates new boundary holes instead of simplifying a mesh.
     target_tris = max(4, int(target_tris))
     used_v = np.unique(tris.ravel())
     pts = verts[used_v]
     pmin = pts.min(axis=0)
     span = np.maximum(pts.max(axis=0) - pmin, 1e-6)
-    ratio = np.sqrt(target_tris / max(n_in, 1))
     diag = float(np.linalg.norm(span))
-    e0_vec = verts[tris[:, 1]] - verts[tris[:, 0]]
-    e0_sq = np.einsum("ij,ij->i", e0_vec, e0_vec)
-    mean_e = max(float(np.sqrt(max(float(np.median(e0_sq)), 0.0))), diag * 1e-4)
-    cell = mean_e / max(ratio, 0.05)
+    ratio = np.sqrt(target_tris / n_in)
+    e0 = verts[tris[:, 1]] - verts[tris[:, 0]]
+    cell = max(float(np.median(np.linalg.norm(e0, axis=1))), diag * 1e-4) / max(ratio, 0.05)
 
-    def _fast_area(v: np.ndarray, t: np.ndarray) -> float:
-        if len(t) == 0:
-            return 0.0
-        c = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
-        return float(0.5 * np.sum(np.sqrt(np.maximum(np.einsum("ij,ij->i", c, c), 0.0))))
+    def topology(t):
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        t_unique = np.unique(t.ravel())
+        compact = np.searchsorted(t_unique, t)
+        edges = np.sort(np.concatenate((t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]])), axis=1)
+        edges, counts = np.unique(edges, axis=0, return_counts=True)
+        ec = np.searchsorted(t_unique, edges)
+        graph = coo_matrix((np.ones(len(ec)), (ec[:, 0], ec[:, 1])), shape=(len(t_unique), len(t_unique)))
+        comps = connected_components(graph, directed=False, return_labels=False)
+        return edges[counts == 1], bool(np.any(counts > 2)), len(t_unique) - len(edges) + len(t), comps
 
-    def _bounded_fallback() -> tuple[np.ndarray, np.ndarray]:
-        if n_in > target_tris * 2:
-            idx = np.linspace(0, n_in - 1, target_tris, dtype=np.int64)
-            return verts, tris[idx]
+    def area(v, t):
+        return float(np.linalg.norm(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), axis=1).sum() * 0.5)
+
+    boundary, nonmanifold, euler, components = topology(tris)
+    if nonmanifold:
         return verts, tris
-
+    pin = np.unique(boundary.ravel())
+    pin_mask = np.isin(used_v, pin)
+    orig_area = area(verts, tris)
+    best = (verts, tris)
     v2c = np.full(len(verts), -1, dtype=np.int64)
-    c_pts = verts
-    new_tris = tris
-    for _ in range(4):
-        inv_cell = 1.0 / max(cell, 1e-6)
-        q = np.floor((pts - pmin) * inv_cell).astype(np.int64)
-        # Fast 1D packed key instead of slow row-wise np.unique(axis=0)
-        q_max = np.maximum(q.max(axis=0) + 1, 1)
-        if int(q_max[0]) * int(q_max[1]) * int(q_max[2]) < (1 << 60):
-            keys = q[:, 0] * (q_max[1] * q_max[2]) + q[:, 1] * q_max[2] + q[:, 2]
-            uniq_k, inv = np.unique(keys, return_inverse=True)
-            n_c = len(uniq_k)
-        else:
-            uniq_q, inv = np.unique(q, axis=0, return_inverse=True)
-            n_c = len(uniq_q)
-
+    for _ in range(6):
+        q = np.floor((pts - pmin) / max(cell, 1e-6)).astype(np.int64)
+        # Boundary vertices get distinct cells, separate from every interior vertex.
+        unique_tag = np.where(pin_mask, np.arange(len(pts)) + 1, 0)
+        keys = np.column_stack((q, unique_tag))
+        _, inv = np.unique(keys, axis=0, return_inverse=True)
+        n_c = int(inv.max()) + 1
         c_pts = np.zeros((n_c, 3), dtype=np.float64)
-        counts = np.bincount(inv, minlength=n_c).astype(np.float64)
         np.add.at(c_pts, inv, pts)
-        c_pts /= np.maximum(counts[:, None], 1.0)
-
+        c_pts /= np.bincount(inv, minlength=n_c)[:, None]
         v2c[used_v] = inv
-        new_tris = v2c[tris]
-        valid = (
-            (new_tris[:, 0] != new_tris[:, 1])
-            & (new_tris[:, 1] != new_tris[:, 2])
-            & (new_tris[:, 0] != new_tris[:, 2])
-        )
-        new_tris = new_tris[valid]
-        if len(new_tris) > 0:
-            sorted_t = np.sort(new_tris, axis=1)
-            if n_c < 2000000:
-                tkeys = sorted_t[:, 0] * (n_c * n_c) + sorted_t[:, 1] * n_c + sorted_t[:, 2]
-                _, keep_idx = np.unique(tkeys, return_index=True)
-            else:
-                _, keep_idx = np.unique(sorted_t, axis=0, return_index=True)
-            new_tris = new_tris[np.sort(keep_idx)]
-        if len(new_tris) <= int(target_tris * 1.4) or len(new_tris) <= 12:
-            if len(new_tris) == 0:
-                return _bounded_fallback()
-            orig_a = _fast_area(verts, tris)
-            new_a = _fast_area(c_pts, new_tris)
-            if orig_a > 1e-6 and new_a < orig_a * 0.80:
-                return _bounded_fallback()
-            return c_pts, new_tris
+        candidate = v2c[tris]
+        valid = ((candidate[:, 0] != candidate[:, 1]) &
+                 (candidate[:, 1] != candidate[:, 2]) &
+                 (candidate[:, 2] != candidate[:, 0]))
+        candidate = candidate[valid]
+        if len(candidate):
+            _, keep = np.unique(np.sort(candidate, axis=1), axis=0, return_index=True)
+            candidate = candidate[np.sort(keep)]
+            new_boundary, new_nm, new_euler, new_components = topology(candidate)
+            mapped_boundary = np.sort(v2c[boundary], axis=1).tolist()
+            new_area = area(c_pts, candidate)
+            if (not new_nm and new_euler == euler and new_components == components
+                and sorted(mapped_boundary) == sorted(new_boundary.tolist())
+                and (orig_area <= 1e-6 or abs(new_area - orig_area) <= 0.1 * orig_area)
+                and len(candidate) < len(best[1])):
+                best = (c_pts, candidate)
+                if len(candidate) <= target_tris * 1.4:
+                    break
         cell *= 1.45
-
-    if len(new_tris) == 0:
-        return _bounded_fallback()
-    orig_a = _fast_area(verts, tris)
-    new_a = _fast_area(c_pts, new_tris)
-    if orig_a > 1e-6 and new_a < orig_a * 0.80:
-        return _bounded_fallback()
-    if len(new_tris) > target_tris * 2:
-        idx = np.linspace(0, len(new_tris) - 1, target_tris, dtype=np.int64)
-        new_tris = new_tris[idx]
-    return c_pts, new_tris
+    # Topology and total area alone can preserve a lobe while flattening
+    # important curvature. Check both directions against the observed
+    # source region before producing a reduced reference for delivery.
+    if max_sampled_deviation_mm is not None and len(best[1])<len(tris):
+        try:
+            from ..export.step_audit import _sample_surface,_surface_distances
+            def compact(v,t):
+                ids,inv=np.unique(t.ravel(),return_inverse=True)
+                return v[ids],inv.reshape(-1,3)
+            sv,sf=compact(verts,tris);rv,rf=compact(*best)
+            fwd=_surface_distances(_sample_surface(sv,sf,count=192),rv,rf)
+            rev=_surface_distances(_sample_surface(rv,rf,count=192),sv,sf)
+            worst=max(float(fwd.max()),float(rev.max()))
+            if not np.isfinite(worst) or worst>max_sampled_deviation_mm:
+                return verts,tris
+        except Exception:
+            return verts,tris
+    # If no safe reduction exists, preserve the original mesh, not a perforated
+    # sample. Callers may refuse an excessive reference export explicitly.
+    return best
 
 
 def _try_build_bilinear_quad_face(
@@ -857,7 +861,6 @@ def _try_build_extrusion_faces(
     from OCP.gp import gp_Vec
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopoDS import TopoDS
-    as_face = TopoDS.Face
 
     poly = BRepBuilderAPI_MakePolygon()
     for p in pts0:
@@ -1177,7 +1180,6 @@ def _try_build_swept_pipe_faces(
     from OCP.gp import gp_Ax2, gp_Circ
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopoDS import TopoDS
-    as_face = TopoDS.Face
 
     n_pts = len(c_arr)
     # V8.1: For long constant-radius helical coils / multi-turn pipes (n_pts > 48),
@@ -1311,22 +1313,29 @@ def _try_build_swept_pipe_faces(
     return out_faces if out_faces else None
 
 
+class ReferenceBudgetExceeded(ValueError):
+    """No topology-preserving reference can meet the configured face budget."""
+
+
 def _build_faceted_brep_faces(
     region: FaceRegion,
     mesh: MeshData,
     refined_verts: np.ndarray,
     max_tris: int = 240,
+    max_sampled_deviation_mm: float | None = None,
 ) -> list[TopoDS_Shape]:
     """Fast planar B-Rep triangle fallback with spatial clustering so large freeform regions open cleanly in CAD."""
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-
     f_idx = region.face_indices
     if len(f_idx) == 0:
         return []
     verts = refined_verts
     tris = mesh.faces[f_idx]
     if len(tris) > max_tris:
-        verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris)
+        verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris,
+                                                          max_sampled_deviation_mm=max_sampled_deviation_mm)
+
+    if len(tris) > max(12000, max_tris):
+        raise ReferenceBudgetExceeded("Topology-preserving reference exceeds face budget; reduce mesh externally")
 
     # Vectorized degenerate-triangle pre-filter (avoids 4x per-triangle np.linalg.norm/cross overhead)
     p0_arr = verts[tris[:, 0]]
@@ -1344,26 +1353,199 @@ def _build_faceted_brep_faces(
     )
     if not np.any(valid_mask):
         return []
-    p0_list = p0_arr[valid_mask].tolist()
-    p1_list = p1_arr[valid_mask].tolist()
-    p2_list = p2_arr[valid_mask].tolist()
-    check_each = len(p0_list) <= 32
+    return _build_indexed_triangle_faces(verts, tris[valid_mask],
+                                         merge_coplanar_pairs=len(tris)>=120 and len(mesh.faces)>=10000)
 
-    out_faces: list[TopoDS_Shape] = []
-    from OCP.gp import gp_Pnt as _gp_Pnt
-    for a, b, c in zip(p0_list, p1_list, p2_list):
-        poly = BRepBuilderAPI_MakePolygon(
-            _gp_Pnt(a[0], a[1], a[2]),
-            _gp_Pnt(b[0], b[1], b[2]),
-            _gp_Pnt(c[0], c[1], c[2]),
-            True,
-        )
-        if not poly.IsDone():
+
+class _ReferenceFaces(list):
+    """List of B-Rep faces, with explicit source triangle coverage."""
+    def __init__(self):
+        super().__init__()
+        self.represented_triangles=0
+        self.merged_pairs=0
+
+
+def _coplanar_triangle_pairs(verts,tris,plane_tol=1e-5):
+    """Greedy disjoint exact-topology coplanar pairs with oriented quad boundaries."""
+    if len(tris)<2:return {}
+    tri=verts[tris]
+    normals=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+    lengths=np.linalg.norm(normals,axis=1)
+    normals/=np.maximum(lengths[:,None],1e-30)
+    ed=np.concatenate((tris[:,[0,1]],tris[:,[1,2]],tris[:,[2,0]]))
+    owners=np.tile(np.arange(len(tris)),3)
+    order=np.lexsort((np.maximum(ed[:,0],ed[:,1]),np.minimum(ed[:,0],ed[:,1])))
+    ed=ed[order];owners=owners[order]
+    keys=np.sort(ed,axis=1)
+    same=np.all(keys[:-1]==keys[1:],axis=1)
+    exactly_two=same & np.r_[True,~same[:-1]] & np.r_[~same[1:],True]
+    q=np.flatnonzero(exactly_two)
+    i,j=owners[q],owners[q+1]
+    same_orientation=(ed[q,0]==ed[q+1,1])&(ed[q,1]==ed[q+1,0])
+    coplanar=np.einsum("ij,ij->i",normals[i],normals[j])>1.-1e-8
+    delta=tri[j]-tri[i,0,None,:]
+    dist=np.max(np.abs(np.einsum("ijk,ik->ij",delta,normals[i])),axis=1)
+    valid=same_orientation&coplanar&(dist<=plane_tol)
+    pairs={};used=set()
+    for a,b,shared in zip(i[valid],j[valid],keys[q[valid]]):
+        a,b=int(a),int(b)
+        if a==b or a in used or b in used:continue
+        directed=[]
+        for k in (a,b):
+            t=tuple(map(int,tris[k]))
+            directed.extend((l,r) for l,r in zip(t,t[1:]+t[:1])
+                            if set((l,r))!=set(shared))
+        succ={l:r for l,r in directed}
+        if len(succ)!=4 or len(set(succ.values()))!=4:continue
+        first=min(succ);cycle=[first]
+        for _ in range(3):cycle.append(succ[cycle[-1]])
+        if len(set(cycle))!=4 or succ[cycle[-1]]!=first:continue
+        pairs[min(a,b)]=(max(a,b),tuple(cycle))
+        used.update((a,b))
+    return pairs
+
+
+def _build_indexed_triangle_faces(verts: np.ndarray, tris: np.ndarray,
+                                  merge_coplanar_pairs=False, *, source_points=None,source_edges=None) -> list[TopoDS_Shape]:
+    """Build reference facets with source-indexed edges, not independent polygons.
+
+    Exact source adjacency is retained within the patch. No new edge is
+    shared solely because coordinates are spatially close. Optional verified
+    coplanar two-triangle quads remove only an internal diagonal, never
+    simplify a rounded surface, change a boundary, or omit source coverage.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from ..core.occ_compat import as_edge
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    points = {} if source_points is None else source_points
+    edges = {} if source_edges is None else source_edges
+    out_faces = _ReferenceFaces()
+    check_each = len(tris) <= 32
+    pairs=_coplanar_triangle_pairs(verts,tris) if merge_coplanar_pairs else {}
+    consumed=set()
+
+    def make_polygon(ids):
+        if len(set(ids))!=len(ids) or not np.all(np.isfinite(verts[list(ids)])):
+            return None
+        wire=BRepBuilderAPI_MakeWire()
+        for a,b in zip(ids,ids[1:]+ids[:1]):
+            key=(min(a,b),max(a,b))
+            if key not in edges:
+                for i in key:
+                    if i not in points:
+                        points[i]=BRepBuilderAPI_MakeVertex(_to_pnt(verts[i])).Vertex()
+                edge=BRepBuilderAPI_MakeEdge(points[key[0]],points[key[1]])
+                if not edge.IsDone():return None
+                edges[key]=edge.Edge()
+            e=edges[key]
+            wire.Add(e if a<b else as_edge(e.Reversed()))
+        if not wire.IsDone():return None
+        maker=BRepBuilderAPI_MakeFace(wire.Wire(),True)
+        if not maker.IsDone():return None
+        face=maker.Face()
+        return None if face.IsNull() else face
+
+    for idx,t in enumerate(tris):
+        if idx in consumed:continue
+        if idx in pairs:
+            other,cycle=pairs[idx]
+            try:
+                face=make_polygon(cycle)
+                if face is not None and BRepCheck_Analyzer(face).IsValid():
+                    points_2=verts[tris[[idx,other]]]
+                    expected=.5*float(np.linalg.norm(np.cross(points_2[:,1]-points_2[:,0],
+                                                               points_2[:,2]-points_2[:,0]),axis=1).sum())
+                    gp=GProp_GProps();BRepGProp.SurfaceProperties_s(face,gp)
+                    if abs(float(gp.Mass())-expected)<=max(1e-9,expected*1e-6):
+                        out_faces.append(face)
+                        out_faces.represented_triangles+=2
+                        out_faces.merged_pairs+=1
+                        consumed.add(other)
+                        continue
+            except Exception:
+                pass
+        try:
+            face=make_polygon(tuple(map(int,t)))
+            if face is not None and (not check_each or BRepCheck_Analyzer(face).IsValid()):
+                out_faces.append(face)
+                out_faces.represented_triangles+=1
+        except Exception:
             continue
-        mf = BRepBuilderAPI_MakeFace(poly.Wire(), True)
-        if mf.IsDone():
-            f_tri = mf.Face()
-            if f_tri is not None and not f_tri.IsNull():
-                if (not check_each) or BRepCheck_Analyzer(f_tri).IsValid():
-                    out_faces.append(f_tri)
     return out_faces
+
+
+def _pack_connected_reference_patches(faces: list[TopoDS_Shape], *, validate_native=True) -> list[TopoDS_Shape]:
+    """Preserve exact native edge adjacency in STEP OPEN_SHELL records.
+
+    Exporting adjacent faces as independent compound children duplicates
+    their shared edges on STEP readback. Group only connected, consistently
+    oriented manifold patches. This is not sewing, healing, or solidification.
+    """
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
+    from OCP.TopoDS import TopoDS_Shell
+    from ..core.occ_compat import as_edge
+    try:
+        from OCP.TopTools import TopTools_IndexedMapOfShape as IndexedMap
+    except ImportError:
+        from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as IndexedMap
+
+    if len(faces) < 2:
+        return list(faces)
+    index = IndexedMap()
+    occurrences = defaultdict(list)
+    for i, face in enumerate(faces):
+        exp = TopExp_Explorer(face, _TOPABS_EDGE)
+        while exp.More():
+            edge = as_edge(exp.Current())
+            if not BRep_Tool.Degenerated_s(edge):
+                occurrences[index.Add(edge)].append((i, edge.Orientation()))
+            exp.Next()
+    parents = list(range(len(faces)))
+
+    def root(i):
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    bad = set()
+    for uses in occurrences.values():
+        if len(uses) == 1:
+            continue
+        if (len(uses) != 2 or
+                {uses[0][1], uses[1][1]} != {TopAbs_FORWARD, TopAbs_REVERSED}):
+            bad.update(i for i, _ in uses)
+            continue
+        a, b = uses[0][0], uses[1][0]
+        ra, rb = root(a), root(b)
+        if ra != rb:
+            parents[rb] = ra
+    groups = defaultdict(list)
+    for i in range(len(faces)):
+        groups[root(i)].append(i)
+    bad_roots = {root(i) for i in bad}
+    builder = BRep_Builder()
+    result = []
+    for r, ids in groups.items():
+        if len(ids) == 1 or r in bad_roots:
+            result.extend(faces[i] for i in ids)
+            continue
+        try:
+            shell = TopoDS_Shell()
+            builder.MakeShell(shell)
+            for i in ids:
+                builder.Add(shell, faces[i])
+            # Default open-reference callers require native shell
+            # validation here. The exact closed-source caller may defer
+            # this one redundant check until its complete solid audit;
+            # if that audit fails it repacks with validation enabled.
+            if validate_native and not BRepCheck_Analyzer(shell).IsValid():
+                result.extend(faces[i] for i in ids)
+            else:
+                result.append(shell)
+        except Exception:
+            result.extend(faces[i] for i in ids)
+    return result

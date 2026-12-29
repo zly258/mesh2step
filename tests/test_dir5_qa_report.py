@@ -224,7 +224,7 @@ def test_dir5_export_qa_report_html(tmp_path: Path):
     assert len(png_bytes) > 5_000
 
     # Verify top acceptance badges & key sections
-    for token in ("BRepCheck 合法", "闭合 Solid", "拟合 RMS", "实体 RMS", "耗时", "P50:", "P95:", "P99:"):
+    for token in ("BRepCheck 合法", "闭合 Solid", "拟合 RMS", "重建过程 RMS", "最终 STEP 独立回读", "双向抽样偏差", "耗时", "P50:", "P95:", "P99:"):
         assert token in content, f"Expected token '{token}' missing from HTML report"
 
     # Verify every region appears in the per-region detail table

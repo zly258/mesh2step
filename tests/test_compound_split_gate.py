@@ -59,3 +59,13 @@ def test_small_split_keeps_historical_criteria():
     assert not _gate(n_regions=8, n_analytic=7, analytic_area=80.0,
                      orig_rms=0.4, new_rms=0.07)
     assert not _gate(n_regions=3, n_analytic=3, orig_rms=0.4, new_rms=0.2)
+
+
+def test_split_partition_never_drops_or_duplicates_source_faces():
+    import numpy as np
+    from mesh2step.geometry.complex_topology import _partition_covers_region
+    source=np.array([11,22,33,44,55,66])
+    assert _partition_covers_region(source, [np.array([44,11,22]),np.array([66,33,55])])
+    assert not _partition_covers_region(source, [[11,22,33],[44,55]])
+    assert not _partition_covers_region(source, [[11,22,33],[33,44,55]])
+    assert not _partition_covers_region(source, [[11,22,33],[44,55,77]])

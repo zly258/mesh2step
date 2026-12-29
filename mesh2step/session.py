@@ -13,7 +13,7 @@ from .export.step_exporter import export_step
 from .reconstructors.analytic_faces import evaluate_brep_deviation
 from .reconstructors.brep_builder import reconstruct_brep
 from .geometry.fitting import _fit_cone, _fit_cylinder, _fit_plane, _fit_sphere, fit_region_primitive
-from .io.mesh_loader import load_and_preprocess
+from .io.mesh_loader import load_and_preprocess,effective_geometry_config
 from .core.occ_compat import (
     BRepBuilderAPI_MakeVertex,
     BRepExtrema_DistShapeShape,
@@ -115,14 +115,14 @@ class ReverseEngineeringSession:
         self.mesh = load_and_preprocess(path, self.cfg)
         if cancel_event and cancel_event.is_set(): raise RuntimeError('用户已取消任务')
         if progress_cb: progress_cb(20, '步骤 2/4：区域生长分割...')
-        self.regions, self.rag, self.face_labels = segment_mesh(self.mesh, self.cfg)
+        self.regions, self.rag, self.face_labels = segment_mesh(self.mesh, effective_geometry_config(self.mesh,self.cfg))
         self.forced_types.clear()
         self._undo_stack.clear()
         self._redo_stack.clear()
         self.shape = None
         self._cached_step_path = None
         self.vertex_errors_mm = None
-        self.refit_all(progress_cb=progress_cb, cancel_event=cancel_event)
+        self.refit_all(progress_cb=progress_cb, cancel_event=cancel_event, automatic_refinement=True)
         return self.regions
 
     def _rebuild_regions_from_labels(self) -> None:
@@ -172,7 +172,7 @@ class ReverseEngineeringSession:
         assert self.mesh is not None
         override = self.forced_types.get(reg.region_id)
         if override is None:
-            fit = fit_region_primitive(self.mesh, reg, self.cfg)
+            fit = fit_region_primitive(self.mesh, reg, effective_geometry_config(self.mesh,self.cfg))
             if self.cfg.enable_freeform_fallback and fit.rms_error > self.cfg.rms_threshold_mm * 1.5:
                 fit.ptype = PrimitiveType.FREEFORM
             return fit
@@ -202,7 +202,7 @@ class ReverseEngineeringSession:
         fit.region_id = reg.region_id
         return fit
 
-    def refit_all(self, progress_cb=None, cancel_event=None) -> dict[int, PrimitiveFit]:
+    def refit_all(self, progress_cb=None, cancel_event=None, *, automatic_refinement=False) -> dict[int, PrimitiveFit]:
         """Refit all regions and apply global regularization if enabled."""
         assert self.mesh is not None
         total = max(len(self.regions), 1)
@@ -213,9 +213,16 @@ class ReverseEngineeringSession:
             if progress_cb and (i % max(1, total // 20) == 0 or i == total - 1):
                 progress_cb(25 + int(25 * (i + 1) / total), f"步骤 3/4：拟合解析面 ({i + 1}/{total})...")
             fits[reg.region_id] = self._fit_with_override(reg)
+        if automatic_refinement:
+            from .geometry.region_refinement import refine_automatic_regions
+            self.regions, fits, self.rag, self.face_labels = refine_automatic_regions(
+                self.mesh, self.regions, fits, effective_geometry_config(self.mesh,self.cfg)
+            )
         self.fits = fits
+        if cancel_event and cancel_event.is_set():
+            raise RuntimeError("用户已取消任务")
         if self.cfg.enable_regularization:
-            stats = regularize_primitives(self.mesh, self.regions, self.fits, self.cfg)
+            stats = regularize_primitives(self.mesh, self.regions, self.fits, effective_geometry_config(self.mesh,self.cfg))
             self.regularization_summary = {
                 "parallel_snapped": stats.parallel_snapped,
                 "orthogonal_snapped": stats.orthogonal_snapped,
@@ -477,5 +484,20 @@ class ReverseEngineeringSession:
                 shutil.copy2(self._cached_step_path, out_p)
                 return self.brep_info
         assert self.shape is not None
-        export_step(self.shape, output_path, export_style=self.cfg.step_export_style)
+        export_step(self.shape, output_path, export_style=self.cfg.step_export_style, step_schema=self.cfg.step_schema)
+        from .export.step_audit import audit_delivery
+        out = Path(output_path)
+        if out.suffix.lower() not in (".stp", ".step"):
+            out = out.with_suffix(".stp")
+        audit = audit_delivery(out, self.mesh, self.cfg.rms_threshold_mm)
+        if self.mesh is not None:
+            from .export.delivery_recovery import recover_source_reference
+            fraction=sum(float(r.area) for r in self.regions
+                if self.fits.get(r.region_id) is not None and self.fits[r.region_id].ptype==PrimitiveType.FREEFORM
+                )/max(sum(float(r.area) for r in self.regions),1e-12)
+            audit=recover_source_reference(out,self.mesh,self.cfg,audit,
+                          self.brep_info.setdefault("warnings",[]),fraction)
+        self.brep_info.update(delivery_audit=audit, quality_grade=audit["quality_grade"],
+                              brep_valid=audit["brep_valid"], is_solid=audit["is_solid"],
+                              volume_mm3=float(audit.get("volume_mm3", 0.0)))
         return self.brep_info

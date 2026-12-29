@@ -30,6 +30,7 @@ from ..core.types import FaceRegion, MeshData, PipelineConfig, PrimitiveFit, Pri
 from .analytic_faces import (
     _build_cone_face,
     _build_cylinder_face,
+    _build_cylinder_source_charts,
     _build_plane_face,
     _build_sphere_face,
     _build_torus_face,
@@ -43,6 +44,10 @@ from .analytic_faces import (
 )
 from .feature_surfaces import (
     _build_faceted_brep_faces,
+    _build_indexed_triangle_faces,
+    ReferenceBudgetExceeded,
+    _pack_connected_reference_patches,
+    _simplify_region_tris_vertex_cluster,
     _try_build_4sided_loft_face,
     _try_build_bilinear_quad_face,
     _try_build_extrusion_faces,
@@ -61,6 +66,93 @@ from .mesh_instancer import find_mesh_component_instances, to_gp_trsf
 from .torus_elbow import try_build_torus_elbow_faces
 
 
+def _coherent_region_normals(mesh, region) -> bool:
+    normals = mesh.face_normals[region.face_indices]
+    mean = np.asarray(region.mean_normal, dtype=float)
+    length = float(np.linalg.norm(mean))
+    return bool(len(normals) and length > 1e-12 and
+                np.all(normals @ (mean / length) >= 0.8))
+
+
+def _planar_area_matches_source(face_area: float, source_area: float) -> bool:
+    """Use a relative physical area gate even for tiny positive source strips."""
+    return (np.isfinite(face_area) and np.isfinite(source_area) and source_area>0.
+            and abs(abs(float(face_area))-source_area)<=max(1e-12,.18*source_area))
+
+
+def _region_candidate_matches_source(shapes, region, mesh, cfg, strict_surface=False) -> bool:
+    """Cheap rejection gate before adding guessed sweep/loft/revolved surfaces.
+
+    This is not a precision acceptance test; final independent STEP
+    bidirectional verification remains mandatory. Exact trimmed bounds and
+    total area reject grossly extrapolated or missing region geometry.
+    """
+    if not shapes:
+        return False
+
+    def source_support():
+        if not strict_surface:return True
+        from ..geometry.brep_sampling import sampled_patch_matches_source
+        return sampled_patch_matches_source(shapes,mesh.vertices,mesh.faces[region.face_indices],
+                                             max(.05,2*cfg.rms_threshold_mm))
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from ..core.occ_compat import bbox_bounds
+
+    try:
+        pts = mesh.vertices[np.unique(mesh.faces[region.face_indices].ravel())]
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        margin = max(4 * cfg.rms_threshold_mm, min(2.0, 0.02 * float(np.linalg.norm(hi - lo))))
+        box = Bnd_Box()
+        total = 0.0
+        for shape in shapes:
+            if shape is None or shape.IsNull() or not BRepCheck_Analyzer(shape).IsValid():
+                return False
+            BRepBndLib.AddOptimal_s(shape, box, False, False)
+            props = GProp_GProps()
+            surface_properties(shape, props, 1e-2)
+            total += abs(float(props.Mass()))
+        if box.IsVoid():
+            return False
+        bounds = np.asarray(bbox_bounds(box))
+        if (not np.isfinite(bounds).all() or not np.isfinite(total) or region.area <= 0
+            or abs(total - region.area) / region.area > 0.18):
+            return False
+        source_bounds = np.r_[lo, hi]
+        if np.max(np.abs(bounds - source_bounds)) <= margin:
+            return source_support()
+        # BRepBndLib may still bound a B-spline control hull rather than
+        # the trimmed wave. Resolve ambiguous hulls against the *trimmed*
+        # tessellation before rejecting a good freeform reconstruction.
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_BezierSurface
+        from OCP.TopAbs import TopAbs_FACE
+        from ..core.occ_compat import as_face
+        has_spline = False
+        for shape in shapes:
+            explorer = TopExp_Explorer(shape, TopAbs_FACE)
+            while explorer.More():
+                if BRepAdaptor_Surface(as_face(explorer.Current())).GetType() in (GeomAbs_BSplineSurface, GeomAbs_BezierSurface):
+                    has_spline = True
+                    break
+                explorer.Next()
+        if not has_spline:
+            return False
+        from ..geometry.brep_sampling import _extract_brep_triangulation
+        deflection = max(0.001, min(0.02, cfg.rms_threshold_mm / 2))
+        pts_list = []
+        for shape in shapes:
+            vv, tt = _extract_brep_triangulation(shape, linear_deflection=deflection)
+            if not len(tt):
+                return False
+            pts_list.append(vv[np.unique(tt)])
+        sampled = np.vstack(pts_list)
+        sampled_bounds = np.r_[sampled.min(axis=0), sampled.max(axis=0)]
+        return np.max(np.abs(sampled_bounds-source_bounds)) <= margin + deflection and source_support()
+    except Exception:
+        return False
+
+
 def _build_solid_from_regions(
     mesh: MeshData,
     regions: list[FaceRegion],
@@ -76,6 +168,9 @@ def _build_solid_from_regions(
     warnings: list[str] = []
 
     active_regions = [r for r in regions if r.region_id not in skip_ids]
+    for reg in active_regions:
+        if fits[reg.region_id].params.get("coarse_ring_inferred"):
+            warnings.append(f"COARSE_CYLINDER_INFERRED: region {reg.region_id}; polygonal source may be intentional")
     vert_regions: dict[int, set[int]] = defaultdict(set)
     for reg in active_regions:
         for loop in reg.boundary_loops:
@@ -140,6 +235,8 @@ def _build_solid_from_regions(
     faces: list[TopoDS_Shape] = []
     direct_solids: list[TopoDS_Shape] = []
     region_faces_map: dict[int, list[TopoDS_Shape]] = {}
+    faceted_region_ids: set[int] = set()
+    dense_source_recovered=False
     large_fb_total_tris = sum(
         len(r.face_indices)
         for r in active_regions
@@ -152,6 +249,11 @@ def _build_solid_from_regions(
 
     def _region_fb_cap(reg: FaceRegion) -> int:
         nf = len(reg.face_indices)
+        # Small engineering meshes are cheap enough to preserve every
+        # source triangle in rejected regions. Reducing a 666-triangle
+        # source patch can harm the interface with neighbouring surfaces.
+        if len(mesh.faces) <= 5000:
+            return nf
         if not is_large_asm:
             if large_fb_total_tris > 1200:
                 return max(120, min(nf, int(round(900 * (nf / max(large_fb_total_tris, 1))))))
@@ -165,6 +267,20 @@ def _build_solid_from_regions(
             return min(nf, 180)
         return max(small_cap, int(round(large_fb_budget * (nf / max(large_fb_total_tris, 1)))))
 
+    def _faceted_reference(reg: FaceRegion, max_tris: int):
+        faceted_region_ids.add(reg.region_id)
+        count = len(reg.face_indices)
+        out = _build_faceted_brep_faces(reg, mesh, mesh.vertices, max_tris=max_tris,
+                                       max_sampled_deviation_mm=max(.05,2*cfg.rms_threshold_mm))
+        represented=getattr(out,"represented_triangles",len(out))
+        if represented < count and count > max_tris:
+            warnings.append(f"FACETED_REDUCED: region {reg.region_id}: source {count} triangles, budget {max_tris}, represented {represented} triangles in {len(out)} planar faces; reference only")
+        elif represented != count:
+            warnings.append(f"FACETED_INCOMPLETE: region {reg.region_id}: source {count} triangles, represented {represented} in {len(out)} planar faces; reference only")
+        else:
+            warnings.append(f"FACETED_REFERENCE: region {reg.region_id}: {represented} source triangles in {len(out)} planar facets; not analytic recovery")
+        return out
+
     for idx_r, reg in enumerate(build_regions):
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("用户已取消重建任务")
@@ -172,57 +288,94 @@ def _build_solid_from_regions(
             pct = 55 + int(30 * (idx_r + 1) / total_regs)
             progress_cb(pct, f"正在构建 B-Rep 曲面 ({idx_r + 1}/{total_regs})...")
         fit = fits[reg.region_id]
+        force_exact_fallback=False
+        if (len(reg.face_indices)>max(1000,int(cfg.max_speculative_region_faces))
+                and (fit.ptype==PrimitiveType.FREEFORM or not _is_analytic_fit_trustworthy(fit,cfg))):
+            raise ReferenceBudgetExceeded(
+                f"Region {reg.region_id} has {len(reg.face_indices)} unresolved source triangles; "
+                f"speculative reconstruction budget is {cfg.max_speculative_region_faces}. "
+                "No source faces were discarded. Use explicit mesh segmentation or a higher memory-budget configuration.")
         try:
+            if fit.params.get("source_measured_meridian") and not cfg.safe_mode:
+                from .measured_meridian import build_measured_meridian
+                profile_face=build_measured_meridian(reg,fit,mesh,cfg)
+                if profile_face is not None:
+                    faces.append(profile_face);region_faces_map[reg.region_id]=[profile_face]
+                    warnings.append(f"SOURCE_MEASURED_MERIDIAN: region {reg.region_id}, {fit.params['source_ring_count']} rings, {fit.params['source_fragment_count']} fragments.")
+                    continue
+            # A complete low-resolution source chord is not noise. For
+            # bounded clean mechanical parts, skip a native cylinder attempt
+            # that demonstrably cannot match a broad portion of its actual
+            # source region, even though vertex RMS suggests a perfect fit.
+            # Preserve the original patch instead of spending time on
+            # unsupported trims or widening sewing tolerances.
+            if (not cfg.enable_denoising and len(mesh.faces)<=5000
+                    and fit.ptype==PrimitiveType.CYLINDER and len(reg.face_indices)<=1000):
+                from ..geometry.source_resolution import cylinder_source_resolution
+                conflict=cylinder_source_resolution(mesh,reg,fit,cfg.rms_threshold_mm)
+                if conflict and conflict["area_fraction_over_twice_tolerance"]>=.25 and conflict["max_source_interior_deviation_mm"]>2*cfg.rms_threshold_mm:
+                    fb_faces=_faceted_reference(reg,max_tris=len(reg.face_indices))
+                    if getattr(fb_faces,"represented_triangles",len(fb_faces))==len(reg.face_indices):
+                        faces.extend(fb_faces);region_faces_map[reg.region_id]=fb_faces
+                        warnings.append(f"SOURCE_RESOLUTION_CONFLICT: region {reg.region_id} measured cylinder chord {conflict['max_source_interior_deviation_mm']:.6f} mm; exact source retained, no nominal claim.")
+                        continue
             if cfg.safe_mode and (fit.ptype == PrimitiveType.FREEFORM or not _is_analytic_fit_trustworthy(fit, cfg)):
-                fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
+                fb_faces = _faceted_reference(reg, max_tris=_region_fb_cap(reg))
                 faces.extend(fb_faces)
                 region_faces_map[reg.region_id] = fb_faces
                 continue
+            if (fit.ptype==PrimitiveType.CYLINDER and fit.max_error>1e-4
+                    and len(reg.boundary_loops)==2 and not cfg.safe_mode):
+                from .analytic_faces import _try_source_obround_extrusion
+                capsule=_try_source_obround_extrusion(reg,fit,mesh)
+                if capsule and _region_candidate_matches_source(capsule,reg,mesh,cfg):
+                    faces.extend(capsule);region_faces_map[reg.region_id]=capsule
+                    continue
             if fit.ptype != PrimitiveType.FREEFORM and not _is_analytic_fit_trustworthy(fit, cfg):
                 if len(reg.boundary_loops) >= 3:
                     ic_faces = try_build_intersecting_cylinder_faces(reg, mesh, refined_verts, cfg)
-                    if ic_faces:
+                    if _region_candidate_matches_source(ic_faces, reg, mesh, cfg):
                         faces.extend(ic_faces)
                         region_faces_map[reg.region_id] = ic_faces
                         continue
                 torus_elbow_faces = try_build_torus_elbow_faces(reg, mesh, refined_verts)
-                if torus_elbow_faces:
+                if _region_candidate_matches_source(torus_elbow_faces, reg, mesh, cfg):
                     faces.extend(torus_elbow_faces)
                     region_faces_map[reg.region_id] = torus_elbow_faces
                     continue
                 if len(reg.boundary_loops) == 2 and not is_large_asm:
                     hp_faces = try_build_helical_pipe_faces(reg, mesh, refined_verts)
-                    if hp_faces:
+                    if _region_candidate_matches_source(hp_faces, reg, mesh, cfg):
                         faces.extend(hp_faces)
                         region_faces_map[reg.region_id] = hp_faces
                         continue
                 rev_faces = _v7_try_build_revolved_faces(reg, mesh, refined_verts)
-                if rev_faces:
+                if _region_candidate_matches_source(rev_faces, reg, mesh, cfg):
                     faces.extend(rev_faces)
                     region_faces_map[reg.region_id] = rev_faces
                     continue
                 mloft_faces = _try_build_multi_section_loft_faces(reg, mesh, refined_verts)
-                if mloft_faces:
+                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg):
                     faces.extend(mloft_faces)
                     region_faces_map[reg.region_id] = mloft_faces
                     continue
                 swept_faces = _try_build_swept_pipe_faces(reg, mesh, refined_verts)
-                if swept_faces:
+                if _region_candidate_matches_source(swept_faces, reg, mesh, cfg):
                     faces.extend(swept_faces)
                     region_faces_map[reg.region_id] = swept_faces
                     continue
                 rib_faces = _try_build_ruled_ribbon_faces(reg, mesh, refined_verts)
-                if rib_faces:
+                if _region_candidate_matches_source(rib_faces, reg, mesh, cfg):
                     faces.extend(rib_faces)
                     region_faces_map[reg.region_id] = rib_faces
                     continue
                 ext_faces = _try_build_extrusion_faces(reg, mesh, refined_verts)
-                if ext_faces:
+                if _region_candidate_matches_source(ext_faces, reg, mesh, cfg):
                     faces.extend(ext_faces)
                     region_faces_map[reg.region_id] = ext_faces
                     continue
                 quad_faces = None if is_large_asm else _try_build_bilinear_quad_face(reg, mesh, refined_verts)
-                if quad_faces:
+                if _region_candidate_matches_source(quad_faces, reg, mesh, cfg, strict_surface=True):
                     faces.extend(quad_faces)
                     region_faces_map[reg.region_id] = quad_faces
                     continue
@@ -234,23 +387,32 @@ def _build_solid_from_regions(
                         if BRepCheck_Analyzer(gp_face).IsValid() and _face_within_region_bbox(gp_face, reg_pts_u, margin=max(15.0, reg_diag_u * 0.2)):
                             gp_props_u = GProp_GProps()
                             surface_properties(gp_face, gp_props_u, 1e-2)
-                            if reg.area > 1e-3 and abs(float(gp_props_u.Mass()) - reg.area) / reg.area <= 0.08:
+                            if reg.area > 1e-3 and abs(float(gp_props_u.Mass()) - reg.area) / reg.area <= 0.08 and _region_candidate_matches_source([gp_face], reg, mesh, cfg, strict_surface=True):
                                 faces.append(gp_face)
                                 region_faces_map[reg.region_id] = [gp_face]
                                 continue
                     except Exception:
                         pass
                     loft4_faces = _try_build_4sided_loft_face(reg, mesh, refined_verts)
-                    if loft4_faces:
+                    if _region_candidate_matches_source(loft4_faces, reg, mesh, cfg, strict_surface=True):
                         faces.extend(loft4_faces)
                         region_faces_map[reg.region_id] = loft4_faces
                         continue
-                fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
+                fb_faces = _faceted_reference(reg, max_tris=_region_fb_cap(reg))
                 faces.extend(fb_faces)
                 region_faces_map[reg.region_id] = fb_faces
                 continue
             if fit.ptype == PrimitiveType.PLANE:
                 face = _build_plane_face(reg, fit, refined_verts, vert_regions, fits)
+                # A nearly circular hairpin boundary can masquerade as
+                # a disk even on a sub-mm² patch. Area validation must
+                # apply regardless of the physical size of a region.
+                if face is not None and not face.IsNull():
+                    props=GProp_GProps();surface_properties(face,props,1e-3)
+                    if not _planar_area_matches_source(float(props.Mass()),reg.area):
+                        # Preserve every observed contour vertex on the fitted
+                        # plane rather than silently approximating away a slot.
+                        face=_build_plane_face(reg,fit,mesh.vertices,vert_regions,fits,force_polyline=True)
             elif fit.ptype == PrimitiveType.CYLINDER:
                 face = _build_cylinder_face(reg, fit, mesh, refined_verts)
             elif fit.ptype == PrimitiveType.CONE:
@@ -279,62 +441,102 @@ def _build_solid_from_regions(
                         continue
                 if len(reg.boundary_loops) == 2:
                     te_faces = try_build_torus_elbow_faces(reg, mesh, refined_verts)
-                    if te_faces:
+                    if _region_candidate_matches_source(te_faces, reg, mesh, cfg):
                         faces.extend(te_faces)
                         region_faces_map[reg.region_id] = te_faces
                         continue
                 face = _build_torus_face(reg, fit, mesh, refined_verts)
+                # STEP may serialize a valid spindle-torus trim as a
+                # SurfaceOfRevolution whose numerous periodic p-curves fail
+                # readback. Exact native rational NURBS conversion of this
+                # measured patch preserves the surface and trim instead of
+                # dropping it or creating an approximate flat patch.
+                if (face is not None and not face.IsNull() and len(reg.face_indices)>=5000
+                        and float(fit.params["major_radius"])<=float(fit.params["minor_radius"])):
+                    from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+                    from ..core.occ_compat import as_face
+                    from ..geometry.brep_sampling import sampled_patch_matches_source
+                    try:
+                        candidate=BRepBuilderAPI_NurbsConvert(face,True).Shape()
+                        ap=GProp_GProps();surface_properties(candidate,ap,1e-3)
+                        if (BRepCheck_Analyzer(candidate).IsValid()
+                                and abs(abs(ap.Mass())-reg.area)<=max(2e-5,.03*reg.area)
+                                and sampled_patch_matches_source([candidate],mesh.vertices,
+                                      mesh.faces[reg.face_indices],max(.025,cfg.rms_threshold_mm))):
+                            face=as_face(candidate)
+                            warnings.append(f"NURBS_REFERENCE: region {reg.region_id}: exact source-supported spindle torus converted to rational NURBS for STEP compatibility.")
+                    except Exception:
+                        pass
             elif fit.ptype == PrimitiveType.FREEFORM:
                 # Try CAD feature reconstruction in order: Sweep/Elbow/Loft -> Extrusion Prism -> GeomPlate/Fallback
                 if len(reg.boundary_loops) >= 3:
                     ic_faces = try_build_intersecting_cylinder_faces(reg, mesh, refined_verts, cfg)
-                    if ic_faces:
+                    if _region_candidate_matches_source(ic_faces, reg, mesh, cfg):
                         faces.extend(ic_faces)
                         region_faces_map[reg.region_id] = ic_faces
                         continue
                 torus_elbow_faces = try_build_torus_elbow_faces(reg, mesh, refined_verts)
-                if torus_elbow_faces:
+                if _region_candidate_matches_source(torus_elbow_faces, reg, mesh, cfg):
                     faces.extend(torus_elbow_faces)
                     region_faces_map[reg.region_id] = torus_elbow_faces
                     continue
                 if len(reg.boundary_loops) == 2 and not is_large_asm:
                     hp_faces = try_build_helical_pipe_faces(reg, mesh, refined_verts)
-                    if hp_faces:
+                    if _region_candidate_matches_source(hp_faces, reg, mesh, cfg):
                         faces.extend(hp_faces)
                         region_faces_map[reg.region_id] = hp_faces
                         continue
                 rev_faces = _v7_try_build_revolved_faces(reg, mesh, refined_verts)
-                if rev_faces:
+                if _region_candidate_matches_source(rev_faces, reg, mesh, cfg):
                     faces.extend(rev_faces)
                     region_faces_map[reg.region_id] = rev_faces
                     continue
                 mloft_faces = _try_build_multi_section_loft_faces(reg, mesh, refined_verts)
-                if mloft_faces:
+                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg):
                     faces.extend(mloft_faces)
                     region_faces_map[reg.region_id] = mloft_faces
                     continue
                 swept_faces = _try_build_swept_pipe_faces(reg, mesh, refined_verts)
-                if swept_faces:
+                if _region_candidate_matches_source(swept_faces, reg, mesh, cfg):
                     faces.extend(swept_faces)
                     region_faces_map[reg.region_id] = swept_faces
                     continue
                 rib_faces = _try_build_ruled_ribbon_faces(reg, mesh, refined_verts)
-                if rib_faces:
+                if _region_candidate_matches_source(rib_faces, reg, mesh, cfg):
                     faces.extend(rib_faces)
                     region_faces_map[reg.region_id] = rib_faces
                     continue
                 ext_faces = _try_build_extrusion_faces(reg, mesh, refined_verts)
-                if ext_faces:
+                if _region_candidate_matches_source(ext_faces, reg, mesh, cfg):
                     faces.extend(ext_faces)
                     region_faces_map[reg.region_id] = ext_faces
                     continue
+                # All dedicated analytic/revolution/loft/sweep routes have
+                # already declined. Only now try the bounded dense source
+                # spline reference; do not slow a source-supported helix.
+                if (not cfg.safe_mode and fit.ptype==PrimitiveType.FREEFORM
+                        and 5000<len(reg.face_indices)<=40000 and mesh.bbox_diag<=100.):
+                    from .organic_surface import build_dense_source_region_reference
+                    dense_ref=build_dense_source_region_reference(mesh,reg,cfg)
+                    if dense_ref is not None:
+                        df,info=dense_ref
+                        if _region_candidate_matches_source(df,reg,mesh,cfg,strict_surface=True):
+                            faces.extend(df);region_faces_map[reg.region_id]=df
+                            dense_source_recovered=True
+                            if info["exact_faceted_triangles"]:
+                                faceted_region_ids.add(reg.region_id)
+                                warnings.append(f"FACETED_REFERENCE: region {reg.region_id}: {info['spline_faces']} source-trimmed B-splines, {info['exact_faceted_triangles']} exact residual triangles, source area fraction {info['smooth_source_area_ratio']:.3f}; reference only")
+                            continue
                 # On large industrial assemblies (e.g. spiral stairs/handrails), GeomPlate hangs or fails on
                 # multi-loop / closed / high-curvature freeform regions. Use exact faceted B-Rep fallback directly.
                 # Closed organic / sculpted freeform bodies (humans, animals, statues):
                 # reconstruct as smooth multi-patch bicubic B-Spline NURBS instead of flat triangles.
                 if len(reg.boundary_loops) == 0 and not is_large_asm and len(reg.face_indices) >= 24:
                     org_faces = try_build_organic_bspline_faces(reg, mesh, refined_verts, cfg)
-                    if org_faces:
+                    if _region_candidate_matches_source(org_faces, reg, mesh, cfg):
+                        if getattr(org_faces,"faceted_triangles",0):
+                            faceted_region_ids.add(reg.region_id)
+                            warnings.append(f"FACETED_REFERENCE: region {reg.region_id}: organic fit retained {org_faces.faceted_triangles} exact source triangles; reference only")
                         faces.extend(org_faces)
                         region_faces_map[reg.region_id] = org_faces
                         continue
@@ -343,7 +545,7 @@ def _build_solid_from_regions(
                     or (is_large_asm and (len(reg.face_indices) > 80 or len(reg.boundary_loops) > 2 or fit.rms_error > 2.0))
                 )
                 if use_faceted:
-                    fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
+                    fb_faces = _faceted_reference(reg, max_tris=_region_fb_cap(reg))
                     faces.extend(fb_faces)
                     region_faces_map[reg.region_id] = fb_faces
                     continue
@@ -361,19 +563,22 @@ def _build_solid_from_regions(
                         if BRepCheck_Analyzer(face).IsValid():
                             gp_g = GProp_GProps()
                             surface_properties(face, gp_g, 1e-2)
-                            if reg.area <= 2.0 or abs(abs(float(gp_g.Mass())) - reg.area) / reg.area <= 0.15:
+                            if _region_candidate_matches_source([face], reg, mesh, cfg, strict_surface=True):
                                 loft4_ok = True
                     except Exception:
                         loft4_ok = False
                     if not loft4_ok and len(reg.boundary_loops) == 1 and not is_large_asm:
                         loft4_faces = _try_build_4sided_loft_face(reg, mesh, refined_verts)
-                        if loft4_faces:
+                        if _region_candidate_matches_source(loft4_faces, reg, mesh, cfg, strict_surface=True):
                             faces.extend(loft4_faces)
                             region_faces_map[reg.region_id] = loft4_faces
                             continue
                     if not loft4_ok and not is_large_asm and len(reg.face_indices) >= 24:
                         org_faces = try_build_organic_bspline_faces(reg, mesh, refined_verts, cfg)
-                        if org_faces:
+                        if _region_candidate_matches_source(org_faces, reg, mesh, cfg):
+                            if getattr(org_faces,"faceted_triangles",0):
+                                faceted_region_ids.add(reg.region_id)
+                                warnings.append(f"FACETED_REFERENCE: region {reg.region_id}: organic fit retained {org_faces.faceted_triangles} exact source triangles; reference only")
                             faces.extend(org_faces)
                             region_faces_map[reg.region_id] = org_faces
                             continue
@@ -385,8 +590,10 @@ def _build_solid_from_regions(
             # control hulls naturally extend beyond the trimmed wire; rely on exact trimmed surface area + validity!)
             reg_pts = refined_verts[np.unique(mesh.faces[reg.face_indices])]
             reg_diag = float(np.linalg.norm(reg_pts.max(axis=0) - reg_pts.min(axis=0)))
-            if fit.ptype == PrimitiveType.FREEFORM:
-                face_ok = True
+            if face is None or face.IsNull():
+                face_ok = False
+            elif fit.ptype == PrimitiveType.FREEFORM:
+                face_ok = _region_candidate_matches_source([face], reg, mesh, cfg, strict_surface=True)
             else:
                 face_ok = _face_within_region_bbox(face, reg_pts, margin=max(15.0, reg_diag * 0.25))
             if face_ok:
@@ -414,15 +621,100 @@ def _build_solid_from_regions(
                     if ne_c < 3:
                         face_ok = False
                 # Reject over-extended / untrimmed analytic or GeomPlate faces whose area deviates >18% from source region
-                if face_ok and reg.area > 2.0:
+                if face_ok and (fit.ptype == PrimitiveType.PLANE or reg.area > 1e-8):
                     gp_chk = GProp_GProps()
                     surface_properties(face, gp_chk, 1e-2)
-                    if abs(abs(float(gp_chk.Mass())) - reg.area) / reg.area > 0.18:
+                    if fit.ptype == PrimitiveType.PLANE:
+                        face_ok = _planar_area_matches_source(float(gp_chk.Mass()),reg.area)
+                    elif abs(abs(float(gp_chk.Mass())) - reg.area)>max(2e-5,.18*reg.area):
                         face_ok = False
+            # A large-minor-radius torus over a much smaller observed
+            # patch is poorly constrained. Where its source fit already
+            # has a witness outside tolerance, measure the actual trim
+            # rather than trust a low overall RMS.
+            if (face_ok and fit.ptype == PrimitiveType.TORUS and len(reg.face_indices)<=1000
+                    and fit.max_error>cfg.rms_threshold_mm
+                    and float(fit.params.get("minor_radius",0.)) > reg_diag):
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+                from ..geometry.brep_sampling import sampled_patch_matches_source
+                local_tol=float(cfg.rms_threshold_mm)
+                force_exact_fallback=True
+                try:
+                    if not sampled_patch_matches_source(
+                        [BRepBuilderAPI_Copy(face,True,False).Shape()],mesh.vertices,
+                        mesh.faces[reg.face_indices],local_tol,sample_count=256):
+                        face_ok=False
+                        warnings.append(f"Shallow torus source witness declined region {reg.region_id}; exact source or supported alternative.")
+                        from .organic_surface import _fit_source_heightfield_patch
+                        alternate=_fit_source_heightfield_patch(mesh.faces[reg.face_indices],mesh.vertices,local_tol,grid_n=36)
+                        if (alternate is not None and _region_candidate_matches_source([alternate],reg,mesh,cfg,strict_surface=True)
+                                and sampled_patch_matches_source([alternate],mesh.vertices,
+                                      mesh.faces[reg.face_indices],local_tol,sample_count=256)):
+                            face=alternate;face_ok=True
+                except Exception:
+                    face_ok=False
+            # On small mechanical parts, validate each analytic trim
+            # against its own observed source region, not merely a coarse
+            # 15 mm bbox/18% area allowance. Gross rejection at twice the
+            # configured tolerance is separate from strict delivery A/B.
+            # This catches wrongly filled holes/lobes before global sewing
+            # can obscure them. Tessellation runs on a defensive copy.
+            if (face_ok and not cfg.enable_denoising and len(mesh.faces)<=5000 and len(reg.face_indices)<=1000
+                    and fit.ptype in (PrimitiveType.PLANE,PrimitiveType.CYLINDER,
+                                      PrimitiveType.CONE,PrimitiveType.SPHERE,PrimitiveType.TORUS)):
+                from OCP.Bnd import Bnd_Box
+                from OCP.BRepBndLib import BRepBndLib
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+                from ..core.occ_compat import bbox_bounds
+                from ..geometry.brep_sampling import sampled_patch_matches_source
+                source_pts=mesh.vertices[np.unique(mesh.faces[reg.face_indices])]
+                source_limit=2.*float(cfg.rms_threshold_mm)
+                def gross_trim_ok(candidate):
+                    if candidate is None or candidate.IsNull() or not BRepCheck_Analyzer(candidate).IsValid():
+                        return False
+                    box=Bnd_Box();BRepBndLib.AddOptimal_s(candidate,box,False,False)
+                    if np.max(np.abs(np.asarray(bbox_bounds(box))-
+                              np.r_[source_pts.min(axis=0),source_pts.max(axis=0)]))>source_limit:
+                        return False
+                    # A simple planar patch with a well-supported contour
+                    # and exact extrema need not be repeatedly tessellated.
+                    if (fit.ptype==PrimitiveType.PLANE and len(reg.boundary_loops)==1
+                            and fit.max_error<=source_limit*.25
+                            and len(reg.boundary_loops[0])<=4):
+                        return True
+                    copied=BRepBuilderAPI_Copy(candidate,True,False).Shape()
+                    return sampled_patch_matches_source([copied],mesh.vertices,
+                              mesh.faces[reg.face_indices],source_limit,sample_count=32)
+                try:
+                    if not gross_trim_ok(face):
+                        original_kind=fit.ptype.value
+                        if fit.ptype==PrimitiveType.PLANE:
+                            alternate=_build_plane_face(reg,fit,mesh.vertices,vert_regions,
+                                       fits,force_polyline=True)
+                            if gross_trim_ok(alternate):
+                                face=alternate
+                            else:
+                                face_ok=False
+                        else:
+                            face_ok=False
+                        if not face_ok:
+                            warnings.append(f"源区域几何门槛拒绝：区域 {reg.region_id} ({original_kind})，保留源修剪或参考面。")
+                except Exception:
+                    # Missing local evidence cannot certify a new trim.
+                    face_ok=False
             if not face_ok:
-                fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
+                if fit.ptype==PrimitiveType.CYLINDER:
+                    charts=_build_cylinder_source_charts(reg,fit,mesh,cfg)
+                    if charts:
+                        faces.extend(charts)
+                        region_faces_map[reg.region_id]=charts
+                        kind = "解析圆柱局部修剪" if len(reg.face_indices)<12 else "解析圆柱分片修剪"
+                        warnings.append(f"{kind}：区域 {reg.region_id}，{len(charts)} 个源支撑曲面，未补孔。")
+                        continue
+                fb_faces = _faceted_reference(reg, max_tris=len(reg.face_indices)
+                                             if force_exact_fallback else _region_fb_cap(reg))
                 if not fb_faces and len(reg.face_indices) > 0 and (not is_large_asm or len(reg.face_indices) <= 300):
-                    fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=len(reg.face_indices))
+                    fb_faces = _faceted_reference(reg, max_tris=len(reg.face_indices))
                 if fb_faces:
                     faces.extend(fb_faces)
                     region_faces_map[reg.region_id] = fb_faces
@@ -431,9 +723,26 @@ def _build_solid_from_regions(
                 continue
             faces.append(face)
             region_faces_map[reg.region_id] = [face]
+        except ReferenceBudgetExceeded:
+            # A known hard reference budget failure will not improve by
+            # repeating the same expensive simplification in the handler.
+            raise
         except Exception as exc:
+            # Native p-curve construction can throw for a complex periodic
+            # trim. The exact bounded source-chart route remains available.
+            if fit.ptype==PrimitiveType.CYLINDER:
+                try:
+                    charts=_build_cylinder_source_charts(reg,fit,mesh,cfg)
+                    if charts:
+                        faces.extend(charts)
+                        region_faces_map[reg.region_id]=charts
+                        kind = "解析圆柱局部修剪" if len(reg.face_indices)<12 else "解析圆柱分片修剪"
+                        warnings.append(f"{kind}：区域 {reg.region_id}，{len(charts)} 个源支撑曲面，未补孔。")
+                        continue
+                except Exception:
+                    pass
             # Never silently drop geometry on failed analytic/GeomPlate builds: rescue with faceted B-Rep faces
-            fb_faces = _build_faceted_brep_faces(reg, mesh, refined_verts, max_tris=_region_fb_cap(reg))
+            fb_faces = _faceted_reference(reg, max_tris=_region_fb_cap(reg))
             if fb_faces:
                 faces.extend(fb_faces)
                 region_faces_map[reg.region_id] = fb_faces
@@ -442,6 +751,9 @@ def _build_solid_from_regions(
 
     if not faces:
         raise RuntimeError("No faces could be reconstructed from the mesh.")
+    missing = [r.region_id for r in build_regions if r.region_id not in region_faces_map]
+    if missing and not direct_solids:
+        warnings.append(f"REGION_UNREPRESENTED: {missing}; reference only")
 
     # Orientation consistency: a few analytic builders return faces whose
     # normal opposes the source region (bore cylinders, holed patches),
@@ -452,6 +764,15 @@ def _build_solid_from_regions(
 
         _flipped = 0
         for _reg in build_regions:
+            # A triangulated curved patch has many local normals. Flipping
+            # each triangle against the region-wide mean can reverse half
+            # a cylinder and break an otherwise consistent source shell.
+            # Facets already inherit source triangle winding; only near-
+            # planar coherent normal fields admit this global correction.
+            if _reg.region_id in faceted_region_ids:
+                continue
+            if not _coherent_region_normals(mesh, _reg):
+                continue
             _mean = np.asarray(_reg.mean_normal, dtype=np.float64)
             _mn = float(np.linalg.norm(_mean))
             if _mn < 1e-12:
@@ -624,6 +945,31 @@ def _build_solid_from_regions(
     # (e.g., meter-scaled STL models like octagonal_pocket.stl / ADIS16480.STL).
     _safe_tol_cap = max(1e-5, _scale_ref * 0.02)
     _eff_base_tol = min(float(cfg.sewing_tolerance_mm), _safe_tol_cap)
+    # Dense, small parts can contain sub-0.01 mm cuts while hundreds of
+    # individually valid trims create thousands of competing edge pairs.
+    # Do not repeatedly expand sewing tolerance or speculate shared edges
+    # merely to get a solid. Retain valid source-constrained patches if the
+    # single precision sewing pass does not close them.
+    _dense_strip_recovered = any(fits[r.region_id].params.get("source_dense_strips")
+                                 for r in active_regions)
+    chart_mode=any(str(w).startswith("解析圆柱分片修剪") for w in warnings)
+    _source_precision_trim = any(fits[r.region_id].params.get("source_toroidal_fragments") or
+                                 fits[r.region_id].params.get("source_end_ring_supported")
+                                 for r in active_regions)
+    _dense_complex_trim = ((len(mesh.faces)>=100000 and _mesh_diag<=100.0
+                            and (len(active_regions)>=150 or _dense_strip_recovered))
+                           or (len(mesh.faces)>=10000 and len(active_regions)>=100
+                               and _dense_strip_recovered)
+                           or chart_mode or dense_source_recovered or _source_precision_trim)
+    if _dense_complex_trim and not _dense_strip_recovered and not chart_mode and not dense_source_recovered:
+        _eff_base_tol=min(_eff_base_tol,.005)
+    if _source_precision_trim:
+        # Native sewing cannot use a tolerance wider than the tiny
+        # source features that made this specialized repair necessary.
+        local_radii=[float(fits[r.region_id].params["minor_radius"]) for r in active_regions
+                     if fits[r.region_id].params.get("source_toroidal_fragments")]
+        if local_radii:_eff_base_tol=min(_eff_base_tol,min(local_radii)*.01)
+
 
     _solid_metrics_cache: dict[int, tuple[float, bool]] = {}
 
@@ -703,22 +1049,77 @@ def _build_solid_from_regions(
             f"检测到小尺度模型（bbox_diag={_mesh_diag:.4f}），已自动将缝合容差从 {cfg.sewing_tolerance_mm:.4f} 收紧至 {_eff_base_tol:.5f}，避免 OCCT 缝合退化卡死。"
         )
 
+    if dense_source_recovered and not direct_solids and any(
+            "source-trimmed B-splines" in str(w) for w in warnings):
+        # A mixed dense-source chart reference is already explicitly C.
+        # Its validated trims must not be altered by whole-part sewing:
+        # a real scanner region's standalone source witness was 0.0013 mm
+        # but grew to 0.186 mm after assembling/sewing the same charts.
+        # Keep every native face and its existing source-indexed adjacency.
+        # This is intentionally an open reference, never a fabricated solid.
+        from ..export.step_audit import audit_shape
+        bb_ref=BRep_Builder();comp_ref=TopoDS_Compound();bb_ref.MakeCompound(comp_ref)
+        for patch in _pack_connected_reference_patches(faces):
+            bb_ref.Add(comp_ref,patch)
+        qa_ref=audit_shape(comp_ref)
+        if qa_ref["brep_valid"] and qa_ref["num_faces"]==len(faces):
+            warnings.append("DENSE_SOURCE_REFERENCE: preserve verified dense trims and exact residual topology without global sewing; open reference.")
+            return comp_ref,True,False,0.,warnings
+
     # Bounded high-risk sewing guard: monolithic BRepBuilderAPI_Sewing.Perform() can hang indefinitely
     # on dense mixed analytic/faceted face sets (especially on meter-scaled models like ADIS16480.STL).
-    if len(faces) > 800 or (_mesh_diag < 2.0 and len(faces) > 400):
+    # A small, source-watertight mechanical part must not suddenly lose
+    # every shared edge when exact triangle retention increases the count
+    # from 799 to 801. Allow a bounded sewing attempt on these parts; the
+    # isolated worker's shared deadline still protects against native hangs.
+    _sew_limit = 1500 if mesh.is_watertight and len(mesh.faces) <= 5000 and _mesh_diag >= 10.0 else 800
+    # Many intersection charts can contain thousands of trim edges even
+    # when the face count is small. Monolithic Sewing can then stall.
+    # For this high-risk reference route sew only each exact chart group
+    # locally, retaining every source-backed face if a local attempt fails.
+    edge_complexity=0
+    if chart_mode or dense_source_recovered:
+        for fc in faces:
+            ex=TopExp_Explorer(fc,_TOPABS_EDGE)
+            while ex.More():
+                edge_complexity+=1;ex.Next()
+            if edge_complexity>10000:break
+    if (chart_mode or dense_source_recovered) and edge_complexity>10000 and len(faces)<=_sew_limit and not direct_solids:
+        from ..export.step_audit import audit_shape
+        bb_fast=BRep_Builder();comp_fast=TopoDS_Compound();bb_fast.MakeCompound(comp_fast)
+        kept=set()
+        for rf in region_faces_map.values():
+            if len(rf)<=1 or len(rf)>24:continue
+            try:
+                sw=BRepBuilderAPI_Sewing(.005)
+                for fc in rf:sw.Add(fc)
+                sw.Perform();local=sw.SewedShape()
+                check=audit_shape(local)
+                if check["brep_valid"] and check["num_faces"]==len(rf):
+                    bb_fast.Add(comp_fast,local)
+                    kept.update(id(fc) for fc in rf)
+            except Exception:
+                pass
+        for f in faces:
+            if id(f) not in kept:bb_fast.Add(comp_fast,f)
+        qa_fast=audit_shape(comp_fast)
+        if qa_fast["brep_valid"] and qa_fast["num_faces"]==len(faces):
+            warnings.append("复杂解析交线：仅局部同源分片精密缝合，保留全部曲面，未扩大缝合容差；参考模型。")
+            return comp_fast,True,False,0.,warnings
+    if len(faces) > _sew_limit or (_mesh_diag < 2.0 and len(faces) > 400):
         bb_fast = BRep_Builder()
         comp_fast = TopoDS_Compound()
         bb_fast.MakeCompound(comp_fast)
-        n_kept = 0
-        for f_keep in faces:
-            if f_keep is not None and not f_keep.IsNull():
-                bb_fast.Add(comp_fast, f_keep)
-                n_kept += 1
+        kept = [f for f in faces if f is not None and not f.IsNull()]
+        n_kept = len(kept)
+        patches = _pack_connected_reference_patches(kept)
+        for patch in patches:
+            bb_fast.Add(comp_fast, patch)
         vol_props = GProp_GProps()
         volume_properties(comp_fast, vol_props, 1e-2)
         fast_valid = True if n_kept > 1200 else bool(BRepCheck_Analyzer(comp_fast).IsValid())
         warnings.append(
-            f"高密度缝合快路径：面数={n_kept}，bbox_diag={_mesh_diag:.4f}，已跳过全局单体 Sewing 直接封装为 Compound，避免 OCCT 缝合卡死并保留全部重构曲面。"
+            f"高密度缝合快路径：面数={n_kept}，bbox_diag={_mesh_diag:.4f}，已跳过全局单体 Sewing，保留原有相邻边并封装为 {len(patches)} 个参考曲面片组；不视为闭合实体。"
         )
         return comp_fast, fast_valid, False, float(abs(vol_props.Mass())), warnings
 
@@ -733,15 +1134,39 @@ def _build_solid_from_regions(
     # (each sewing pass over hundreds of faces is expensive). Only accepted
     # on a 100% closed result, so quality is unchanged; on failure we fall
     # through to the gentle step below exactly as before.
+    # Exact source-supported cross-cylinder residual chains are a
+    # different problem from escalating general sewing tolerances. Try a
+    # very small, bounded set after the first pass, and accept only a
+    # fully verified material solid with every face preserved.
+    if chart_mode and sewed is not None and not solids and (open_shells or free_faces):
+        try:
+            from .shared_edge import try_source_intersection_repair
+            from ..export.step_audit import audit_shape, mesh_source_metrics
+            from ..geometry.brep_sampling import sampled_patch_matches_source
+            repaired=try_source_intersection_repair(sewed,mesh,cfg)
+            if repaired is not None:
+                altered,n_replaced=repaired
+                cand=_run_sewing_pass(_eff_base_tol,face_list=altered)
+                if len(cand[1])==1 and not cand[2] and not cand[3]:
+                    qa=audit_shape(cand[1][0]);source=mesh_source_metrics(mesh.vertices,mesh.faces)
+                    if (qa["is_solid"] and qa["num_faces"]==len(faces)
+                            and source["is_volume"] and source["components"]==1
+                            and abs(qa["volume_mm3"]-source["volume_mm3"])<=.01*source["volume_mm3"]
+                            and sampled_patch_matches_source([cand[1][0]],mesh.vertices,mesh.faces,
+                                                             cfg.rms_threshold_mm,sample_count=256)):
+                        sewed,solids,open_shells,free_faces=cand
+                        warnings.append(f"源支撑双圆柱解析交线闭合：替换 {n_replaced} 段边界，未补面。")
+        except Exception as exc:
+            warnings.append(f"精确交线小范围修复未通过：{exc}")
     _closed_by_closing_pass = False
-    if (open_shells or free_faces) and mesh.is_watertight and len(faces) <= 500 and 0.65 <= _safe_tol_cap:
+    if not _dense_complex_trim and (open_shells or free_faces) and mesh.is_watertight and len(faces) <= 500 and 0.65 <= _safe_tol_cap:
         sewed3, solids3, open3, free3 = _run_sewing_pass(0.65)
         if len(solids3) >= 1 and not open3 and not free3:
             sewed, solids, open_shells, free_faces = sewed3, solids3, open3, free3
             _closed_by_closing_pass = True
     # V8.1: If the tight sewing pass left open shells or free faces, try one gentle tolerance step
     # to close tiny analytic seam gaps without sacrificing validity (only if safely below part scale).
-    if not _closed_by_closing_pass and (open_shells or free_faces) and _eff_base_tol < 0.25 and _step2_tol <= _safe_tol_cap:
+    if not _dense_complex_trim and not _closed_by_closing_pass and (open_shells or free_faces) and _eff_base_tol < 0.25 and _step2_tol <= _safe_tol_cap:
         sewed2, solids2, open2, free2 = _run_sewing_pass(_step2_tol)
         if (len(open2) + len(free2)) < (len(open_shells) + len(free_faces)) or (len(solids2) > len(solids) and not open2 and not free2):
             sewed, solids, open_shells, free_faces = sewed2, solids2, open2, free2
@@ -752,7 +1177,9 @@ def _build_solid_from_regions(
     # mesh region-boundary chain to reuse the other side's edges verbatim
     # (true shared TopoDS_Edge), then re-sew.  Work on a deep copy and only
     # accept the result when it strictly improves closure/validity.
-    if (open_shells or free_faces) and 2 <= len(faces) <= 500:
+    if _dense_complex_trim and (open_shells or free_faces):
+        warnings.append("高密度精密零件：仅执行一次受限精密缝合；未闭合保留原曲面，禁止扩大缝合容差或猜测共享边。")
+    if not _dense_complex_trim and (open_shells or free_faces) and 2 <= len(faces) <= 500:
         try:
             from OCP.BRep import BRep_Builder as _BB_SE
             from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy as _Copy_SE
@@ -844,6 +1271,23 @@ def _build_solid_from_regions(
                         except Exception:
                             pass
                         _cand_valid = bool(BRepCheck_Analyzer(_cand[0]).IsValid())
+                        # The exported shape is assembled from extracted solids,
+                        # shells and standalone faces, not the Sewing result.
+                        # Check that exact structure before choosing the repair.
+                        from ..export.step_audit import audit_shape
+                        _parts_candidate = [*_cand[1], *_cand[2], *_cand[3]]
+                        if not _parts_candidate:
+                            _cand_valid = False
+                        else:
+                            _out_candidate = _parts_candidate[0]
+                            if len(_parts_candidate) > 1:
+                                _out_candidate = _Comp_SE()
+                                _bb_se.MakeCompound(_out_candidate)
+                                for _pc in _parts_candidate:
+                                    _bb_se.Add(_out_candidate, _pc)
+                            _q_candidate = audit_shape(_out_candidate)
+                            _cand_valid = (_cand_valid and _q_candidate["brep_valid"]
+                                           and _q_candidate["num_faces"] == len(faces))
                         _free_cur = free_edge_count([sewed])
                         _free_cand = free_edge_count([_cand[0]])
                         import os as _os_se
@@ -884,38 +1328,19 @@ def _build_solid_from_regions(
 
     if direct_solids:
         solids = list(solids) + list(direct_solids)
-    if len(solids) > 1:
-        # Drop tiny solids fully contained in a larger one: tessellations of
-        # fused bodies can carry reversed inner void shells (e.g. bolt-hole
-        # counterbore artefacts) that sew into spurious internal solids.
+    if len(solids) > 1 and not open_shells and not free_faces:
+        # A contained closed shell can represent an actual source cavity.
+        # Never discard it merely because its centroid is inside a big
+        # solid. Join only a fully source-matched inward shell set.
         try:
-            from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-            from OCP.TopAbs import TopAbs_IN
-            vols = []
-            for sol in solids:
-                gp_c = GProp_GProps()
-                volume_properties(sol, gp_c, 1e-3)
-                vols.append(abs(float(gp_c.Mass())))
-            order = sorted(range(len(solids)), key=lambda i: -vols[i])
-            kept: list[TopoDS_Shape] = []
-            for i in order:
-                contained = False
-                if kept and vols[i] < 0.05 * vols[order[0]]:
-                    gp_c = GProp_GProps()
-                    volume_properties(solids[i], gp_c, 1e-3)
-                    ctr = gp_c.CentreOfMass()
-                    for big in kept:
-                        cls = BRepClass3d_SolidClassifier(as_solid(big), ctr, 1e-6)
-                        if cls.State() == TopAbs_IN:
-                            contained = True
-                            break
-                if contained:
-                    warnings.append("已移除被大实体完全包含的内部空腔伪实体。")
-                else:
-                    kept.append(solids[i])
-            solids = kept
-        except Exception:
-            pass
+            from .void_shells import assemble_source_voids
+            merged = assemble_source_voids(solids, mesh, max(.05, cfg.rms_threshold_mm))
+            if merged is not None:
+                count = len(solids) - 1
+                solids = [merged]
+                warnings.append(f"源几何内腔恢复：保留 {count} 个反向闭合壳体，无删面。")
+        except Exception as exc:
+            warnings.append(f"内腔壳体验证未通过，保留全部原曲面/实体：{exc}")
     is_solid = False
     all_parts: list[TopoDS_Shape] = list(solids) + list(open_shells) + list(free_faces)
     if len(solids) == 1 and not open_shells and not free_faces:
@@ -949,6 +1374,28 @@ def _build_solid_from_regions(
         volume_properties(final_shape, vol_props, 1e-3)
         volume_mm3 = float(abs(vol_props.Mass()))
         brep_valid = bool(BRepCheck_Analyzer(final_shape).IsValid())
+    if not direct_solids and 2 <= len(faces) <= 500 and not brep_valid:
+        # A failed sewing trial must not discard all the individually
+        # reconstructed surfaces. Reject this alternative unless every
+        # original face is valid and the trimmed geometry matches the
+        # source in both directions. The final readback is still grade C
+        # when it is open; no tolerance escalation or invented cap.
+        try:
+            from ..export.step_audit import audit_shape
+            from ..geometry.brep_sampling import sampled_patch_matches_source
+            bb_raw = BRep_Builder()
+            raw = TopoDS_Compound()
+            bb_raw.MakeCompound(raw)
+            for face in faces:
+                bb_raw.Add(raw, face)
+            qa_raw = audit_shape(raw)
+            if (qa_raw["brep_valid"] and qa_raw["num_faces"] == len(faces)
+                    and sampled_patch_matches_source([raw], mesh.vertices, mesh.faces,
+                                                     cfg.rms_threshold_mm, sample_count=512)):
+                warnings.append("Sewing failed; retained all source-supported individually trimmed surfaces as open reference.")
+                return raw, True, False, 0.0, warnings
+        except Exception:
+            pass
     return final_shape, brep_valid, is_solid, volume_mm3, warnings
 
 
@@ -1213,6 +1660,14 @@ def reconstruct_brep(
 ) -> tuple[TopoDS_Shape, dict]:
     """Build analytic/freeform OCCT faces, optionally strip & re-fillet blends, sew into Solid, and verify."""
     cfg = cfg or PipelineConfig()
+    for region in regions:
+        fit=fits[region.region_id]
+        if (len(region.face_indices)>max(1000,int(cfg.max_speculative_region_faces))
+                and (fit.ptype==PrimitiveType.FREEFORM or not _is_analytic_fit_trustworthy(fit,cfg))):
+            raise ReferenceBudgetExceeded(
+                f"Region {region.region_id} has {len(region.face_indices)} unresolved source triangles; "
+                f"speculative reconstruction budget is {cfg.max_speculative_region_faces}. "
+                "No source faces were discarded. Use explicit mesh segmentation or a higher memory-budget configuration.")
     refined_verts = _refine_boundary_vertices(mesh, regions, fits, cfg)
 
     # Attempt Phase-2 fillet stripping + BRepFilletAPI_MakeFillet reconstruction when applicable
@@ -1225,12 +1680,16 @@ def reconstruct_brep(
                 snapped_verts, sharp_regions = _snap_vertices_for_fillet_strip(
                     refined_verts, regions, fits, fillet_cands
                 )
-                sharp_solid, sharp_valid, sharp_is_solid, _, _ = _build_solid_from_regions(
+                sharp_solid, sharp_valid, sharp_is_solid, _, sharp_warnings = _build_solid_from_regions(
                     mesh, sharp_regions, fits, cfg, snapped_verts, skip_region_ids=skip_ids
                 )
-                if sharp_valid and sharp_is_solid:
+                # Partial fillet application must not orphan the source
+                # strips skipped during sharp reconstruction.
+                if (sharp_valid and sharp_is_solid and not any(
+                    str(w).startswith(("FACETED_", "REGION_UNREPRESENTED")) for w in sharp_warnings
+                )):
                     filleted, n_applied = apply_fillets_to_solid(sharp_solid, fillet_cands)
-                    if n_applied > 0 and BRepCheck_Analyzer(filleted).IsValid():
+                    if n_applied == len(fillet_cands) and BRepCheck_Analyzer(filleted).IsValid():
                         for fc in fillet_cands:
                             fits[fc.region_id].ptype = PrimitiveType.FILLET
                         vol_props = GProp_GProps()
@@ -1248,7 +1707,7 @@ def reconstruct_brep(
                             "brep_max_mm": brep_max,
                             "brep_stats": extra_stats,
                             "fillets_rebuilt": n_applied,
-                            "warnings": [],
+                            "warnings": sharp_warnings,
                         }
             except Exception:
                 # Safe fallback to direct analytic/freeform reconstruction
@@ -1261,6 +1720,18 @@ def reconstruct_brep(
         progress_cb(95, "正在评估重建实体几何偏差...")
     fit_residuals = _region_fit_residuals(mesh, regions, fits)
     eval_stats = None
+    # OCCT triangulation may alter edge representations and validity.
+    # Audit/preview sampling must not mutate the shape to be delivered.
+    # Bound the defensive geometry copy for moderate reconstructed parts;
+    # large assembly routes already have independent final readback.
+    eval_shape = final_shape
+    if ((40 < len(regions) <= 300 and len(mesh.faces) <= 30000)
+            or any(str(w).startswith("DENSE_SOURCE_REFERENCE") for w in warnings)):
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+        try:
+            eval_shape = BRepBuilderAPI_Copy(final_shape, True, False).Shape()
+        except Exception:
+            eval_shape = final_shape
     if len(regions) > 40 or len(mesh.vertices) > 3000:
         from .multi_body import fast_brep_deviation_kdtree
         from ..geometry.eval_sampling import hotspot_sample_vertices, robust_deviation_stats
@@ -1268,7 +1739,7 @@ def reconstruct_brep(
         max_kdtree_pts = max(2000, int(cfg.eval_sample_points) * 8)
         eval_verts = hotspot_sample_vertices(mesh.vertices, max_kdtree_pts, fit_residuals=fit_residuals)
         brep_rms, brep_max, dists = fast_brep_deviation_kdtree(
-            final_shape,
+            eval_shape,
             eval_verts,
             linear_deflection=min(1.5, max(0.05, mesh.bbox_diag * 0.0005)),
             refine_tail=True,
@@ -1299,61 +1770,112 @@ def reconstruct_brep(
 def build_ultra_safe_faceted_shape(
     mesh: MeshData,
     max_tris: int = 3000,
+    max_source_tris: int = 150000,
+    *,
+    max_exact_solid_tris: int = 12000,
+    preserve_small_source_triangles: bool = False,
 ) -> tuple[TopoDS_Shape, dict]:
     """Tier-3 ultra-safe pure planar triangle B-Rep Compound (zero sewing, zero ShapeFix).
 
     Used only when both primary and safe analytic+faceted modes encounter native OCCT faults
-    on severely corrupted or non-manifold meshes. Guaranteed to produce a valid openable STEP.
+    on severely corrupted or non-manifold meshes. Source coverage, budgets and
+    independent STEP readback still apply; invalid or excessive input may fail explicitly.
     """
     from OCP.BRep import BRep_Builder
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
     from OCP.TopoDS import TopoDS_Compound
 
+    if len(mesh.faces)>max(1000,int(max_source_tris)):
+        raise ReferenceBudgetExceeded(
+            f"Emergency triangle reference exceeds source budget ({len(mesh.faces)} > {max_source_tris}); no faces omitted.")
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     tris = np.asarray(mesh.faces, dtype=np.int64)
     if len(tris) > max_tris:
-        verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris)
+        verts, tris = _simplify_region_tris_vertex_cluster(verts, tris, target_tris=max_tris,
+                                                          max_sampled_deviation_mm=.1)
+    if len(tris) > max(12000, max_tris):
+        raise ReferenceBudgetExceeded("Topology-preserving reference exceeds face budget; reduce mesh externally")
 
     bb = BRep_Builder()
     comp = TopoDS_Compound()
     bb.MakeCompound(comp)
-    added = 0
-    for tri in tris:
-        p0 = verts[int(tri[0])]
-        p1 = verts[int(tri[1])]
-        p2 = verts[int(tri[2])]
-        if not (np.all(np.isfinite(p0)) and np.all(np.isfinite(p1)) and np.all(np.isfinite(p2))):
-            continue
-        e1 = p1 - p0
-        e2 = p2 - p0
-        e3 = p2 - p1
-        if (
-            float(np.linalg.norm(e1)) < 1e-3
-            or float(np.linalg.norm(e2)) < 1e-3
-            or float(np.linalg.norm(e3)) < 1e-3
-            or float(np.linalg.norm(np.cross(e1, e2))) < 1e-4
-        ):
-            continue
-        try:
-            poly = BRepBuilderAPI_MakePolygon(_to_pnt(p0), _to_pnt(p1), _to_pnt(p2), True)
-            if not poly.IsDone():
-                continue
-            mf = BRepBuilderAPI_MakeFace(poly.Wire(), True)
-            if mf.IsDone():
-                bb.Add(comp, mf.Face())
-                added += 1
-        except Exception:
-            continue
-
+    a, b, c = (verts[tris[:, i]] for i in range(3))
+    ab=np.linalg.norm(b-a,axis=1);ac=np.linalg.norm(c-a,axis=1);bc=np.linalg.norm(c-b,axis=1)
+    twice_area=np.linalg.norm(np.cross(b-a,c-a),axis=1)
+    area_ok=twice_area>=1e-8
+    if preserve_small_source_triangles:
+        # A fixed area cutoff confuses a genuinely tiny but well-shaped
+        # triangle with a degenerate sliver. Require its minimum altitude
+        # to exceed kernel confusion by a full order instead. Only the
+        # explicit exact reference caller uses this; native face validity,
+        # full coverage, volume and final source tolerance remain mandatory.
+        from OCP.Precision import Precision
+        longest=np.maximum(np.maximum(ab,ac),bc)
+        native_height=max(1e-6,10*float(Precision.Confusion_s()))
+        area_ok=area_ok | (twice_area>=native_height*longest)
+    keep = (np.isfinite(a).all(axis=1) & np.isfinite(b).all(axis=1) &
+            np.isfinite(c).all(axis=1) & (ab >= 1e-5) &
+            (ac >= 1e-5) & (bc >= 1e-5) & area_ok)
+    ref_faces = _build_indexed_triangle_faces(verts, tris[keep])
+    added = len(ref_faces)
     if added == 0:
         raise RuntimeError("极简兜底模式未能从网格构建任何有效三角面。")
 
+    # Exact, oriented source facets may already constitute one closed
+    # manifold shell. For this narrow path only, defer a redundant
+    # shell-level BRepCheck until the complete solid audit. Open or
+    # failed candidates are always repacked using native validation.
+    from ..export.step_audit import audit_shape,mesh_source_metrics,_shape_map
+    from OCP.BRepLib import BRepLib
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_FACE
+    reference_solid=False
+    reference_volume=0.
+    exact_limit=max(12000,min(25000,int(max_exact_solid_tris)))
+    src=None
+    if (len(mesh.faces)<=exact_limit and ref_faces.represented_triangles==len(mesh.faces)
+            and len(tris)==len(mesh.faces) and mesh.is_watertight):
+        try:
+            src=mesh_source_metrics(mesh.vertices,mesh.faces)
+        except Exception:
+            pass
+    trial=bool(src and src["is_volume"] and src["components"]==1)
+    patches=_pack_connected_reference_patches(ref_faces,validate_native=not trial)
+    if trial:
+        try:
+            # Native oriented edge pairing is already proven by the
+            # packer. No free boundaries, no dropped faces, and a single
+            # shell are still required before making the native solid.
+            if (len(patches)==1 and patches[0].ShapeType()==TopAbs_SHELL
+                    and _shape_map(patches[0],TopAbs_FACE).Extent()==added
+                    and BRep_Tool.IsClosed_s(patches[0])):
+                shell=as_shell(patches[0])
+                shell.Closed(True)
+                solid=BRepBuilderAPI_MakeSolid(shell).Solid()
+                if BRepLib.OrientClosedSolid_s(solid):
+                    check=audit_shape(solid)
+                    if (check["is_solid"] and check["num_faces"]==added
+                            and abs(check["volume_mm3"]-src["volume_mm3"])<=1e-6*src["volume_mm3"]):
+                        comp=solid;reference_solid=True
+                        reference_volume=check["volume_mm3"]
+        except Exception:
+            pass
+    if not reference_solid:
+        if trial:
+            # Never return an unvalidated open shell after a failed
+            # solid attempt. Preserve the original source fallback.
+            patches=_pack_connected_reference_patches(ref_faces,validate_native=True)
+        for patch in patches:
+            bb.Add(comp,patch)
+
     return comp, {
         "brep_valid": True,
-        "is_solid": False,
-        "volume_mm3": 0.0,
+        "is_solid": reference_solid,
+        "volume_mm3": reference_volume,
         "brep_rms_mm": 0.0,
         "brep_max_mm": 0.0,
         "fillets_rebuilt": 0,
+        "source_triangle_coverage": int(ref_faces.represented_triangles),
+        "source_triangles": int(len(mesh.faces)),
+        "exact_faceted_reference_solid": reference_solid,
         "warnings": [f"已启用极简三角曲面兜底模式（输出 {added} 个有效平面三角面）。"],
     }

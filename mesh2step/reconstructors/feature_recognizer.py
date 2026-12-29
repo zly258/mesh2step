@@ -40,7 +40,7 @@ def _axis_angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _cylinder_entries(
-    regions: list[FaceRegion], fits: dict[int, PrimitiveFit]
+    regions: list[FaceRegion], fits: dict[int, PrimitiveFit], mesh=None
 ) -> list[dict[str, Any]]:
     """Extract normalized cylinder-like entries from fitted regions."""
     entries: list[dict[str, Any]] = []
@@ -49,13 +49,16 @@ def _cylinder_entries(
         if fit is None or fit.ptype not in (PrimitiveType.CYLINDER, PrimitiveType.CONE):
             continue
         origin = np.asarray(fit.params.get("origin", np.zeros(3)), dtype=np.float64)
-        axis = _normalize(np.asarray(fit.params.get("axis", np.array([0.0, 0.0, 1.0])), dtype=np.float64))
+        raw_axis = np.asarray(fit.params.get("axis", []), dtype=np.float64)
+        if raw_axis.shape != (3,) or not np.isfinite(raw_axis).all() or np.linalg.norm(raw_axis) < 1e-12 or not np.isfinite(origin).all():
+            continue
+        axis = _normalize(raw_axis)
         if fit.ptype == PrimitiveType.CYLINDER:
             radius = float(fit.params.get("radius", 0.0))
         else:
             radius = float(fit.params.get("ref_radius", 0.0))
         if np.isfinite(radius) and radius > 1e-4:
-            entries.append({
+            entry = {
                 "region_id": reg.region_id,
                 "fit_type": fit.ptype.value,
                 "origin": origin,
@@ -63,7 +66,20 @@ def _cylinder_entries(
                 "radius": radius,
                 "rms": float(fit.rms_error),
                 "area": float(reg.area),
-            })
+                "region_ids": [int(reg.region_id)],
+            }
+            if mesh is not None:
+                pts = mesh.vertices[np.unique(mesh.faces[reg.face_indices].ravel())]
+                axial = (pts - origin) @ axis
+                ref = np.array([1.,0.,0.]) if abs(axis[0]) < 0.9 else np.array([0.,1.,0.])
+                u = _normalize(np.cross(axis, ref)); v = np.cross(axis, u)
+                angular = np.sort(np.arctan2((pts-origin) @ v, (pts-origin) @ u))
+                if len(angular) > 2:
+                    coverage = 2*np.pi - np.max(np.diff(np.r_[angular, angular[0]+2*np.pi]))
+                    entry["angular_coverage_deg"] = float(np.degrees(coverage))
+                entry["axial_extent_mm"] = [float(axial.min()), float(axial.max())]
+                entry["axial_center"] = origin + float(axial.mean()) * axis
+            entries.append(entry)
     return entries
 
 
@@ -75,7 +91,8 @@ def _is_inner_hole(entry: dict[str, Any], fits: dict[int, PrimitiveFit]) -> bool
     outward = fit.params.get("outward")
     if isinstance(outward, (bool, np.bool_)):
         return not bool(outward)
-    return True
+    # Unknown orientation is not positive evidence of a bore.
+    return False
 
 
 def _coaxial_groups(
@@ -122,13 +139,17 @@ def _coaxial_groups(
         projections = [float(np.dot(m["origin"] - origin, axis)) for m in members]
         order = np.argsort(projections)
         radii = [round(float(members[i]["radius"]), 4) for i in order]
+        distinct = []
+        for radius in sorted(radii):
+            if not distinct or abs(radius - distinct[-1]) > RADIUS_EQUAL_TOL_MM:
+                distinct.append(radius)
         out.append({
             "type": "coaxial_group",
             "axis": [round(float(x), 5) for x in axis],
-            "radius_variants_mm": sorted(set(radii)),
+            "radius_variants_mm": distinct,
             "segment_count": len(members),
             "region_ids": sorted(int(m["region_id"]) for m in members),
-            "stepped": len(set(radii)) > 1,
+            "stepped": len(distinct) > 1,
         })
     return out
 
@@ -150,6 +171,11 @@ def _parallel_hole_groups(entries: list[dict[str, Any]]) -> list[list[dict[str, 
                 continue
             if abs(entries[i]["radius"] - entries[j]["radius"]) > max(RADIUS_EQUAL_TOL_MM, entries[i]["radius"] * 0.01):
                 continue
+            if "axial_extent_mm" in entries[i] and "axial_extent_mm" in entries[j]:
+                ai = entries[i]["axis"]
+                ci, cj = entries[i]["axial_center"], entries[j]["axial_center"]
+                if abs(float(np.dot(cj-ci, ai))) > AXIS_DIST_TOL_MM:
+                    continue
             cluster.append(entries[j])
             used[j] = True
         if len(cluster) >= 3:
@@ -188,7 +214,7 @@ def _bolt_circle(cluster: list[dict[str, Any]]) -> dict[str, Any] | None:
         "pcd_mm": round(2.0 * mean_r, 4),
         "hole_count": len(cluster),
         "hole_radius_mm": round(float(cluster[0]["radius"]), 4),
-        "region_ids": sorted(int(c["region_id"]) for c in cluster),
+        "region_ids": sorted({int(rid) for c in cluster for rid in c.get("region_ids", [c["region_id"]])}),
     }
 
 
@@ -251,8 +277,8 @@ def _linear_hole_array(cluster: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not rows:
         return None
     covered = sum(len(r) for r in rows)
-    if covered < 3 or covered < len(cluster) - 1:
-        # Require at least (N-1) points to be explained by detected rows (allow 1 outlier)
+    if covered < 3 or covered != len(cluster):
+        # Do not report unrelated axes as members of a detected array.
         return None
 
     # Report the longest row as the representative array; grid rows share spacing/direction
@@ -280,17 +306,67 @@ def _linear_hole_array(cluster: list[dict[str, Any]]) -> dict[str, Any] | None:
         "row_count": len(rows),
         "row_sizes": sorted((len(r) for r in rows), reverse=True),
         "hole_radius_mm": round(float(cluster[0]["radius"]), 4),
-        "region_ids": sorted(int(c["region_id"]) for c in cluster),
+        "region_ids": sorted({int(rid) for c in cluster for rid in c.get("region_ids", [c["region_id"]])}),
     }
+
+
+def _group_bore_entries(entries, fits, regions, mesh):
+    """Join source-adjacent, co-circular inward patches before counting a bore.
+
+    Coaxial holes separated by axial space must remain separate. A pair of
+    disconnected half cylinders is not evidence of one complete drill.
+    """
+    inward = [e for e in entries if e["fit_type"] == PrimitiveType.CYLINDER.value and _is_inner_hole(e,fits)]
+    by_id={r.region_id:r for r in regions}
+    def compatible(a,b):
+        sep=b["origin"]-a["origin"]
+        return (_axis_angle_deg(a["axis"],b["axis"])<=ANGLE_TOL_DEG
+                and abs(a["radius"]-b["radius"])<=RADIUS_EQUAL_TOL_MM
+                and np.linalg.norm(sep-np.dot(sep,a["axis"])*a["axis"])<=AXIS_DIST_TOL_MM)
+    indexed={e["region_id"]:e for e in inward}
+    used=set(); holes=[]
+    for e in inward:
+        root=e["region_id"]
+        if root in used:continue
+        ids={root};used.add(root)
+        queue=[root]
+        while queue:
+            rid=queue.pop()
+            neighbours=by_id[rid].neighbor_ids if mesh is not None else set(indexed)
+            for other in neighbours:
+                if other in used or other not in indexed or not compatible(e,indexed[other]):
+                    continue
+                ids.add(other);used.add(other);queue.append(other)
+        item=dict(e)
+        item["region_ids"]=sorted(ids)
+        if mesh is not None:
+            source_faces=np.concatenate([by_id[i].face_indices for i in ids])
+            pts=mesh.vertices[np.unique(mesh.faces[source_faces].ravel())]
+            axis=e["axis"];origin=e["origin"]
+            ref=np.array([1.,0.,0.]) if abs(axis[0])<.9 else np.array([0.,1.,0.])
+            u=_normalize(np.cross(axis,ref));v=np.cross(axis,u)
+            rel=pts-origin
+            angle=np.sort(np.arctan2(rel@v,rel@u))
+            if len(angle)<3:continue
+            coverage=float(np.degrees(2*np.pi-np.max(np.diff(np.r_[angle,angle[0]+2*np.pi]))))
+            if coverage<270:continue
+            axial=rel@axis
+            item.update(angular_coverage_deg=coverage,axial_extent_mm=[float(axial.min()),float(axial.max())],
+                        axial_center=origin+float(axial.mean())*axis)
+        item["rms"]=max(indexed[i]["rms"] for i in ids)
+        holes.append(item)
+    return holes
 
 
 def recognize_features(
     regions: list[FaceRegion],
     fits: dict[int, PrimitiveFit],
     bbox_diag: float,
+    mesh=None,
+    tolerance_mm=.05,
 ) -> dict[str, Any]:
-    """Run rule-based feature recognition and return a JSON-serializable summary dict."""
-    entries = _cylinder_entries(regions, fits)
+    """Rule-based feature candidates with traceable region IDs, not verified feature history."""
+    entries = _cylinder_entries(regions, fits, mesh)
     features: list[dict[str, Any]] = []
 
     for group in _coaxial_groups(entries, bbox_diag):
@@ -298,7 +374,8 @@ def recognize_features(
         if group["stepped"] and len(group["radius_variants_mm"]) == 2:
             r_ids = group["region_ids"]
             entry_map = {int(e["region_id"]): e for e in entries}
-            if all(rid in entry_map and _is_inner_hole(entry_map[rid], fits) for rid in r_ids):
+            if all(rid in entry_map and entry_map[rid]["fit_type"] == PrimitiveType.CYLINDER.value
+                   and _is_inner_hole(entry_map[rid], fits) for rid in r_ids):
                 r_small, r_large = group["radius_variants_mm"]
                 features.append({
                     "type": "counterbore",
@@ -309,7 +386,16 @@ def recognize_features(
                     "region_ids": r_ids,
                 })
 
-    holes = [e for e in entries if e["fit_type"] == PrimitiveType.CYLINDER.value]
+    holes = _group_bore_entries(entries, fits, regions, mesh)
+    for e in holes:
+        features.append({
+            "type": "cylindrical_bore_candidate", "axis": e["axis"].tolist(),
+            "axis_point_mm": e["origin"].tolist(), "diameter_mm": 2*e["radius"],
+            "region_ids": sorted(e["region_ids"]), "termination": "unverified",
+            "angular_coverage_deg": e.get("angular_coverage_deg"),
+            "axial_extent_mm": e.get("axial_extent_mm"),
+            "fit_rms_mm": e["rms"],
+        })
     claimed: set[int] = set()
     for cluster in _parallel_hole_groups(holes):
         ids = {int(c["region_id"]) for c in cluster}
@@ -327,10 +413,16 @@ def recognize_features(
 
     counts: dict[str, int] = {}
     for feat in features:
+        feat["verification"] = "candidate_from_fit"
         counts[feat["type"]] = counts.get(feat["type"], 0) + 1
 
+    from ..geometry.source_resolution import source_resolution_conflicts,source_cylinder_candidate_rejections
+    conflicts=source_resolution_conflicts(mesh,regions,fits,tolerance_mm)
+    rejections=source_cylinder_candidate_rejections(mesh,regions,fits,tolerance_mm)
     return {
         "schema": "mesh2step-features-v1",
         "feature_counts": counts,
         "features": features,
+        "source_resolution_conflicts":conflicts,
+        "cylinder_candidate_rejections":rejections,
     }
