@@ -114,6 +114,8 @@ flowchart TB
 
 如果这个工具有用，欢迎赞助支持作者持续维护。**完全自愿，不影响任何功能。**
 
+[查看赞助鸣谢名单](./docs/SPONSORS.md)
+
 <p align="center">
   <img src="./docs/images/alipay_qr.png" width="150" alt="支付宝扫码赞助">
 </p>
