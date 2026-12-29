@@ -759,7 +759,7 @@ def _build_solid_from_regions(
             from OCP.TopAbs import TopAbs_FACE as _TF_SE
             from OCP.TopoDS import TopoDS_Compound as _Comp_SE
 
-            from .shared_edge import edge_ancestor_dist, free_edge_count, repair_invalid_faces, stitch_region_boundary_chains, stitch_shared_edges
+            from .shared_edge import edge_ancestor_dist, free_edge_count, repair_invalid_faces, stitch_intersection_edges, stitch_region_boundary_chains, stitch_shared_edges
 
             _bb_se = _BB_SE()
             _comp_se = _Comp_SE()
@@ -802,7 +802,11 @@ def _build_solid_from_regions(
                     _copy_faces, max_rounds=4, time_budget_sec=20.0
                 )
                 repair_invalid_faces(_copy_faces)
-                if _stats_se.get("replaced", 0) or _stats_se2.get("replaced", 0):
+                _copy_faces, _stats_se3 = stitch_intersection_edges(
+                    _copy_faces, max_rounds=16, time_budget_sec=30.0
+                )
+                repair_invalid_faces(_copy_faces)
+                if _stats_se.get("replaced", 0) or _stats_se2.get("replaced", 0) or _stats_se3.get("replaced", 0):
                     _cur_open = len(open_shells) + len(free_faces)
                     _best = None
                     for _tol_se in (_eff_base_tol, 0.2, 0.65):
@@ -872,7 +876,7 @@ def _build_solid_from_regions(
                             warnings.append(
                                 "共享边拓扑重建："
                                 f"边界链替换 {_stats_se.get('replaced', 0)} 处、"
-                                f"自由边链替换 {_stats_se2.get('replaced', 0)} 处，"
+                                f"自由边链替换 {_stats_se2.get('replaced', 0)} 处、交线共享 {_stats_se3.get('replaced', 0)} 处，"
                                 f"开放壳/自由面 {_cur_open} -> {_cand_open}。"
                             )
         except Exception as _exc_se:

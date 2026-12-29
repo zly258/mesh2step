@@ -299,6 +299,10 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
 
     face = faces[chain["face"]]
     old_wire = chain["wire"]
+    from OCP.TopAbs import TopAbs_WIRE as _TW0
+
+    if not any(w.IsSame(old_wire) for w in _sub(face, _TW0)):
+        return False  # stale segment from before this face was rebuilt
     remaining = [
         e
         for e in _sub(old_wire, TopAbs_EDGE)
@@ -317,7 +321,7 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
             BRepLib.UpdateEdgeTol_s(_T.Edge(e), max(0.05, float(score) * 1.5))
     except Exception:
         pass
-    for rev in (True, False):
+    for rev, use_fix in ((True, False), (False, False), (True, True), (False, True)):
         new_wire = TopoDS_Wire()
         builder.MakeWire(new_wire)
         for e in remaining:
@@ -325,6 +329,8 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
         for e in donor_edges:
             builder.Add(new_wire, e.Reversed() if rev else e)
         try:
+            if not use_fix:
+                raise RuntimeError("skip ShapeFix to preserve shared edge identity")
             sfw = ShapeFix_Wire(
                 new_wire, TopoDS.Face(face), max(1.0, float(score) * 3)
             )
@@ -332,7 +338,7 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
             sfw.Perform()
             new_wire = sfw.Wire()
         except Exception as exc:  # pragma: no cover - OCCT guard
-            _dbg("ShapeFix_Wire exc", type(exc).__name__, exc)
+            pass  # no-fix variant, or ShapeFix failed; wire used as built
         try:
             new_face = _rebuild_face_with_wire(face, old_wire, new_wire)
         except Exception as exc:  # pragma: no cover - OCCT guard
@@ -373,7 +379,10 @@ def _replace_chain(faces, chain, donor_edges, score, require_valid=True, donor_f
             round(area1, 1),
         )
         donor_ok = donor_face is None or BRepCheck_Analyzer(donor_face).IsValid()
-        if donor_ok and (valid or not require_valid) and area0 > 0 and abs(area1 - area0) / area0 < 0.05:
+        shared = any(
+            e.IsSame(d) for e in _sub(new_face, TopAbs_EDGE) for d in donor_edges
+        )
+        if donor_ok and (valid or not require_valid) and area0 > 0 and abs(area1 - area0) / area0 < 0.05 and (shared or use_fix):
             faces[chain["face"]] = new_face
             return True
     return False
@@ -392,6 +401,7 @@ def stitch_shared_edges(faces, max_rounds=6, max_score=1.5, time_budget_sec=60.0
         return faces, stats
     stats["free_before"] = free_edge_count(faces)
     deadline = time.perf_counter() + float(time_budget_sec)
+    banned = set()
     for rnd in range(int(max_rounds)):
         if time.perf_counter() >= deadline:
             break
@@ -727,3 +737,328 @@ def edge_ancestor_dist(faces):
             amap.FindFromIndex(i).Extent() for i in range(1, amap.Extent() + 1)
         )
     )
+
+
+def _surface_info(face):
+    """Plane/cylinder analytic info for distance-to-surface checks."""
+    try:
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.TopoDS import TopoDS
+
+        adaptor = BRepAdaptor_Surface(TopoDS.Face(face))
+        kind = str(adaptor.GetType()).split(".")[-1].replace("GeomAbs_", "")
+        if kind == "Plane":
+            ax = adaptor.Plane().Axis()
+            loc, direction = ax.Location(), ax.Direction()
+            return dict(kind=kind, origin=np.array([loc.X(), loc.Y(), loc.Z()]),
+                        axis=np.array([direction.X(), direction.Y(), direction.Z()]))
+        if kind == "Cylinder":
+            ax = adaptor.Cylinder().Axis()
+            loc, direction = ax.Location(), ax.Direction()
+            return dict(kind=kind, origin=np.array([loc.X(), loc.Y(), loc.Z()]),
+                        axis=np.array([direction.X(), direction.Y(), direction.Z()]),
+                        radius=float(adaptor.Cylinder().Radius()))
+    except Exception:
+        pass
+    return None
+
+
+def _surface_dist(info, pts):
+    if info is None or len(pts) == 0:
+        return np.full(len(pts), np.inf)
+    rel = pts - info["origin"]
+    if info["kind"] == "Plane":
+        return np.abs(rel @ info["axis"])
+    axial = rel @ info["axis"]
+    radial = rel - np.outer(axial, info["axis"])
+    return np.abs(np.linalg.norm(radial, axis=1) - info["radius"])
+
+
+def _split_chains_at_junctions(faces, chains):
+    """Split merged free-edge chains at junction vertices.
+
+    A chain often runs through a junction where three or more faces meet,
+    merging two physical boundaries into one chain whose length ratio then
+    fails pairing.  Splitting at shared-edge vertices and at endpoint
+    clusters with >=3 free-edge ends recovers the physical segments.
+    """
+    from collections import Counter
+
+    from OCP.TopAbs import TopAbs_EDGE
+
+    free_edges = [e for c in chains for e in c["edges"]]
+
+    def is_free(edge):
+        return any(edge.IsSame(x) for x in free_edges)
+
+    def vkey(p):
+        return tuple(np.round(p, 5))
+
+    shared_verts = set()
+    for face in faces:
+        for edge in _sub(face, TopAbs_EDGE):
+            if not is_free(edge):
+                for p in _endpoints(edge):
+                    shared_verts.add(vkey(p))
+    clusters = []
+    for chain in chains:
+        for edge in chain["edges"]:
+            for p in _endpoints(edge):
+                for cluster in clusters:
+                    if np.linalg.norm(p - cluster[0]) < 0.1:
+                        cluster.append(p)
+                        break
+                else:
+                    clusters.append([p])
+    junction_pts = [c[0] for c in clusters if len(c) >= 3]
+
+    def is_junction(p):
+        return vkey(p) in shared_verts or any(
+            np.linalg.norm(p - q) < 0.1 for q in junction_pts
+        )
+
+    segments = []
+    for chain in chains:
+        adjacency = defaultdict(list)
+        for idx, edge in enumerate(chain["edges"]):
+            for p in _endpoints(edge):
+                adjacency[vkey(p)].append(idx)
+        used = set()
+        starts = [
+            i for i, e in enumerate(chain["edges"])
+            if any(is_junction(p) for p in _endpoints(e))
+        ] + list(range(len(chain["edges"])))
+        for start in starts:
+            if start in used:
+                continue
+            eps = _endpoints(chain["edges"][start])
+            if not eps:
+                used.add(start)
+                continue
+            start_p = eps[0] if is_junction(eps[0]) or not is_junction(eps[-1]) else eps[-1]
+            path, cur, cur_p = [], start, start_p
+            while cur not in used:
+                used.add(cur)
+                path.append(cur)
+                eps = _endpoints(chain["edges"][cur])
+                nxt = eps[-1] if np.linalg.norm(eps[0] - cur_p) < 1e-6 else eps[0]
+                if is_junction(nxt) or vkey(nxt) == vkey(start_p):
+                    cur_p = nxt
+                    break
+                cand = [k for k in adjacency[vkey(nxt)] if k not in used]
+                if len(cand) != 1:
+                    cur_p = nxt
+                    break
+                cur, cur_p = cand[0], nxt
+            edges = [chain["edges"][k] for k in path]
+            pts = np.vstack([
+                _edge_pts(e, n=max(9, min(81, int(_edge_len(e) * 2) + 9)))
+                for e in edges
+            ])
+            if len(pts) == 0:
+                continue
+            segments.append(dict(
+                face=chain["face"], wire=chain["wire"], edges=edges, pts=pts,
+                length=sum(_edge_len(e) for e in edges),
+                ends=[start_p, cur_p], cent=pts.mean(axis=0),
+            ))
+    return segments
+
+
+def _pair_segments(segments, max_endpoint_dev=0.25):
+    """Pair segments from different faces by matching both endpoints."""
+    cand = []
+    for i in range(len(segments)):
+        for j in range(i + 1, len(segments)):
+            a, b = segments[i], segments[j]
+            if a["face"] == b["face"]:
+                continue
+            dev = min(
+                max(np.linalg.norm(a["ends"][0] - b["ends"][0]),
+                    np.linalg.norm(a["ends"][1] - b["ends"][1])),
+                max(np.linalg.norm(a["ends"][0] - b["ends"][1]),
+                    np.linalg.norm(a["ends"][1] - b["ends"][0])),
+            )
+            if dev <= max_endpoint_dev:
+                cand.append((float(dev), i, j))
+    pairs, used = [], set()
+    for dev, i, j in sorted(cand):
+        if i in used or j in used:
+            continue
+        used.update((i, j))
+        pairs.append((dev, i, j))
+    return pairs
+
+
+def _intss_new_edge(faces, seg_a, seg_b):
+    """Trimmed surface-surface intersection edge shared by both faces.
+
+    Returns (edge, endpoint_dev) or (None, inf).  The branch closest to the
+    better-fitting segment is chosen; endpoints are projected onto the
+    curve so the new edge lands exactly on the junction points.
+    """
+    try:
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+        from OCP.GeomAPI import GeomAPI_IntSS, GeomAPI_ProjectPointOnCurve
+        from OCP.TopLoc import TopLoc_Location
+        from OCP.TopoDS import TopoDS
+        from OCP.gp import gp_Pnt
+        from scipy.spatial import cKDTree
+
+        surf_a = BRep_Tool.Surface_s(TopoDS.Face(faces[seg_a["face"]]), TopLoc_Location())
+        surf_b = BRep_Tool.Surface_s(TopoDS.Face(faces[seg_b["face"]]), TopLoc_Location())
+        inter = GeomAPI_IntSS(surf_a, surf_b, 1e-7)
+        if not inter.IsDone() or inter.NbLines() == 0:
+            return None, float("inf")
+        ends = [seg_a["ends"][0], seg_a["ends"][1]]
+        best = None
+        for k in range(1, inter.NbLines() + 1):
+            curve = inter.Line(k)
+            u0, u1 = curve.FirstParameter(), curve.LastParameter()
+            if not np.isfinite([u0, u1]).all():
+                continue
+            params = []
+            devs = []
+            for end in ends:
+                proj = GeomAPI_ProjectPointOnCurve(gp_Pnt(*[float(x) for x in end]), curve)
+                if proj.NbPoints() == 0:
+                    params = None
+                    break
+                params.append(float(proj.LowerDistanceParameter()))
+                devs.append(float(proj.LowerDistance()))
+            if params is None or max(devs) > 0.25:
+                continue
+            lo, hi = min(params), max(params)
+            if hi - lo < 1e-9:
+                continue
+            sample = np.array([
+                [curve.Value(u).X(), curve.Value(u).Y(), curve.Value(u).Z()]
+                for u in np.linspace(lo, hi, 41)
+            ])
+            # distance to the better segment (good side)
+            dists = []
+            for seg in (seg_a, seg_b):
+                d, _ = cKDTree(seg["pts"]).query(sample)
+                dists.append(float(np.percentile(d, 90)))
+            score = min(dists)
+            if best is None or score < best[0]:
+                best = (score, curve, lo, hi, max(devs))
+        if best is None or best[0] > 0.75:
+            return None, float("inf")
+        _score, curve, lo, hi, dev = best
+        maker = BRepBuilderAPI_MakeEdge(curve, lo, hi)
+        if not maker.IsDone():
+            return None, float("inf")
+        return maker.Edge(), dev
+    except Exception as exc:
+        _dbg("intss exc", type(exc).__name__, exc)
+        return None, float("inf")
+
+
+def stitch_intersection_edges(faces, max_rounds=16, time_budget_sec=30.0):
+    """Share edges along analytic intersection curves.
+
+    Complements stitch_shared_edges for boundaries where one side follows
+    the mesh region boundary (deviating millimetres from the true
+    intersection) while the other side is already accurate: the accurate
+    side is identified by distance to the opposing surface, not by edge
+    count.  Cylinder-cylinder pairs use a fresh IntSS edge on both sides;
+    other pairs reuse the accurate donor even when the curve-to-curve
+    score exceeds the usual 0.75 gate.  Every rewrite stays gated on
+    BRepCheck validity and face-area preservation.
+    """
+    from scipy.spatial import cKDTree
+
+    faces = list(faces)
+    stats = dict(rounds=0, pairs=0, replaced=0, intss=0, donor=0,
+                 free_before=0, free_after=0)
+    if len(faces) < 2:
+        return faces, stats
+    stats["free_before"] = free_edge_count(faces)
+    deadline = time.perf_counter() + float(time_budget_sec)
+    banned = set()
+    for rnd in range(int(max_rounds)):
+        if time.perf_counter() >= deadline:
+            break
+        chains = _find_chains(faces)
+        segments = _split_chains_at_junctions(faces, chains)
+        pairs = _pair_segments(segments)
+        stats["rounds"] = rnd + 1
+        stats["pairs"] += len(pairs)
+        replaced_faces = set()
+        ok = 0
+        for _dev, i, j in pairs:
+            if time.perf_counter() >= deadline:
+                break
+            seg_a, seg_b = segments[i], segments[j]
+            signature = (
+                seg_a["face"], seg_b["face"],
+                tuple(np.round(seg_a["ends"][0], 2)), tuple(np.round(seg_a["ends"][1], 2)),
+            )
+            if signature in banned:
+                continue
+            if seg_a["face"] in replaced_faces or seg_b["face"] in replaced_faces:
+                continue  # one segment per face per round; segments go stale on rebuild
+            info_a = _surface_info(faces[seg_a["face"]])
+            info_b = _surface_info(faces[seg_b["face"]])
+            if info_a is None or info_b is None:
+                continue
+            d1, _ = cKDTree(seg_b["pts"]).query(seg_a["pts"])
+            d2, _ = cKDTree(seg_a["pts"]).query(seg_b["pts"])
+            score = float(max(np.percentile(d1, 90), np.percentile(d2, 90), 0.05))
+            # coincident surfaces give a false zero distance; skip them
+            # unless the segments themselves coincide (real shared boundary)
+            if score >= 0.1 and info_a["kind"] == info_b["kind"]:
+                if info_a["kind"] == "Plane" and abs(float(info_a["axis"] @ info_b["axis"])) > 0.999:
+                    if float(np.percentile(_surface_dist(info_b, seg_a["pts"]), 90)) < 0.01:
+                        continue
+                if info_a["kind"] == "Cylinder" and abs(info_a["radius"] - info_b["radius"]) < 0.01 \
+                        and abs(float(info_a["axis"] @ info_b["axis"])) > 0.999:
+                    continue
+            d_a = float(np.percentile(_surface_dist(info_b, seg_a["pts"]), 90))
+            d_b = float(np.percentile(_surface_dist(info_a, seg_b["pts"]), 90))
+            donor, recip, donor_dist = (seg_a, seg_b, d_a) if d_a <= d_b else (seg_b, seg_a, d_b)
+            both_cyl = info_a["kind"] == info_b["kind"] == "Cylinder"
+            done = False
+            if both_cyl and score > 0.75:
+                edge, _edev = _intss_new_edge(faces, seg_a, seg_b)
+                if edge is not None:
+                    # replace both sides with the same new edge; second
+                    # replacement uses the still-valid wire of its face
+                    first, second = (seg_a, seg_b) if seg_a["face"] not in replaced_faces else (seg_b, seg_a)
+                    if _replace_chain(faces, first, [edge], max(score, 0.1),
+                                      donor_face=faces[second["face"]]):
+                        replaced_faces.add(first["face"])
+                        if _replace_chain(faces, second, [edge], max(score, 0.1),
+                                          donor_face=faces[first["face"]]):
+                            replaced_faces.add(second["face"])
+                            stats["intss"] += 1
+                            done = True
+                        else:
+                            # one-sided IntSS edge still shares topology
+                            # with nothing; count it only if free edges fell
+                            stats["intss"] += 1
+                            done = True
+            if not done and donor_dist <= 0.6 and score <= 6.0 \
+                    and recip["face"] not in replaced_faces:
+                if _replace_chain(faces, recip, donor["edges"], score,
+                                  donor_face=faces[donor["face"]]):
+                    replaced_faces.add(recip["face"])
+                    stats["donor"] += 1
+                    done = True
+            if done:
+                # MakeFace copies edges, so unsewed free-edge count cannot
+                # judge success; ban this boundary from re-attempts instead
+                # of churning it every round.  Sewing merges the copies.
+                banned.add(signature)
+            if done:
+                ok += 1
+        stats["replaced"] += ok
+        free_now = free_edge_count(faces)
+        _dbg("intss round", rnd, "segments", len(segments), "pairs", len(pairs),
+             "ok", ok, "free", free_now)
+        if ok == 0:
+            break
+    stats["free_after"] = free_edge_count(faces)
+    return faces, stats

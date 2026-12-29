@@ -126,6 +126,22 @@ def convert_mesh_to_step(
 
     shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
     export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
+    # Validity must describe the delivered file, not the in-memory shape:
+    # STEP round trips can invalidate sliver faces whose deviation was
+    # masked by sewing tolerances.  Read back and override.
+    try:
+        from .export.step_exporter import _readback_invalid_faces
+
+        _invalid = _readback_invalid_faces(output_step)
+        if _invalid > 0:
+            brep_info["brep_valid"] = False
+            brep_info.setdefault("warnings", []).append(
+                f"STEP 回读校验：{_invalid} 个面无效（内存判定与交付文件不一致）。"
+            )
+        elif _invalid == 0 and not brep_info.get("brep_valid"):
+            brep_info["brep_valid"] = True
+    except Exception:
+        pass
 
     elapsed = time.perf_counter() - t0
     prim_counts = dict(Counter(f.ptype.value for f in fits.values()))

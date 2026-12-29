@@ -223,6 +223,167 @@ def _decompose_shape_to_editable_xde_specs(clean_shape: TopoDS_Shape, max_indivi
     return specs
 
 
+
+def _rebuild_faces_from_pcurves(shape):
+    """Rebuild every face from its trimmed p-curves on the same surface.
+
+    STEP AP214 does not store per-edge tolerances.  Faces whose 3D edge
+    curves deviate from the surface (masked in memory by raised sewing
+    tolerances) shift on read-back and can self-intersect, especially
+    narrow sliver faces.  Rebuilding edges from p-curves makes the 3D
+    curve lie on the surface by construction, so the round trip is
+    stable.  This dissolves shared-edge topology, so it is only used as
+    a repair when the written file reads back invalid.
+    Returns (compound, rebuilt_count) or (None, 0).
+    """
+    try:
+        from OCP.BRep import BRep_Builder, BRep_Tool
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+        from OCP.BRepGProp import BRepGProp
+        from OCP.Geom2d import Geom2d_TrimmedCurve
+        from OCP.GProp import GProp_GProps
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
+        from OCP.TopLoc import TopLoc_Location
+        from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
+        from OCP.BRepLib import BRepLib
+
+        def area(face):
+            props = GProp_GProps()
+            BRepGProp.SurfaceProperties_s(face, props)
+            return float(props.Mass())
+
+        faces = []
+        exp = TopExp_Explorer(shape, TopAbs_FACE)
+        while exp.More():
+            faces.append(TopoDS.Face(exp.Current()))
+            exp.Next()
+        if not faces:
+            return None, 0
+        builder = BRep_Builder()
+        comp = TopoDS_Compound()
+        builder.MakeCompound(comp)
+        rebuilt = 0
+        for face in faces:
+            new_face = None
+            try:
+                loc = TopLoc_Location()
+                surf = BRep_Tool.Surface_s(face, loc)
+                from OCP.BRepAdaptor import BRepAdaptor_Curve2d
+                from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeWire
+                from OCP.BRepTools import BRepTools_WireExplorer
+                from OCP.TopAbs import TopAbs_REVERSED
+
+                wires = []
+                wexp = TopExp_Explorer(face, TopAbs_WIRE)
+                while wexp.More():
+                    wire = TopoDS.Wire(wexp.Current())
+                    make_wire = BRepBuilderAPI_MakeWire()
+                    wire_exp = BRepTools_WireExplorer(wire, face)
+                    while wire_exp.More():
+                        edge = TopoDS.Edge(wire_exp.Current())
+                        pcurve = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
+                        if pcurve is None:
+                            raise RuntimeError("no pcurve")
+                        adaptor2d = BRepAdaptor_Curve2d(edge, face)
+                        trimmed = Geom2d_TrimmedCurve(
+                            pcurve,
+                            adaptor2d.FirstParameter(),
+                            adaptor2d.LastParameter(),
+                        )
+                        maker = BRepBuilderAPI_MakeEdge(trimmed, surf)
+                        if not maker.IsDone():
+                            raise RuntimeError("make edge failed")
+                        new_edge = maker.Edge()
+                        if edge.Orientation() == TopAbs_REVERSED:
+                            new_edge = TopoDS.Edge(new_edge.Reversed())
+                        make_wire.Add(new_edge)
+                        wire_exp.Next()
+                    wires.append(make_wire.Wire())
+                    wexp.Next()
+                if not wires:
+                    raise RuntimeError("no wires")
+                face_maker = BRepBuilderAPI_MakeFace(surf, wires[0], True)
+                for extra in wires[1:]:
+                    face_maker.Add(extra)
+                if not face_maker.IsDone():
+                    raise RuntimeError("make face failed")
+                candidate = face_maker.Face()
+                BRepLib.BuildCurves3d_s(candidate)
+                from OCP.TopAbs import TopAbs_REVERSED as _REV
+
+                if face.Orientation() == _REV:
+                    candidate.Reverse()
+                area0, area1 = area(face), area(candidate)
+                if BRepCheck_Analyzer(candidate).IsValid() and (
+                    area0 <= 0 or abs(area1 - area0) / area0 < 0.02
+                ):
+                    new_face = candidate
+                    rebuilt += 1
+            except Exception:
+                new_face = None
+            builder.Add(comp, new_face if new_face is not None else face)
+        return comp, rebuilt
+    except Exception:
+        return None, 0
+
+
+def _readback_invalid_faces(path):
+    """Count invalid faces in a written STEP file; -1 if unreadable."""
+    try:
+        from OCP.IFSelect import IFSelect_RetDone as _Done
+        from OCP.STEPControl import STEPControl_Reader
+        from OCP.TopAbs import TopAbs_FACE as _FACE
+
+        reader = STEPControl_Reader()
+        if reader.ReadFile(str(path)) != _Done or not reader.TransferRoots():
+            return -1
+        shape = reader.OneShape()
+        invalid = 0
+        exp = TopExp_Explorer(shape, _FACE)
+        while exp.More():
+            if not BRepCheck_Analyzer(exp.Current()).IsValid():
+                invalid += 1
+            exp.Next()
+        return invalid
+    except Exception:
+        return -1
+
+
+def _roundtrip_repair(out, clean_shape):
+    """If the written STEP reads back with invalid faces, rewrite it from
+    p-curve-rebuilt faces and keep the rewrite only if it reads back
+    fully valid.  Returns True when the file was repaired."""
+    try:
+        if _readback_invalid_faces(out) <= 0:
+            return False
+        rebuilt_shape, rebuilt = _rebuild_faces_from_pcurves(clean_shape)
+        if rebuilt_shape is None or rebuilt == 0:
+            return False
+        import tempfile
+
+        fd, tmp_name = tempfile.mkstemp(prefix="mesh2step_repair_", suffix=".stp")
+        import os
+        import shutil
+
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            writer = STEPControl_Writer()
+            if writer.Transfer(rebuilt_shape, STEPControl_AsIs) != IFSelect_RetDone:
+                return False
+            if writer.Write(str(tmp_path)) != IFSelect_RetDone:
+                return False
+            if _readback_invalid_faces(tmp_path) != 0:
+                return False
+            shutil.move(str(tmp_path), str(out))
+            return True
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+    except Exception:
+        return False
+
+
 def export_step(
     shape: TopoDS_Shape,
     output_path: str | Path,
@@ -263,6 +424,7 @@ def export_step(
                 specs = _decompose_shape_to_editable_xde_specs(clean_shape)
                 if len(specs) >= 2:
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Editable", step_schema=step_schema)
+                    _roundtrip_repair(out, clean_shape)
                     return
 
             if prebuilt_xde_groups and export_style != "editable_regions":
@@ -274,6 +436,7 @@ def export_step(
                     specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=inst_trfs))
                 if specs:
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
+                    _roundtrip_repair(out, clean_shape)
                     return
 
             if export_style == "split_bodies" or clean_shape.ShapeType() == TopAbs_COMPOUND:
@@ -301,6 +464,7 @@ def export_step(
                         trsf_list = [tr for _, tr in inst_list] if len(inst_list) > 1 else None
                         specs.append(XdePartSpec(shape=proto_shape, name=sem_name, color_rgb=color, instances=trsf_list))
                     export_xde_step(specs, out, assembly_name=out.stem or "Mesh2STEP_Assembly", step_schema=step_schema)
+                    _roundtrip_repair(out, clean_shape)
                     return
         except Exception:
             pass
@@ -347,6 +511,7 @@ def export_step(
         if b"ISO-10303-21" not in head:
             raise RuntimeError(f"STP 文件头异常：{out}")
         shutil.move(str(tmp_path), str(out))
+        _roundtrip_repair(out, clean_shape)
     finally:
         if tmp_path.exists():
             try:

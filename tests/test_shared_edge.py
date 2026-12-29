@@ -107,3 +107,39 @@ def test_stitch_shared_edges_cube_with_subdivided_face():
     sew.Perform()
     out = sew.SewedShape()
     assert BRepCheck_Analyzer(out).IsValid()
+
+
+def test_pair_segments_by_endpoints():
+    from mesh2step.reconstructors.shared_edge import _pair_segments
+
+    def seg(face, ends):
+        return dict(face=face, ends=[np.array(e, dtype=float) for e in ends])
+
+    segments = [
+        seg(0, [(0, 0, 0), (10, 0, 0)]),
+        seg(1, [(10.05, 0, 0), (0.05, 0, 0)]),  # reversed, near endpoints
+        seg(2, [(0, 5, 0), (10, 5, 0)]),  # far away, no pair
+        seg(0, [(0, 0, 0), (10, 0, 0)]),  # same face as 0, must not pair with it
+    ]
+    pairs = _pair_segments(segments)
+    assert len(pairs) == 1
+    assert {pairs[0][1], pairs[0][2]} == {0, 1}
+
+
+def test_roundtrip_repair_keeps_valid_file(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    from mesh2step.export.step_exporter import (
+        _readback_invalid_faces,
+        _roundtrip_repair,
+    )
+
+    shape = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
+    out = tmp_path / "box.step"
+    writer = STEPControl_Writer()
+    writer.Transfer(shape, STEPControl_AsIs)
+    writer.Write(str(out))
+    assert _readback_invalid_faces(out) == 0
+    assert _roundtrip_repair(out, shape) is False
+    assert _readback_invalid_faces(out) == 0
