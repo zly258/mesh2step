@@ -443,6 +443,30 @@ def _build_solid_from_regions(
     if not faces:
         raise RuntimeError("No faces could be reconstructed from the mesh.")
 
+    # Orientation consistency: a few analytic builders return faces whose
+    # normal opposes the source region (bore cylinders, holed patches),
+    # which makes the sewed shell BRepCheck-invalid even when every face is
+    # individually valid.  Flip faces opposing their region mean normal.
+    try:
+        from .shared_edge import _face_normal as _fn_se
+
+        _flipped = 0
+        for _reg in build_regions:
+            _mean = np.asarray(_reg.mean_normal, dtype=np.float64)
+            _mn = float(np.linalg.norm(_mean))
+            if _mn < 1e-12:
+                continue
+            _mean = _mean / _mn
+            for _f in region_faces_map.get(_reg.region_id) or []:
+                _n = _fn_se(_f)
+                if _n is not None and float(np.dot(_n, _mean)) < -0.5:
+                    _f.Reverse()
+                    _flipped += 1
+        if _flipped:
+            warnings.append(f"面方向校正：翻转 {_flipped} 个与源区域法向相反的面。")
+    except Exception:
+        pass
+
     if progress_cb is not None:
         progress_cb(88, f"正在缝合与校验拓扑 ({len(faces)} 个曲面)...")
 
@@ -603,14 +627,14 @@ def _build_solid_from_regions(
 
     _solid_metrics_cache: dict[int, tuple[float, bool]] = {}
 
-    def _run_sewing_pass(tol: float):
+    def _run_sewing_pass(tol: float, face_list=None):
         eff_tol = min(float(tol), _safe_tol_cap)
         eff_min = min(1e-4, eff_tol * 0.05)
         eff_max = min(max(eff_tol * 2.5, min(0.35, _safe_tol_cap)), max(eff_tol * 3.0, _scale_ref * 0.04))
         sw = BRepBuilderAPI_Sewing(eff_tol)
         sw.SetMinTolerance(max(1e-7, eff_min))
         sw.SetMaxTolerance(max(eff_tol, eff_max))
-        for f in faces:
+        for f in (faces if face_list is None else face_list):
             if f is not None and not f.IsNull():
                 sw.Add(f)
         sw.Perform()
@@ -633,7 +657,7 @@ def _build_solid_from_regions(
                 free_faces.append(fc_free)
             ff_exp.Next()
 
-        single_complete_shell = (len(raw_shells) == 1 and len(free_faces) == 0 and len(faces) <= 40)
+        single_complete_shell = (len(raw_shells) == 1 and len(free_faces) == 0 and len(faces if face_list is None else face_list) <= 40)
         for sh in raw_shells:
             promoted = None
             if sh.Closed() or single_complete_shell:
@@ -721,6 +745,138 @@ def _build_solid_from_regions(
         sewed2, solids2, open2, free2 = _run_sewing_pass(_step2_tol)
         if (len(open2) + len(free2)) < (len(open_shells) + len(free_faces)) or (len(solids2) > len(solids) and not open2 and not free2):
             sewed, solids, open_shells, free_faces = sewed2, solids2, open2, free2
+
+    # Shared-edge topology reconstruction: independently built analytic
+    # faces carry different approximations of the same boundary loop, so
+    # tolerance sewing leaves the shell open.  Rewrite one side of each
+    # mesh region-boundary chain to reuse the other side's edges verbatim
+    # (true shared TopoDS_Edge), then re-sew.  Work on a deep copy and only
+    # accept the result when it strictly improves closure/validity.
+    if (open_shells or free_faces) and 2 <= len(faces) <= 500:
+        try:
+            from OCP.BRep import BRep_Builder as _BB_SE
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy as _Copy_SE
+            from OCP.TopAbs import TopAbs_FACE as _TF_SE
+            from OCP.TopoDS import TopoDS_Compound as _Comp_SE
+
+            from .shared_edge import edge_ancestor_dist, free_edge_count, repair_invalid_faces, stitch_region_boundary_chains, stitch_shared_edges
+
+            _bb_se = _BB_SE()
+            _comp_se = _Comp_SE()
+            _bb_se.MakeCompound(_comp_se)
+            for _f in faces:
+                _bb_se.Add(_comp_se, _f)
+            _copy_se = _Copy_SE(_comp_se, True, False).Shape()
+            _copy_faces = []
+            _exp_se = TopExp_Explorer(_copy_se, _TF_SE)
+            while _exp_se.More():
+                _copy_faces.append(_exp_se.Current())
+                _exp_se.Next()
+            if len(_copy_faces) == len(faces):
+                _index_of = {id(f): i for i, f in enumerate(faces)}
+                _copy_map = {}
+                for _rid, _rfaces in region_faces_map.items():
+                    _mapped = [
+                        _copy_faces[_index_of[id(f)]]
+                        for f in _rfaces
+                        if id(f) in _index_of
+                    ]
+                    if _mapped:
+                        _copy_map[_rid] = _mapped
+                _stats_se = dict(chains=0, matched=0, replaced=0)
+                for _round_se in range(3):
+                    _round_stats = stitch_region_boundary_chains(
+                        _copy_faces,
+                        _copy_map,
+                        mesh,
+                        active_regions,
+                        refined_verts,
+                        time_budget_sec=20.0,
+                    )
+                    for _k in _stats_se:
+                        _stats_se[_k] += _round_stats.get(_k, 0)
+                    repair_invalid_faces(_copy_faces)
+                    if not _round_stats.get("replaced"):
+                        break
+                _copy_faces, _stats_se2 = stitch_shared_edges(
+                    _copy_faces, max_rounds=4, time_budget_sec=20.0
+                )
+                repair_invalid_faces(_copy_faces)
+                if _stats_se.get("replaced", 0) or _stats_se2.get("replaced", 0):
+                    _cur_open = len(open_shells) + len(free_faces)
+                    _best = None
+                    for _tol_se in (_eff_base_tol, 0.2, 0.65):
+                        if _tol_se > _safe_tol_cap:
+                            continue
+                        _cand = _run_sewing_pass(_tol_se, face_list=_copy_faces)
+                        _cand_open = len(_cand[2]) + len(_cand[3])
+                        _cand_key = (len(_cand[1]) > 0 and _cand_open == 0, -_cand_open)
+                        if _best is None or _cand_key > _best[0]:
+                            _best = (_cand_key, _cand, _cand_open)
+                    if _best is not None:
+                        _cand = _best[1]
+                        _cand_open = _best[2]
+                        _vp_cur = GProp_GProps()
+                        volume_properties(sewed, _vp_cur, 1e-3)
+                        _vp_cand = GProp_GProps()
+                        volume_properties(_cand[0], _vp_cand, 1e-3)
+                        _vol_cur = abs(float(_vp_cur.Mass()))
+                        _vol_cand = abs(float(_vp_cand.Mass()))
+                        _vol_ok = _vol_cur <= 0 or abs(_vol_cand - _vol_cur) / _vol_cur < 0.01
+                        try:
+                            from OCP.Bnd import Bnd_Box as _Bnd_SE
+                            from OCP.BRepBndLib import BRepBndLib as _BndLib_SE
+
+                            from ..core.occ_compat import bbox_bounds as _bb_SE
+
+                            _box_cur, _box_cand = _Bnd_SE(), _Bnd_SE()
+                            _BndLib_SE.AddOptimal_s(_comp_se, _box_cur)
+                            _BndLib_SE.AddOptimal_s(_cand[0], _box_cand)
+                            _bbox_delta = max(
+                                abs(a - b)
+                                for a, b in zip(_bb_SE(_box_cur), _bb_SE(_box_cand))
+                            )
+                            _vol_ok = _vol_ok and _bbox_delta < 0.05
+                        except Exception:
+                            pass
+                        _cand_valid = bool(BRepCheck_Analyzer(_cand[0]).IsValid())
+                        _free_cur = free_edge_count([sewed])
+                        _free_cand = free_edge_count([_cand[0]])
+                        import os as _os_se
+
+                        if _os_se.environ.get("MESH2STEP_SHARED_EDGE_DEBUG"):
+                            print(
+                                "[shared-edge] candidate open",
+                                _cand_open,
+                                "cur",
+                                _cur_open,
+                                "solids",
+                                len(_cand[1]),
+                                "valid",
+                                _cand_valid,
+                                "vol",
+                                _vol_cur,
+                                _vol_cand,
+                                "free_cur", _free_cur, "free_cand", _free_cand, "anc_cur", edge_ancestor_dist(sewed), "anc_cand", edge_ancestor_dist(_cand[0]), "stats",
+                                _stats_se,
+                                _stats_se2,
+                                flush=True,
+                            )
+                        _improved = _cand_valid and _vol_ok and (
+                            (len(_cand[1]) >= 1 and _cand_open == 0)
+                            or _cand_open < _cur_open
+                            or _free_cand < 0.9 * _free_cur
+                        )
+                        if _improved:
+                            sewed, solids, open_shells, free_faces = _cand
+                            warnings.append(
+                                "共享边拓扑重建："
+                                f"边界链替换 {_stats_se.get('replaced', 0)} 处、"
+                                f"自由边链替换 {_stats_se2.get('replaced', 0)} 处，"
+                                f"开放壳/自由面 {_cur_open} -> {_cand_open}。"
+                            )
+        except Exception as _exc_se:
+            warnings.append(f"共享边拓扑重建跳过：{_exc_se}")
 
     if direct_solids:
         solids = list(solids) + list(direct_solids)
