@@ -35,7 +35,7 @@
 | [NIST 复杂加工件](./docs/VALIDATION_REPORT.md#phase-31) | 62,738 → 344 | B · 闭合实体、零参考片 |
 | NIST 扫描仪装配 | 116,742 → 98 | B · 5/5 实体 |
 | FESTO 原始装配实例（4 个原型） | 36,924 → 444 | B · 12/12 实体 |
-| [FESTO 阀体组](./docs/VALIDATION_REPORT.md#phase-30) | 10,246 → 204（示例） | 7/7 阀体 B，零参考片 |
+| [FESTO 阀体组](./docs/VALIDATION_REPORT.md#phase-30) | 10,246 → 204（示例） | 固定七件 B，另有第八件 C（见报告） |
 | HVAC 三件大型装配 | 670,830 → 2,225 | C · 参考级，未完全恢复 |
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md#phase-27"><img src="./docs/validation/images/phase27_festo_body04.jpg" width="820" alt="FESTO 工业阀体：真实网格、STEP 与曲面分布"></a></p>
@@ -45,6 +45,8 @@
 <p align="center">多体装配：逐组件核验闭合性、位置与实际几何。</p>
 
 报告涵盖公开工程 CAD 派生网格、原始工业机器人 STL、FBX 和大型模型。**A/B** 通过规定验收；**C/F 不计逆向成功**。双向采样偏差并非全表面误差上限。报告记录 main 开发与回归结果，已发布 Windows 下载包可能尚未包含最新算法。
+
+**[最新固定 20 件真实验收汇总](./docs/VALIDATION_REPORT.md#final-verification)：** 7 A、11 B、2 C，406 测试通过。仅为这一固定回归集，非通用成功率。
 
 ### 失败、参考级结果与适用边界
 

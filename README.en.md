@@ -35,7 +35,7 @@ Have a scan, equipment mesh or legacy STL that is hard to reuse in CAD? Mesh2STE
 | [NIST complex machined block](./docs/VALIDATION_REPORT.en.md#phase-31) | 62,738 → 344 | B · closed solid, no reference facets |
 | NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
 | Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
-| [FESTO valve bodies](./docs/VALIDATION_REPORT.en.md#phase-30) | 10,246 → 204 (example) | All seven B; no reference facets |
+| [FESTO valve bodies](./docs/VALIDATION_REPORT.en.md#phase-30) | 10,246 → 204 (example) | Seven B; eighth valve remains C (see report) |
 | Large three-part HVAC assembly | 670,830 → 2,225 | C · reference only, not full recovery |
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.en.md#phase-27"><img src="./docs/validation/images/phase27_festo_body04.jpg" width="820" alt="FESTO valve body: actual mesh, STEP and recovered CAD surfaces"></a></p>
@@ -45,6 +45,8 @@ Have a scan, equipment mesh or legacy STL that is hard to reuse in CAD? Mesh2STE
 <p align="center">Multi-body assembly: component closure, original placement and geometry are checked separately.</p>
 
 The report covers public engineering CAD-derived meshes, original industrial robot STL files, FBX and large models. **A/B** meet specified acceptance gates; **C/F are not successes**. Sampled bidirectional deviations are not a continuous full-surface error bound. These are main-branch development and regression results; published Windows packages may not yet include the latest algorithms.
+
+**[Latest fixed 20-case real validation](./docs/VALIDATION_REPORT.en.md#final-verification):** 7 A, 11 B, 2 C; 406 tests passed. This is a fixed regression set, not a universal success rate.
 
 ### Failures, reference-only results and limitations
 

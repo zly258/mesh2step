@@ -1,0 +1,593 @@
+[
+  {
+    "name": "festo_body01.control.step",
+    "sha256": "2c5e4e197e1808ac436fac15b4b5904b2171e323167850dea2920b4546bdd5c6",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 178,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 73,
+        "GeomAbs_Cone": 53,
+        "GeomAbs_Cylinder": 20,
+        "GeomAbs_BSplineSurface": 32
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 14.490315660999954
+  },
+  {
+    "name": "festo_body02.control.step",
+    "sha256": "511ed6daa5e41a5c6370f67a12a0318e88f72aeb15c284eab84defa4628d1f38",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 134,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 66,
+        "GeomAbs_Cylinder": 30,
+        "GeomAbs_Cone": 7,
+        "GeomAbs_BSplineSurface": 31
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 6.125563530000022
+  },
+  {
+    "name": "festo_body04.control.step",
+    "sha256": "f36f49bc4af7ef0d2f5ae283d38bffcb1c875ddc7b711f4eccea26715bf33396",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 201,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 64,
+        "GeomAbs_Cylinder": 67,
+        "GeomAbs_Cone": 7,
+        "GeomAbs_BSplineSurface": 63
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 10.828122913000016
+  },
+  {
+    "name": "festo_body05.control.step",
+    "sha256": "b92f3e244ce4d710240d421bf305225b50a4218b4b5a31e160ae53e12d4e55c5",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 264,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 110,
+        "GeomAbs_Cone": 60,
+        "GeomAbs_Cylinder": 34,
+        "GeomAbs_BSplineSurface": 60
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 29.499987653000062
+  },
+  {
+    "name": "festo_body06.control.step",
+    "sha256": "4fb8752b4e402539681e6b911af315a45573f317d7dd629dc4de979076fe201b",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 173,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 72,
+        "GeomAbs_Cylinder": 37,
+        "GeomAbs_Cone": 9,
+        "GeomAbs_BSplineSurface": 55
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 8.365694898000015
+  },
+  {
+    "name": "festo_body07.control.step",
+    "sha256": "2f95d6bd869c3217d009cfa300e28b949e394278bd78c923ad7151da9e41e653",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 204,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 87,
+        "GeomAbs_Cylinder": 51,
+        "GeomAbs_BSplineSurface": 57,
+        "GeomAbs_Cone": 9
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 7.9802349200000435
+  },
+  {
+    "name": "festo_body09.control.step",
+    "sha256": "d40469594be04b2445d9c4cff9b5e9c01ce5880e30408075eb17414db979770b",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 214,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Cylinder": 22,
+        "GeomAbs_Plane": 134,
+        "GeomAbs_Cone": 52,
+        "GeomAbs_BSplineSurface": 6
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 8.1397131949999
+  },
+  {
+    "name": "festo_nine.control.step",
+    "sha256": "23b6a495bef96974ce9e2948c3a05060a63a044355b58fcb70624bc31ee3ad82",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 366,
+      "num_solids": 9,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 282,
+        "GeomAbs_Cylinder": 69,
+        "GeomAbs_Cone": 9,
+        "GeomAbs_BSplineSurface": 6
+      },
+      "num_shells": 9,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 1.0780486590000464
+  },
+  {
+    "name": "flange_dn15.control.step",
+    "sha256": "b64397592779b096bb9b6cd3ddd3916271fb9f7b8c5025caa72b4a63331048e4",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 19,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 5,
+        "GeomAbs_Cylinder": 8,
+        "GeomAbs_Torus": 5,
+        "GeomAbs_Cone": 1
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.22925785400002496
+  },
+  {
+    "name": "gearmotor.control.step",
+    "sha256": "f1cd514dd7a76f0b545bab8997c01133aa2125a7f49758c9dc759b0fa0c4056b",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 122,
+      "num_solids": 6,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 88,
+        "GeomAbs_Cylinder": 32,
+        "GeomAbs_Torus": 2
+      },
+      "num_shells": 6,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.6410481219999156
+  },
+  {
+    "name": "gp12.control.step",
+    "sha256": "5e91368096151b0e1024df7ab951dc4dcddff08d9ce7129db0ca69888d679941",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 14,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 2,
+        "GeomAbs_Cylinder": 11,
+        "GeomAbs_Sphere": 1
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.08285630599993965
+  },
+  {
+    "name": "gp8.control.step",
+    "sha256": "2ecf1b4ca46eaee3b78a6850458c7820f0f635ae68f93020d78a15ceb017db09",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 415,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 413,
+        "GeomAbs_BSplineSurface": 2
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.5396051440000065
+  },
+  {
+    "name": "irb52.control.step",
+    "sha256": "a20cf58ad6dd538675094460c5deddd83243046117c2b9c78b7d9ce5093c92a2",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 105,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 79,
+        "GeomAbs_Cylinder": 26
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.8805010309999943
+  },
+  {
+    "name": "linear_slide.control.step",
+    "sha256": "99a93adbea6b02f349d3d282afd7853023b25a4e5b27ab581c5df55e56a33224",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 132,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 98,
+        "GeomAbs_SurfaceOfRevolution": 4,
+        "GeomAbs_Cylinder": 22,
+        "GeomAbs_Cone": 8
+      },
+      "num_shells": 2,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.6868894489999775
+  },
+  {
+    "name": "main_blocka_new.control.step",
+    "sha256": "f58347406ace4543358783b06b89c2e46a177d1f41d264dc1a845ef2bf7bcb83",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 344,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 98,
+        "GeomAbs_Cylinder": 198,
+        "GeomAbs_Torus": 27,
+        "GeomAbs_BSplineSurface": 21
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 14.508453661999965
+  },
+  {
+    "name": "new_festo_body03.control.step",
+    "sha256": "03a3b28470d26633de169928876ac214a8050c07484094d062121297be75ceb3",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 246,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 138,
+        "GeomAbs_Cylinder": 35,
+        "GeomAbs_Cone": 64,
+        "GeomAbs_BSplineSurface": 9
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 12.44055059499999
+  },
+  {
+    "name": "new_flange_pt201_11.control.step",
+    "sha256": "d059031a9db4690c6fc8e7777c738b4b2febc0c4e9691c455cddadf52065078b",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 77,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 21,
+        "GeomAbs_BSplineSurface": 10,
+        "GeomAbs_Cylinder": 44,
+        "GeomAbs_Cone": 2
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 6.089525924999975
+  },
+  {
+    "name": "pneumatic.control.step",
+    "sha256": "1e3cf5f7969cac0dfae46dee00a0b7a3e84cb8a23172480ee304b6036565b57e",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 92,
+      "num_solids": 4,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 42,
+        "GeomAbs_Cylinder": 26,
+        "GeomAbs_Cone": 24
+      },
+      "num_shells": 4,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.7734160269999393
+  },
+  {
+    "name": "pvc_elbow32.control.step",
+    "sha256": "9beb75962ccf22d27b6375295b96780994f1913851f2f6d72ecf0c98bd10f68f",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 22,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Plane": 6,
+        "GeomAbs_Torus": 8,
+        "GeomAbs_Cylinder": 8
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.1912899930000549
+  },
+  {
+    "name": "tank.control.step",
+    "sha256": "d5225b698e8629b46a3c2044347bd492114a59492e3116435f34bd49a716dff0",
+    "match": {
+      "num_faces": true,
+      "num_solids": true,
+      "free_edges": true,
+      "invalid_faces": true,
+      "brep_valid": true,
+      "surface_types": true,
+      "num_shells": true,
+      "nonmanifold_edges": true
+    },
+    "actual": {
+      "num_faces": 30,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "brep_valid": true,
+      "surface_types": {
+        "GeomAbs_Cone": 2,
+        "GeomAbs_Plane": 21,
+        "GeomAbs_Cylinder": 7
+      },
+      "num_shells": 1,
+      "nonmanifold_edges": 0
+    },
+    "elapsed_seconds": 0.9386926099999755
+  }
+]

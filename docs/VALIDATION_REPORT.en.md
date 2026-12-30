@@ -17,6 +17,46 @@ Historical initial scope: 58 source/test records, including density variants, on
 | C | Reference only (facets or open shells may remain); not a success |
 | F | Failed |
 
+<a id="final-verification"></a>
+
+## Closing validation: fixed real-model regression set
+
+Published algorithm baseline [cc404f0](https://github.com/zly258/mesh2step/commit/cc404f0d1a7d47a72a57bf822d99fee12257d51e). This fixed set of 20 cases was run through the actual CLI; it is not the entire historical corpus or a universal success rate. **7 A, 11 B, 2 C, 0 F; 18 passed independent A/B STEP acceptance. Seven of eight FESTO valve bodies reached B; one remains C.** All 71 modules: 406 passed, one skipped, zero failed.
+
+[Complete machine-readable run](validation/phase_0212_results.json); sources, licenses and actual mesh/readback comparisons are retained in the chronological sections (older figures correspond to their original phases). Input triangle counts are normalized counts; FBX uses the sum of actual component inputs. A dash denotes unrecorded reference-facet count, not zero. Combined error sums the maximum bidirectional sampled deviation, B-Rep tessellation deflection and source-conformance bound; it is not a continuous full-surface error guarantee. Times are observed in this run, not hardware-independent performance claims.
+
+| Model | Input triangles | CAD faces | Solids | Free edges/invalid faces | Grade | Source reference facets | Combined error (mm) | Time (s) |
+|---|---:|---:|---:|---:|---|---:|---:|---:|
+| FESTO valve body 01 | 19,616 | 178 | 1 | 0/0 | B | 0 | 0.019505 | 173.06 |
+| FESTO valve body 02 | 4,846 | 134 | 1 | 0/0 | B | 0 | 0.035334 | 112.97 |
+| FESTO valve body 04 | 10,794 | 201 | 1 | 0/0 | B | 0 | 0.038756 | 210.15 |
+| FESTO valve body 05 | 31,150 | 264 | 1 | 0/0 | B | 0 | 0.019358 | 175.52 |
+| FESTO valve body 06 | 11,728 | 173 | 1 | 0/0 | B | 0 | 0.039562 | 234.71 |
+| FESTO valve body 07 | 10,254 | 204 | 1 | 0/0 | B | 0 | 0.044070 | 173.43 |
+| FESTO valve body 09 | 17,394 | 214 | 1 | 0/0 | B | 0 | 0.019442 | 72.38 |
+| DN15 flange | 73,766 | 19 | 1 | 0/0 | A | — | 0.047479 | 23.54 |
+| PVC DN32 elbow | 90,390 | 22 | 1 | 0/0 | A | — | 0.026516 | 13.01 |
+| Pneumatic assembly (FBX) | 13,786 | 92 | 4 | 0/0 | A | — | 0.018765 | 24.49 |
+| Gearmotor assembly (FBX) | 11,974 | 122 | 6 | 0/0 | A | — | 0.014980 | 92.33 |
+| 500 L tank | 37,356 | 30 | 1 | 0/0 | A | — | 0.018672 | 19.90 |
+| Linear slide | 33,804 | 132 | 1 | 0/0 | B | — | 0.013423 | 31.47 |
+| Yaskawa GP8 wrist | 636 | 415 | 1 | 0/0 | C | 405 | 0.018636 | 52.97 |
+| ABB IRB52 wrist | 1,752 | 105 | 1 | 0/0 | A | — | 0.044654 | 60.30 |
+| Yaskawa GP12 wrist | 1,124 | 14 | 1 | 0/0 | A | — | 0.049760 | 4.57 |
+| FESTO nine-part assembly (FBX) | 28,104 | 366 | 9 | 0/0 | B | — | 0.019689 | 41.72 |
+| FESTO valve body 03 | 24,032 | 246 | 1 | 0/0 | C | 38 | 0.041252 | 188.10 |
+| NIST spectrometer flange | 9,924 | 77 | 1 | 0/0 | B | 0 | 0.020587 | 51.96 |
+| NIST machined block | 62,738 | 344 | 1 | 0/0 | B | 0 | 0.017135 | 223.10 |
+
+**Closing file integrity check:** all 20 saved STEP artifacts were independently read again. For 20/20, solid and face counts, surface types, free/invalid/nonmanifold edges and shell counts match the production audit. See [final STEP readback and SHA-256](validation/final_archive_readback.json); this closing check verifies topology, while geometric deviations come from the production acceptance above.
+
+**Performance evidence:** [GP180 same-machine sequential comparison](#phase-25), 279.84 → 156.44 seconds (44.1% saved), with unchanged source, geometry and reference grade C. This single comparison is not extrapolated to all models.
+
+**Last two actual, unmerged candidates:** the same FESTO 03 source has published C246/38 reference facets (about 0.021910% of source area). Increasing only the bounded foldback work count, without changing any geometric gate, produced a read-back C238/34 reference facets (about 0.021910% area), combined deviation 0.041259 mm. A connected facing-source heightfield reproof candidate still delivered C246/38, combined deviation 0.041252 mm. Both retained one solid, zero free edges and zero invalid faces; physical-area improvement is negligible or absent. **Neither experiment is merged; feature development is frozen.** Trial elapsed times are not a controlled performance comparison. [Actual diagnostic record and source/STEP hashes](validation/final_closing_diagnostics.json).
+
+**Outstanding:** GP8 wrist and FESTO valve body 03 remain grade C, retaining 405 and 38 exact source reference facets respectively. Closed readback alone does not establish successful reverse engineering. Earlier large-model failures, reference shells and resource timeouts remain recorded. A monolithic mesh may not encode component boundaries; sparse triangles cannot uniquely recover original CAD surfaces.
+
+
 ## Case index
 
 [Machine-readable metrics](validation/results.json)

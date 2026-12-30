@@ -1,0 +1,216 @@
+{
+  "source": "FESTO valve body 03, public CAD-derived source (see phase 29 and phase_0212_results.json for original file and license)",
+  "source_sha256": "5d36e872c36abc9e3170fa576d3585ddaefe07f9706a20908a5f825dd7a3c69a",
+  "published_algorithm": "cc404f0d1a7d47a72a57bf822d99fee12257d51e",
+  "trials": [
+    {
+      "stage": "0212",
+      "status": "Published baseline",
+      "published": true,
+      "grade": "C",
+      "input_normalized_triangles": 24032,
+      "cad_faces": 246,
+      "solid_count": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "source_reference_triangles": 38,
+      "reference_area_ratio": 0.0002190977577452983,
+      "source_coverage": 24032,
+      "combined_sampled_error_mm": 0.04125174722818964,
+      "volume_relative_difference": 0.0001761395515674497,
+      "surface_types": {
+        "GeomAbs_Plane": 138,
+        "GeomAbs_Cylinder": 35,
+        "GeomAbs_Cone": 64,
+        "GeomAbs_BSplineSurface": 9
+      },
+      "elapsed_seconds": 188.10037009400003,
+      "step_sha256": "03a3b28470d26633de169928876ac214a8050c07484094d062121297be75ceb3",
+      "source_topology_conformance": {
+        "method": "source_opposite_collinear_boundary_chain_subdivision",
+        "source_faces": 24027,
+        "result_faces": 24032,
+        "source_boundary_edges": 15,
+        "result_boundary_edges": 0,
+        "matched_boundary_chains": 5,
+        "added_subtriangles": 5,
+        "max_source_edge_departure_mm": 0.0,
+        "max_source_face_departure_mm": 1.532308012571447e-16,
+        "bounded_geometry_change_mm": 1.532308012571447e-16,
+        "chain_departure_limit_mm": 1.7481138973067626e-05,
+        "serialized_coordinate_ulp_mm": 1.7481138973067626e-05,
+        "max_local_area_delta_mm2": 1.1102230246251565e-16,
+        "area_relative_difference": 0.0,
+        "signed_volume_relative_difference": 0.0,
+        "new_vertices": 0,
+        "filled_holes": 0,
+        "source_winding_preserved": true
+      }
+    },
+    {
+      "stage": "0213",
+      "status": "Diagnostic only: expand bounded serialized-foldback work cap 32 to 64; unchanged source and delivery geometry gates",
+      "published": false,
+      "grade": "C",
+      "input_normalized_triangles": 24032,
+      "cad_faces": 238,
+      "solid_count": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "source_reference_triangles": 34,
+      "reference_area_ratio": 0.00021909626213164257,
+      "source_coverage": 24032,
+      "combined_sampled_error_mm": 0.04125935643703463,
+      "volume_relative_difference": 0.00017614299521350555,
+      "surface_types": {
+        "GeomAbs_Plane": 134,
+        "GeomAbs_Cylinder": 35,
+        "GeomAbs_Cone": 60,
+        "GeomAbs_BSplineSurface": 9
+      },
+      "elapsed_seconds": 151.465468988,
+      "step_sha256": "506456552ce5e40640a025d4d12d5abdf58b12f5f970542fb111bd9991dbc95c",
+      "source_topology_conformance": {
+        "method": "source_opposite_collinear_boundary_chain_subdivision",
+        "source_faces": 24027,
+        "result_faces": 24032,
+        "source_boundary_edges": 15,
+        "result_boundary_edges": 0,
+        "matched_boundary_chains": 5,
+        "added_subtriangles": 5,
+        "max_source_edge_departure_mm": 0.0,
+        "max_source_face_departure_mm": 1.532308012571447e-16,
+        "bounded_geometry_change_mm": 7.60920884514163e-06,
+        "chain_departure_limit_mm": 1.7481138973067626e-05,
+        "serialized_coordinate_ulp_mm": 1.7481138973067626e-05,
+        "max_local_area_delta_mm2": 1.1102230246251565e-16,
+        "area_relative_difference": 0.0,
+        "signed_volume_relative_difference": 0.0,
+        "new_vertices": 0,
+        "filled_holes": 0,
+        "source_winding_preserved": true,
+        "pre_foldback_bounded_geometry_change_mm": 1.532308012571447e-16,
+        "serialized_foldback": {
+          "area_relative_difference": 2.9921438984787127e-09,
+          "signed_volume_relative_difference": 1.2143129575864153e-12,
+          "method": "isolated_serialized_foldback_diagonal_flip",
+          "patches": [
+            {
+              "old_source_faces": [
+                5354,
+                5352
+              ],
+              "original_long_edge": [
+                3293,
+                3113
+              ],
+              "middle_vertex": 3273,
+              "diagonal_opposite_vertex": 3294,
+              "projected_parameter": 0.500000190160277,
+              "max_bidirectional_bound_mm": 7.6092088449884e-06
+            },
+            {
+              "old_source_faces": [
+                5458,
+                5459
+              ],
+              "original_long_edge": [
+                3329,
+                3332
+              ],
+              "middle_vertex": 3328,
+              "diagonal_opposite_vertex": 3333,
+              "projected_parameter": 0.4999998011125657,
+              "max_bidirectional_bound_mm": 7.607369163086082e-06
+            },
+            {
+              "old_source_faces": [
+                5796,
+                5797
+              ],
+              "original_long_edge": [
+                3502,
+                3329
+              ],
+              "middle_vertex": 3482,
+              "diagonal_opposite_vertex": 2624,
+              "projected_parameter": 0.5000001988874209,
+              "max_bidirectional_bound_mm": 7.6073691617904745e-06
+            },
+            {
+              "old_source_faces": [
+                6402,
+                6403
+              ],
+              "original_long_edge": [
+                3752,
+                3755
+              ],
+              "middle_vertex": 3751,
+              "diagonal_opposite_vertex": 2775,
+              "projected_parameter": 0.49999980983972303,
+              "max_bidirectional_bound_mm": 7.6092088449884e-06
+            }
+          ],
+          "bounded_geometry_change_mm": 7.6092088449884e-06,
+          "max_patch_offset_mm": 1.7481138973067626e-05,
+          "new_vertices": 0,
+          "removed_faces": 0,
+          "filled_holes": 0,
+          "preserved_oriented_patch_boundaries": true
+        }
+      },
+      "candidate_file": "mesh2step/io/source_conformance.py",
+      "candidate_file_sha256": "6e8e5896ce5d74917a23ca1be809b9b579cf21d009a9774b674de4d1cb0a09f5",
+      "base_file_sha256": "c680d6bfca5875f54b8aa1824ecf20b2ccfddab8c0927ebb5b3b5915139a2a3a"
+    },
+    {
+      "stage": "0214",
+      "status": "Diagnostic only: reprove a connected original facing patch as measured heightfield and keep reversed, nearly collinear slivers as exact references; shared-edge/whole STEP audit unchanged",
+      "published": false,
+      "grade": "C",
+      "input_normalized_triangles": 24032,
+      "cad_faces": 246,
+      "solid_count": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "source_reference_triangles": 38,
+      "reference_area_ratio": 0.0002190977577452983,
+      "source_coverage": 24032,
+      "combined_sampled_error_mm": 0.04125174722818964,
+      "volume_relative_difference": 0.0001761395515674497,
+      "surface_types": {
+        "GeomAbs_Plane": 138,
+        "GeomAbs_Cylinder": 35,
+        "GeomAbs_Cone": 64,
+        "GeomAbs_BSplineSurface": 9
+      },
+      "elapsed_seconds": 122.527570045,
+      "step_sha256": "be5bc521407c63b8d9a9634c36f234c2a9d63ba255b994b3bc10abf2f264ba48",
+      "source_topology_conformance": {
+        "method": "source_opposite_collinear_boundary_chain_subdivision",
+        "source_faces": 24027,
+        "result_faces": 24032,
+        "source_boundary_edges": 15,
+        "result_boundary_edges": 0,
+        "matched_boundary_chains": 5,
+        "added_subtriangles": 5,
+        "max_source_edge_departure_mm": 0.0,
+        "max_source_face_departure_mm": 1.532308012571447e-16,
+        "bounded_geometry_change_mm": 1.532308012571447e-16,
+        "chain_departure_limit_mm": 1.7481138973067626e-05,
+        "serialized_coordinate_ulp_mm": 1.7481138973067626e-05,
+        "max_local_area_delta_mm2": 1.1102230246251565e-16,
+        "area_relative_difference": 0.0,
+        "signed_volume_relative_difference": 0.0,
+        "new_vertices": 0,
+        "filled_holes": 0,
+        "source_winding_preserved": true
+      },
+      "candidate_file": "mesh2step/reconstructors/source_analytic_charts.py",
+      "candidate_file_sha256": "bcae6bd9d918518be334489eefb7730f06a2fe9ab734e5c37e2f5f7d81ab9d07",
+      "base_file_sha256": "d19e3daff4a613b440ba10702b185ccaa5a0bd136f5ff939ff84a7f0090fab85"
+    }
+  ],
+  "decision": "Do not merge either diagnostic. Four near-zero-area reference facets removed in 0213 have negligible physical-area benefit, and 0214 does not improve delivered topology or reference count. No controlled performance comparison; trial times alone are not a speed claim. The full-verified baseline remains published."
+}
