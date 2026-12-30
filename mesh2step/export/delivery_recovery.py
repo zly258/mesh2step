@@ -582,3 +582,54 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
             info=delivery["precision_plane_cylinder_closure"]
             warnings.append(f"Source-supported exact plane/cylinder intersection: {info['initial_free_edges']} -> 0 free edges; independently verified closed STEP and source volume.")
     return delivery
+
+
+def compact_verified_planar_reference(output_step,mesh,cfg,delivery,warnings):
+    """After native recovery is exhausted, remove only exact coplanar diagonals.
+
+    Never replace A/B or any curved C candidate. Validate the complete
+    signed source and actual independently exported alternative before
+    selecting it, keeping C.
+    """
+    import tempfile,os
+    from pathlib import Path
+    from .step_audit import mesh_source_metrics,audit_delivery
+    from .step_exporter import export_step
+    from ..reconstructors.source_planar_reference import build_planar_source_reference
+    n=delivery.get("num_faces",0);source_count=len(mesh.faces)
+    if (delivery.get("quality_grade")!="C" or not delivery.get("is_solid")
+        or not delivery.get("brep_valid") or delivery.get("num_solids")!=1 or delivery.get("free_edges")
+        or delivery.get("invalid_faces") or delivery.get("surface_types")!={"GeomAbs_Plane":n}
+        or delivery.get("triangular_planar_faces",0)<.9*n or n<.9*source_count
+        or not 100<=source_count<=5000 or cfg.safe_mode or cfg.step_export_style!="single_solid"
+        or not mesh.is_watertight or (mesh.preprocess_report or {}).get("geometry_repair_applied")):
+        return delivery
+    src=mesh_source_metrics(mesh.vertices,mesh.faces)
+    if not src["is_volume"] or src["components"]!=1:return delivery
+    try:
+        r=build_planar_source_reference(mesh)
+        if r is None:return delivery
+        shape,e=r
+        if e["native_faces"]>=.9*n or e["source_triangle_coverage"]!=source_count:return delivery
+        path=Path(output_step)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            candidate=Path(tmp)/"compact_reference.step"
+            export_step(shape,candidate,export_style="single_solid",step_schema=cfg.step_schema)
+            q=audit_delivery(candidate,mesh,cfg.rms_threshold_mm);d=q.get("deviation",{})
+            worst=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+            strict=min(1e-5,cfg.rms_threshold_mm*.05)
+            if (q.get("brep_valid") and q.get("is_solid") and q.get("num_solids")==1 and not q.get("free_edges")
+                and not q.get("invalid_faces") and q.get("num_faces")==e["native_faces"]
+                and worst<=strict and worst+d.get("brep_tessellation_deflection_mm",float("inf"))<=cfg.rms_threshold_mm
+                and d.get("bbox_max_difference_mm",float("inf"))<=strict
+                and d.get("volume_relative_difference",float("inf")) is not None and d["volume_relative_difference"]<=1e-6):
+                os.replace(candidate,path)
+                q["quality_grade"]="C";q["planar_source_reference"]=e
+                q["source_reference_compacted_from_faces"]=n
+                q["prior_reference_delivery"]=delivery
+                q.setdefault("quality_reasons",[]).append("exact coplanar source patch reference after native recovery, not analytic design")
+                warnings.append("FACETED_REFERENCE: removed strictly coplanar source diagonals after native recovery; C reference.")
+                return q
+    except Exception as exc:
+        warnings.append("Planar source compact reference declined: "+str(exc))
+    return delivery

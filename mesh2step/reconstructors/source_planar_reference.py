@@ -98,6 +98,7 @@ def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5):
                 edges[key]=e.Edge()
             edge=edges[key]
             wire.Add(edge if a<b else as_edge(edge.Reversed()))
+            if not wire.IsDone():return None
         return wire.Wire() if wire.IsDone() else None
     for ids in groups:
         tris=t[ids];patch=None
@@ -117,8 +118,14 @@ def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5):
                         wires=[make_wire(loop) for loop in loops]
                         if all(w is not None for w in wires):
                             maker=BRepBuilderAPI_MakeFace(wires[outer[0]],True)
-                            for i,w in enumerate(wires):
-                                if i!=outer[0]:maker.Add(w)
+                            # OCCT Add() on an unfinished planar face can
+                            # dereference a null native surface. A rejected
+                            # outer wire must retain its exact triangles.
+                            if maker.IsDone():
+                                for i,w in enumerate(wires):
+                                    if i!=outer[0]:
+                                        maker.Add(w)
+                                        if not maker.IsDone():break
                             if maker.IsDone():
                                 candidate=maker.Face()
                                 gp=GProp_GProps();BRepGProp.SurfaceProperties_s(candidate,gp)

@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [大型 STL 分块、独立读回与风险边界（第十六阶段）](#phase-16) · [24 个真实机器人 STL 复测（第十五阶段）](#phase-15) · [最新结构化实测记录](validation/phase_0124_results.json)
+**最新阶段 / Latest:** [复杂平面孔洞崩溃修复及紧凑参考（第十七阶段）](#phase-17) · [大型 STL 分块（第十六阶段）](#phase-16) · [24 个机器人 STL 复测（第十五阶段）](#phase-15) · [最新结构化实测记录](validation/phase_0128_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1392,3 +1392,18 @@ ABB IRB6640 link 2 是固定版本真实 ROS-Industrial 原始 STL（Apache-2.0�
 **D500 历史超时再测：** 阶段 15 为 240 秒超时 F。当前同一个原始 4,936 三角面（5 独立正向闭合体）在 222.51 秒完成真实 STEP，4,635 面、5/5 个独立正向闭合实体、零自由边与无效面，逐对象双向最大采样偏差 0.03400 mm（弦高余量 0.005 mm）。仍以原始面片参考为主，C，不能计为逆向成功；不是受控的速度对比。
 
 ![Real D500 source mesh and actual STEP readback after prior timeout](validation/images/phase16_d500_retested.jpg)
+
+
+<a id="phase-17"></a>
+
+## Phase 17: planar-hole native crash guard and verified compact references / 第十七阶段
+
+[实际 STEP 逐组件、源数据与完整回归记录](validation/phase_0128_results.json)
+
+实际 D500 原模型的最大正向闭合连通片（3,690 个源三角面）在严格源共面合并的试验中复现 OCCT 原生崩溃：外轮廓构造失败之后仍调用 Add 添加内孔。修复在每次 wire 与 face 操作后检查成功状态，失败则保留完整原面片，不添加内孔至未完成的面，不删除源几何。修复后的独立片实际导出并重新读回：3,181 CAD 平面，1 个有效闭合实体、零自由边、零无效面，所有 3,690 原始三角面的几何覆盖保留。该面片参考仍是 C。
+
+整件真实 D500 在完成原有解析和 NURBS 尝试之后，只对已确认纯平面碎片的 C 参考尝试严格共面合并，原 4,936 个源三角面，前次 4,635 CAD 面，本次 **4,126 CAD 面（减少 509 面，约 11.0%）**，保持原 5 个正向闭合实体、逐个实际 XDE 校核 5/5 通过、零自由边、零无效面；逐件最大双向采样差 0.03399547 mm、弦高 0.005 mm。实际本次 196.33 s，前次 222.51 s；并发负载不同，不作为受控性能对比。原有 A/B 及已恢复曲面的 C 不进入此紧凑参考路线。
+
+![Real D500 source mesh and actual step readback](validation/images/phase17_d500_compact.jpg)
+
+上阶段 35,797 三角面 ABB link2 实际重跑，仍 22,869 CAD 面、3 闭合正体、1 原开口壳、13 原自由边、0 无效面，完整 4/4 分组独立读回；107.48 s，C 不计逆向成功。全量 67 个模块、364 项通过、1 跳过、0 失败；10 项真实控制 9 A/B 通过、GP8 仍 C。

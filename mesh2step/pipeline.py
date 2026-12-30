@@ -572,6 +572,8 @@ def convert_mesh_to_step(
         delivery.setdefault("quality_reasons", []).append("source region includes a faceted reference fallback, reduction or omission")
         delivery["degraded_regions"] = degraded
 
+    from .export.delivery_recovery import compact_verified_planar_reference
+    delivery=compact_verified_planar_reference(output_step,mesh,cfg,delivery,brep_info.setdefault("warnings",[]))
     delivery["pre_export"] = {k: brep_info[k] for k in
                               ("brep_valid", "is_solid", "volume_mm3") if k in brep_info}
     brep_info["brep_valid"] = bool(delivery.get("brep_valid"))

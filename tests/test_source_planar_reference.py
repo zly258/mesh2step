@@ -102,3 +102,59 @@ def test_small_planar_source_strip_cannot_collapse_into_zero_area():
     assert _planar_area_matches_source(source_area*.95,source_area)
     assert not _planar_area_matches_source(0.,source_area)
     assert not _planar_area_matches_source(float("nan"),source_area)
+
+
+def test_unfinished_planar_outer_face_never_receives_holes(monkeypatch):
+    from OCP import BRepBuilderAPI
+    from mesh2step.reconstructors.source_planar_reference import build_indexed_planar_patches
+    # A genuine multiply connected planar patch. Simulate OCC rejecting
+    # its first outer wire, which must not reach native Add(inner_wire).
+    v=np.array([[-5,-5,0],[5,-5,0],[5,5,0],[-5,5,0],
+                [-2,-2,0],[2,-2,0],[2,2,0],[-2,2,0]],dtype=float)
+    t=np.array([[0,1,5],[0,5,4],[1,2,6],[1,6,5],
+                [2,3,7],[2,7,6],[3,0,4],[3,4,7]],dtype=int)
+    original=BRepBuilderAPI.BRepBuilderAPI_MakeFace
+    bad_add_calls=[]
+    class FailedOuter:
+        def IsDone(self):return False
+        def Add(self,_):
+            bad_add_calls.append(True)
+            raise AssertionError("must not access unfinished native face")
+    calls=[]
+    def failed_first(*args,**kwargs):
+        if not calls:
+            calls.append(True)
+            return FailedOuter()
+        return original(*args,**kwargs)
+    monkeypatch.setattr(BRepBuilderAPI,"BRepBuilderAPI_MakeFace",failed_first)
+    # Explicit instrumentation, independent of OCC's exception type.
+    # The source fallback must still represent every original facet.
+    result=build_indexed_planar_patches(v,t)
+    assert result is not None
+    fs,e=result
+    assert len(fs)==len(t) and e["source_triangle_coverage"]==len(t)
+    assert e["rejected_patch_groups"]==1
+    assert not bad_add_calls
+
+
+def test_compact_existing_c_only_after_actual_step_readback(tmp_path):
+    from mesh2step.export.delivery_recovery import compact_verified_planar_reference
+    from mesh2step.reconstructors.brep_builder import build_ultra_safe_faceted_shape
+    raw=trimesh.creation.cylinder(radius=25.,height=100.,sections=30)
+    p=tmp_path/"source.stl";raw.export(p)
+    cfg=PipelineConfig(input_unit="mm")
+    mesh=load_and_preprocess(p,cfg)
+    shape,e=build_ultra_safe_faceted_shape(mesh,max_tris=len(mesh.faces),
+                max_source_tris=len(mesh.faces),max_exact_solid_tris=len(mesh.faces),
+                preserve_small_source_triangles=True)
+    assert e["exact_faceted_reference_solid"]
+    out=tmp_path/"old.step";export_step(shape,out,use_xde=False)
+    old=audit_delivery(out,mesh,.05)
+    assert old["quality_grade"]=="C" and old["num_faces"]==len(mesh.faces)
+    assert compact_verified_planar_reference(out,mesh,cfg,{**old,"quality_grade":"B"},[])["quality_grade"]=="B"
+    q=compact_verified_planar_reference(out,mesh,cfg,old,[])
+    assert q["quality_grade"]=="C" and q["num_faces"]==32
+    assert q["source_reference_compacted_from_faces"]==len(mesh.faces)
+    assert q["free_edges"]==q["invalid_faces"]==0
+    check=audit_delivery(out,mesh,.05)
+    assert check["num_faces"]==32 and check["is_solid"]
