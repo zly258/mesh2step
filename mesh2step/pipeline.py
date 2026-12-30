@@ -259,7 +259,19 @@ def convert_mesh_to_step(
                     alt=Path(root)/output_step.name
                     export_step(dense_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
                     verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
-                    if verified["quality_grade"] in ("A","B") and verified["is_solid"] and verified["num_faces"]==dense_source_info["native_faces"]:
+                    d=verified.get("deviation",{})
+                    facets=int(dense_source_info.get("faceted_source_triangles",0))
+                    strict_reference=(facets>0 and verified.get("is_solid") and verified.get("brep_valid")
+                        and verified.get("num_solids")==1 and verified.get("free_edges")==0
+                        and verified.get("invalid_faces")==0 and d.get("source_watertight")
+                        and d.get("source_connected_components")==1
+                        and d.get("volume_relative_difference",float("inf"))<=.01
+                        and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                        and max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))+d.get("brep_tessellation_deflection_mm",float("inf"))<=cfg.rms_threshold_mm)
+                    if (verified["quality_grade"] in ("A","B") and not facets or strict_reference) and verified["is_solid"] and verified["num_faces"]==dense_source_info["native_faces"]:
+                        if facets:
+                            verified["quality_grade"]="C"
+                            verified.setdefault("quality_reasons",[]).append("explicit bounded source facet residual; native reverse not complete")
                         os.replace(alt,output_step)
                         dense_delivery=verified
                         dense_attempt["status"]="verified"
@@ -280,7 +292,7 @@ def convert_mesh_to_step(
             brep_info={"brep_valid":True,"is_solid":True,"volume_mm3":dense_delivery["volume_mm3"],
                 "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":max(f["max_mm"],r["max_mm"]),
                 "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
-                "eval_mode":"dense_source_measured_step_readback","warnings":[]}
+                "eval_mode":"dense_source_measured_step_readback","warnings":(["FACETED_REFERENCE: exact bounded source residual; not reverse success."] if dense_source_info.get("faceted_source_triangles") else [])}
             dense_delivery["dense_source_measured_reconstruction"]=dense_source_info
         else:
             shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
@@ -321,11 +333,54 @@ def convert_mesh_to_step(
         if repaired_delivery is not None:
             delivery = repaired_delivery
             brep_info.setdefault("warnings", []).append("Source-supported exact cylinder intersection repair passed independent STEP readback.")
+    # A closed measured analytic source can be reconstructed with original
+    # boundary identity if conventional independent face trimming failed.
+    # Do not disturb an already accepted native delivery.
+    if (dense_delivery is None and delivery.get("quality_grade") in ("C","F")
+            and 500<=len(mesh.faces)<=25000 and 2<=len(regions)<=200
+            and not cfg.safe_mode and not cfg.enable_denoising
+            and cfg.step_export_style=="single_solid"
+            and all(f.ptype in (PrimitiveType.PLANE,PrimitiveType.CYLINDER) for f in fits.values())):
+        import os,tempfile
+        from .reconstructors.source_analytic_charts import build_analytic_charts
+        initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
+        for compact in (True,False):
+            try:
+                result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
+                                             compact=compact,return_evidence=True)
+                if result is None:continue
+                candidate_shape,evidence=result
+                output_step.parent.mkdir(parents=True,exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                    alt=Path(root)/output_step.name
+                    export_step(candidate_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                    verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                    if (verified.get("quality_grade") not in ("A","B")
+                            or verified.get("num_faces")!=evidence["native_faces"]
+                            or evidence["source_triangle_coverage"]!=len(mesh.faces)):
+                        continue
+                    os.replace(alt,output_step)
+                    delivery=verified
+                    delivery["source_indexed_analytic_reconstruction"]=evidence
+                    delivery["initial_analytic_readback"]=initial
+                    d=delivery["deviation"];f=d["mesh_to_step"];r=d["step_to_mesh"]
+                    brep_info.update({"brep_valid":True,"is_solid":True,"volume_mm3":delivery["volume_mm3"],
+                        "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":max(f["max_mm"],r["max_mm"]),
+                        "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
+                        "eval_mode":"source_indexed_analytic_step_readback",
+                        "warnings":["Source-indexed native analytic reconstruction passed independent STEP readback."]})
+                    export_error=None
+                    reconstruction_error=None
+                    break
+            except Exception:
+                continue
+        stage_done("source_indexed_analytic_candidate")
     from .export.delivery_recovery import recover_source_reference
     freeform_fraction=1.-total_area/max(sum(float(r.area) for r in regions),1e-12)
     conflicts=recognized_features.get("source_resolution_conflicts",[])
     if conflicts:delivery["source_resolution_conflicts"]=conflicts
-    delivery=recover_source_reference(output_step,mesh,cfg,delivery,
+    if dense_delivery is None:
+        delivery=recover_source_reference(output_step,mesh,cfg,delivery,
                          brep_info.setdefault("warnings",[]),freeform_fraction)
     if export_error is not None and "initial_invalid_readback" not in delivery:
         raise export_error

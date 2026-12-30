@@ -2,7 +2,7 @@
 from __future__ import annotations
 import numpy as np
 
-def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,32,48,64,96), bounded_height=False):
+def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,32,48,64,96), bounded_height=False, source_triangles=None, proof_limit_mm=None):
     """Fit tensor-product cubic spline to actual source witnesses.
 
     The height chart is not a mesh simplification. No source observations are
@@ -53,5 +53,13 @@ def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,
         for i in range(n):
             for j in range(n):poles.SetValue(i+1,j+1,gp_Pnt(float(lo[0]+gr[i]*span[0]),float(lo[1]+gr[j]*span[1]),float(zgrid[i,j])))
         surf=Geom_BSplineSurface(poles,au,av,am,am,k,k,False,False)
+        proof=None
+        if source_triangles is not None and proof_limit_mm is not None:
+            from .source_chart_bound import height_error_bound
+            try:
+                proof=height_error_bound(source_triangles,zgrid,lo[0]+knots*span[0],lo[1]+knots*span[1],proof_limit_mm)
+            except (ValueError, ArithmeticError, MemoryError):
+                proof=None
+            return surf,float(err.max()),n,proof
         return surf, float(err.max()),n
     return None

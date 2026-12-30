@@ -1136,3 +1136,27 @@ All other measured references and prior failed cases remain in the machine-reada
 最终候选实际 CLI 再次复测：B，0.009593 mm，164.81 s，仍为 15 原生面。
 
 ![外件单独 C 参考试验（非本次生产功能）](validation/images/phase9_hvac_body3_experimental_reference.jpg)
+
+## Phase 10: source-indexed analytic topology and complete large assembly / 第十阶段
+
+[真实源数据、SHA、逐对象回读、实际测试结果](validation/phase_0076_results.json)
+
+**解析重建闭合修复。** 已知平面和圆柱曲面不再依赖不一致的独立修剪边。基于实际源三角拓扑验证完整图样、内孔方向和周期接缝；按同一邻接面组识别可验证的共享直线、圆弧链。圆柱图样用二阶导数控制三角形内部连续误差，而不是只检查顶点。失败则回退原源索引边，绝不扩大精度阈值。仅完整原生闭合且实际 STEP 独立读回达 A/B 才接受。
+
+| Source / 数据 | Source triangles | STEP faces | Solids | Free edges | Grade | Max sampled mm | Seconds |
+|---|---:|---:|---:|---:|---|---:|---:|
+| [NIST 光谱仪连杆](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp) | 10,942 | 124 | 1 | 0 | A | 0.000616 | 8.80 |
+| [FreeCAD HVAC 整套三件 FBX](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step) | 670,830 | 2,225 | 3 | 0 | C | 0.025972 | 682.83 |
+
+NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面、56 圆柱、876 条 CAD 边，包括 119 条测得的圆弧链）。实际 STEP 零无效面；原 CAD 与重建 STEP 独立事后对照最大采样差 0.001061 mm，原 CAD 未参与拟合，双侧挠度 0.002 mm。源数据 [NIST 工程设计模型](https://github.com/usnistgov/engineering-design-models) 固定版本，源 CAD 派生网格时采用 mm、线性挠度 0.012 mm、角挠度 0.13 rad。
+
+**完整 FBX 生产路径首次实际完成。** 之前 F 超时或进程 OOM；这次原有 3 个源对象全部实际导出且独立回读，逐件对象身份、位置、体积、每个原生面均核验。法兰框 10 面 A、内件 15 面 B、外件 2,200 面 C（37 原生重建面 + 2,163 个精确源三角片，后者约占外件源面积 3.05%）。**完整装配仍 C 参考，不计成功**，不是全曲面逆向；逐件最大双向采样偏差 0.025972 mm，另加回读网格化挠度 0.005 mm。保留精确源残余只发生在局部未通过共享曲面验证的区域，不能把它冒充 A/B。
+有界 B 样条图样证明基于源三角形的线性高度、局部二阶导数控制及有限二分，对每个接受图样给出连续高度误差上界；内件独立候选实际 CLI 从 164.81 s 到 106.84 s，均为 B 15 面。完整装配中该件独立生产用时 148.16 s（不同并发负载，耗时不可作严格等环境比较）。仍使用完整 0.05 mm 验收，不把局部高度界当成全模型 Hausdorff 距离。
+
+来源：HVAC 为 FreeCAD Library，作者 Francisco-Rosa，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)；源 CAD 派生独立 FBX 对象及位姿，非厂商原生 FBX。原始模型及 STEP 文件不纳入仓库；仅报告真实源网格及实际 STEP 回读图片、数据来源和哈希。
+
+实测回归：65 个测试模块，344 通过，1 跳过。12 个真实控制模型，11 个 A/B 保持等级、GP8 仍为 C，不计成功。
+
+![NIST 光谱仪连杆｜输入网格和实际 STEP](validation/images/phase10_linkage_production.jpg)
+
+![完整三件 HVAC FBX｜实际生产 STEP 回读，C 参考](validation/images/phase10_hvac_full_production.jpg)

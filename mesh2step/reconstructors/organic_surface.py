@@ -1014,7 +1014,7 @@ def _fit_patch_bspline_face(
     return None
 
 
-def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None):
+def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None, proof_records=None):
     """Fit a height B-spline to the *actual* projected source triangles.
 
     No Delaunay retriangulation or smoothed replacement seam: interior
@@ -1071,6 +1071,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         span = hi-lo
         if np.min(span) < 1e-4:
             return None
+        continuous_proof=None
         if dense and len(triangles)>300:
             from .source_ls_surface import fit_measured_heightfield
             ab=np.linspace(0.,1.,9)
@@ -1083,10 +1084,10 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
                               (data[:,1]+data[:,2])*.5,(data[:,2]+data[:,0])*.5))
             projected=(witness-center)@basis
             edges=(np.vstack(edge_points)-center)@basis
-            res=fit_measured_heightfield(projected,edges,tolerance_mm,bounded_height=np.count_nonzero(np.abs(normal)>1e-10)==1)
+            res=fit_measured_heightfield(projected,edges,tolerance_mm,bounded_height=np.count_nonzero(np.abs(normal)>1e-10)==1,source_triangles=local,proof_limit_mm=tolerance_mm*.9)
             if res is None:
                 return None
-            surf,err,controls=res
+            surf,err,controls,continuous_proof=res
         else:
             # Limit the model complexity and never fit a high-degree global
             # extrapolation over unsupported geometry.
@@ -1266,8 +1267,10 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         props=GProp_GProps();surface_properties(face,props,1e-3)
         area=float(norms.sum()*.5)
         if abs(float(props.Mass())-area)>.05*area:return None
-        if not sampled_patch_matches_source([face],verts,triangles,tolerance_mm,sample_count=96):
+        if continuous_proof is None and not sampled_patch_matches_source([face],verts,triangles,tolerance_mm,sample_count=96):
             return None
+        if continuous_proof is not None and proof_records is not None:
+            proof_records.append({"source_triangles":len(triangles),**continuous_proof})
         if with_source_trim:
             # Existing indexed chart-sharing path supports a single loop;
             # multi-trim faces stay independent with their exact hole wires.
@@ -1499,7 +1502,10 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
         pending_tol={}
         chart_edge_keys=set()
         for spec in specs:
-            if len(spec)==3:
+            reverse=False
+            if len(spec)==3 and isinstance(spec[2],(bool,np.bool_)):
+                surf,loops,reverse=spec
+            elif len(spec)==3:
                 surf,ids,xy=spec
                 loops=[(ids,xy)]
             else:
@@ -1550,7 +1556,11 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
             maker=BRepBuilderAPI_MakeFace(surf,wires[0],True)
             if not maker.IsDone():return fail("maker failed")
             for hole in wires[1:]:maker.Add(hole)
-            chart_faces.append(maker.Face())
+            face=maker.Face()
+            if reverse:
+                from ..core.occ_compat import as_face
+                face=as_face(face.Reversed())
+            chart_faces.append(face)
         for j,tt in pending_tol.items():
             bb.UpdateVertex(points[j],tt)
         # Let the kernel verify/reparameterize the edge after all source
