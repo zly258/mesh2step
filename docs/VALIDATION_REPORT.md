@@ -1188,3 +1188,39 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 ![FESTO fitting actual analytic STEP](validation/images/phase11_festo_fitting35.jpg)
 
 ![FESTO source-conformed housing C reference](validation/images/phase11_festo_body02.jpg)
+
+
+
+## Phase 12: measured native NURBS before exact residual / 第十二阶段
+
+[结构化实测结果、源数据 SHA256、STEP SHA256、逐曲面证据](validation/phase_0102_results.json)
+
+**真实圆锥和局部 NURBS 优先。** 在实测三角域连续径向误差界和方向一致性检查通过后才接受解析圆锥；非线性源边投影使用有界细分的共享 pcurve。不可解析的小曲面先尝试原源三角面支撑的 B 样条高度图，连续误差证明失败则保留精确源余片，而不是制造平滑外形。共面精确余片仅合并真实源边，不删失原特征。所有输出再次独立读入 STEP，核对闭合、源覆盖、原有体积和包围盒、双向采样误差以及细分允许量；**有余片仍标为 C、不计入逆向成功**，并保留原有完整闭合原生 C 候选，避免无意义降级。
+
+| 数据 / Source | 原始源三角面 | STEP faces | Solids | Free edges | Grade | Max sampled mm | Seconds | 精确源余片面积 |
+|---|---:|---:|---:|---:|---|---:|---:|---:|
+| FESTO 阀体 09 | 17,354 | 491 | 1 | 0 | C | 0.009440 | 46.24 | 0.145% |
+| FESTO 阀体 02 | 4,838 | 2,377 | 1 | 0 | C | 0.003732 | 66.69 | 29.196% |
+| FESTO 阀体 05 | 31,110 | 2,441 | 1 | 0 | C | 0.009356 | 94.89 | 0.146% |
+| ABB IRB4400 连杆 5 | 824 | 257 | 1 | 0 | C | 0.011338 | 44.09 | 22.970% |
+| Yaskawa GP8 腕部 | 636 | 415 | 1 | 0 | C | 0.008636 | 74.78 | 36.847% |
+
+阀体 09 原为 C、195 面、30 自由边、无实体；现在 C、491 面、1 实体、自由边和无效面皆 0，209 个源支持原生图样，其中 21 个真正的连续高度证明 B 样条曲面；尚余 282 个真实源尖端三角片（0.145% 源面积）。原生图样覆盖 99.855% 源面积，但并不意味着全部曲面可编辑或制造级验收通过。阀体 02 前阶段参考由 4,846 面起步，ABB 连杆 5 前阶段为 C、120 面、最大采样差 0.07862 mm。现阶段结果见上表，未据面数单独判优。
+
+新增有界高细节源拓扑候选：阀体 05 先前实际生产 CLI 240 s 超时 F；这次 94.89 s 完成，2,441 CAD 面、一个闭合实体、零自由边和零无效面；46 个真实 NURBS 图样、0.146% 源面积精确余片。仅对 25k–50k 三角面、真实源拓扑规范化闭合、严格回读且余片面积不超过 0.5% 的候选接收；否则原路径继续。此结果仍 C。上表 02/09/ABB 是相同小体量生产路径上一候选的真实记录，大体量入口适用条件不触发；控制套件在最终候选重新跑。
+
+全量测试：353 通过、1 跳过，66 个模块；10 个真实控制对象，9 个 A/B 保持等级（含 4/6/9 件装配），GP8 仍 C，不计成功。采样误差不是连续 Hausdorff 距离。
+
+另有真实 670,830 面 HVAC FBX 中间候选回归：C、2,225 面、3 实体、零自由边/无效面，逐件最大双向采样偏差 0.025972 mm，718.35 s，三件完整回读。该次并发运行仅作中间候选证据，非最终候选的性能对照。
+
+来源：FESTO 阀体是 [FreeCAD Library 公共 STEP](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP) 的不同实体派生 STL，贡献者 berserkdesign，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，原始 CAD 只用于生成源网格。ABB/Yaskawa 为原始 ROS-Industrial 网格，单位 m 按输入单位解析为 mm。原始文件及转换 STEP 不随报告分发。
+
+![Actual source mesh and independently reloaded STEP: festo_body09](validation/images/phase12_festo_body09.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body02](validation/images/phase12_festo_body02.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body05](validation/images/phase12_festo_body05.jpg)
+
+![Actual source mesh and independently reloaded STEP: irb4400](validation/images/phase12_irb4400.jpg)
+
+![Actual source mesh and independently reloaded STEP: gp8](validation/images/phase12_gp8.jpg)

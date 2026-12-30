@@ -90,6 +90,169 @@ def _cylinder_spec(v,t,fit,tol):
     if loops is None:return None
     return Geom_CylindricalSurface(gp_Ax3(gp_Pnt(*origin),gp_Dir(*axis),gp_Dir(*u)),radius),loops,s<0
 
+def _cone_source_bound(uv,xyz,origin,axis,u,v,r,alpha,limit,max_depth=15,max_triangles=300000):
+    # S(theta,w)=origin+w*cos(a)*axis+(r+w*sin(a))*radial(theta).
+    # Hessian bounds |S_uu|=radius, |S_uv|=|sin(a)|, S_vv=0.
+    p=np.asarray(uv,float);q=np.asarray(xyz,float);checked=0;sa=np.sin(alpha);ca=np.cos(alpha)
+    for depth in range(max_depth+1):
+        checked+=len(p)
+        if checked>max_triangles:return False
+        rad=r+sa*p[:,:,1]
+        if np.any(rad<=1e-9):return False
+        predicted=origin+ca*p[:,:,1,None]*axis+rad[:,:,None]*(np.cos(p[:,:,0,None])*u+np.sin(p[:,:,0,None])*v)
+        err=np.linalg.norm(predicted-q,axis=2).max(1)
+        if not np.isfinite(err).all() or np.any(err>limit):return False
+        du=np.ptp(p[:,:,0],axis=1);dv=np.ptp(p[:,:,1],axis=1)
+        bound=err+.5*(rad.max(1)*du**2+2*abs(sa)*du*dv)
+        bad=bound>limit
+        if not np.any(bad):return True
+        p=p[bad];q=q[bad];rad=rad[bad]
+        if depth==max_depth or checked+2*len(p)>max_triangles:return False
+        delta=np.roll(p,-1,axis=1)-p
+        score=rad.max(1)[:,None]*delta[:,:,0]**2+2*abs(sa)*np.abs(delta[:,:,0]*delta[:,:,1])
+        edge=np.argmax(score,axis=1);i=np.arange(len(p))
+        a,b,c=p[i,edge],p[i,(edge+1)%3],p[i,(edge+2)%3]
+        x,y,z=q[i,edge],q[i,(edge+1)%3],q[i,(edge+2)%3]
+        mid=(a+b)*.5;mid_xyz=(x+y)*.5
+        p=np.concatenate((np.stack((a,mid,c),1),np.stack((mid,b,c),1)))
+        q=np.concatenate((np.stack((x,mid_xyz,z),1),np.stack((mid_xyz,y,z),1)))
+    return False
+
+
+def _cone_support_bound(xyz,origin,axis,radius,alpha,limit,max_depth=14,max_triangles=300000):
+    """Continuous normal-distance bound to a measured cone, not its trim.
+
+    The signed residual cos(a)*(rho-r)-sin(a)*z is convex on source
+    triangles. Its maximum occurs at a vertex; a supporting radial
+    tangent plane bounds its minimum. Bisection tightens the lower bound.
+    """
+    p=np.asarray(xyz,float)-origin;checked=0;ca=np.cos(alpha);sa=np.sin(alpha)
+    for depth in range(max_depth+1):
+        checked+=len(p)
+        if checked>max_triangles:return False
+        z=p@axis;rad=p-z[:,:,None]*axis;rho=np.linalg.norm(rad,axis=2)
+        signed=ca*(rho-radius)-sa*z
+        if not np.isfinite(signed).all() or np.max(np.abs(signed))>limit:return False
+        direction=rad.mean(axis=1);nn=np.linalg.norm(direction,axis=1)
+        u=direction/np.maximum(nn,1e-30)[:,None]
+        lower=ca*(np.einsum("ijk,ik->ij",rad,u)-radius)-sa*z
+        # The closest projected generator must not reach the cone apex,
+        # including the lower radial bound over each entire triangle.
+        projected_radius_lower=radius+sa*ca*z+sa*sa*(np.einsum("ijk,ik->ij",rad,u)-radius)
+        if np.any(projected_radius_lower<=1e-9):return False
+        bound=np.maximum(signed.max(axis=1),-lower.min(axis=1))
+        bad=bound>limit
+        if not np.any(bad):return True
+        p=p[bad];rad=rad[bad]
+        if depth==max_depth or checked+2*len(p)>max_triangles:return False
+        edge=np.argmax(np.linalg.norm(np.roll(rad,-1,axis=1)-rad,axis=2),axis=1)
+        i=np.arange(len(p));a,b,c=p[i,edge],p[i,(edge+1)%3],p[i,(edge+2)%3]
+        mid=(a+b)*.5
+        p=np.concatenate((np.stack((a,mid,c),1),np.stack((mid,b,c),1)))
+    return False
+
+
+def _cone_projection_orientation(xyz,triuv,axis,u,v,alpha,sign):
+    """Require the nonlinear closest-projection Jacobian's sign on every
+    source triangle, not merely its three straight UV corner values."""
+    n=np.cross(xyz[:,1]-xyz[:,0],xyz[:,2]-xyz[:,0]);nn=np.linalg.norm(n,axis=1)
+    if np.any(nn<=1e-12):return False
+    n=n/nn[:,None]*sign
+    a=np.cos(alpha)*(n@u);b=np.cos(alpha)*(n@v);c=-np.sin(alpha)*(n@axis)
+    lo=triuv[:,:,0].min(1);hi=triuv[:,:,0].max(1)
+    f=lambda th:a*np.cos(th)+b*np.sin(th)+c
+    minimum=np.minimum(f(lo),f(hi))
+    stationary=np.arctan2(b,a)+np.pi
+    stationary=stationary+2*np.pi*np.ceil((lo-stationary)/(2*np.pi))
+    at=(stationary>=lo)&(stationary<=hi)
+    minimum[at]=np.minimum(minimum[at],c[at]-np.hypot(a[at],b[at]))
+    return bool(np.all(minimum>.15))
+
+
+def _cone_spec(v,t,fit,tol):
+    from OCP.Geom import Geom_ConicalSurface
+    from OCP.gp import gp_Ax3,gp_Pnt,gp_Dir
+    ids=np.unique(t);q=v[ids];data=v[t]
+    axis=np.asarray(fit["axis"],float).copy();ln=float(np.linalg.norm(axis))
+    if not np.isfinite(ln) or ln<=1e-12:return None
+    axis/=ln;origin=np.asarray(fit["origin"],float);r=float(fit["ref_radius"]);alpha=float(fit["half_angle"])
+    if not np.isfinite(r) or r<=0 or not np.isfinite(alpha) or not 0<abs(alpha)<np.pi*.49:return None
+    d=q-origin;z=d@axis;rad=d-z[:,None]*axis
+    if np.linalg.norm(rad,axis=1).min()<1e-8:return None
+    # Select a seam strictly inside the largest unoccupied *observed*
+    # angular gap. Area-centroid seams can cross a cone's actual trim,
+    # especially when triangles near its apex have unbalanced areas.
+    base=np.eye(3)[np.argmin(np.abs(axis))];base=np.cross(axis,base);base/=np.linalg.norm(base)
+    second=np.cross(axis,base);angles=np.sort(np.arctan2(rad@second,rad@base))
+    gaps=np.diff(np.r_[angles,angles[0]+2*np.pi]);j=int(np.argmax(gaps))
+    seam=angles[j]+gaps[j]*.5
+    u=np.cos(seam)*base+np.sin(seam)*second;vv=np.cross(axis,u)
+    theta=np.mod(np.arctan2(rad@vv,rad@u),2*np.pi)
+    if np.ptp(theta)>np.pi*1.35:return None
+    uv=np.c_[theta,z/np.cos(alpha)];triuv=uv[np.searchsorted(ids,t)]
+    if np.max(np.ptp(triuv[:,:,0],axis=1))>=np.pi:return None
+    affine_proven=_cone_source_bound(triuv,data,origin,axis,u,vv,r,alpha,tol*.8)
+    if not affine_proven:
+        # A wide slanted source chord can be close to the actual cone
+        # although its linear angular correspondence is not. Test a
+        # separate normal-distance proof, with the true closest generator
+        # projection, a nonfolding angular Jacobian and continuously
+        # bounded source boundary correspondence before making a candidate.
+        if not _cone_support_bound(data,origin,axis,r,alpha,tol*.8):return None
+        uv[:,1]=z*np.cos(alpha)+(np.linalg.norm(rad,axis=1)-r)*np.sin(alpha)
+        triuv=uv[np.searchsorted(ids,t)]
+    a=triuv[:,1]-triuv[:,0];b=triuv[:,2]-triuv[:,0];sign=a[:,0]*b[:,1]-a[:,1]*b[:,0]
+    if np.any(np.abs(sign)<1e-12):return None
+    s=1 if sign.sum()>0 else -1
+    loops=_loops_for_chart(v,t,uv,ids,s,tol)
+    if loops is None:return None
+    surface=Geom_ConicalSurface(gp_Ax3(gp_Pnt(*origin),gp_Dir(*axis),gp_Dir(*u)),alpha,r)
+    if affine_proven:return surface,loops,s<0
+    if not _cone_projection_orientation(data,triuv,axis,u,vv,alpha,s):return None
+    # Use a piecewise-linear pcurve of the actual source line's closest
+    # projection, with continuous chord verification for each interval.
+    # This preserves the source 3-D edge and its original index exactly.
+    cache={}
+    def project_edge(a,b,uv0,uv1):
+        key=tuple(np.r_[a,b,uv0,uv1])
+        if key in cache:return cache[key]
+        for intervals in (1,2,4,8,16,32,64):
+            w=np.linspace(0.,1.,intervals+1);xyz=a[None,:]+w[:,None]*(b-a)
+            rel=xyz-origin;axial=rel@axis;radial=rel-axial[:,None]*axis
+            rho=np.linalg.norm(radial,axis=1)
+            if np.any(rho<1e-9):return None
+            theta=np.arctan2(radial@vv,radial@u)
+            expected=uv0[0]+w*(uv1[0]-uv0[0])
+            theta=theta+2*np.pi*np.round((expected-theta)/(2*np.pi))
+            y=axial*np.cos(alpha)+(rho-r)*np.sin(alpha)
+            params=np.c_[theta,y]
+            if np.max(np.abs(params[[0,-1]]-np.stack((uv0,uv1))))>1e-7:return None
+            params[0]=uv0;params[-1]=uv1
+            edgeuv=np.stack((params[:-1],params[1:],params[:-1]),axis=1)
+            edgexyz=np.stack((xyz[:-1],xyz[1:],xyz[:-1]),axis=1)
+            if _cone_source_bound(edgeuv,edgexyz,origin,axis,u,vv,r,alpha,tol*.8):
+                cache[key]=(w,params)
+                return w,params
+        return None
+    from shapely.geometry import Polygon
+    boundaries=[]
+    for source_ids,params in loops:
+        pieces=[]
+        for i,(ia,ib) in enumerate(zip(source_ids,np.roll(source_ids,-1))):
+            projected=project_edge(v[int(ia)],v[int(ib)],params[i],params[(i+1)%len(params)])
+            if projected is None:return None
+            pieces.append(projected[1][:-1])
+        boundaries.append(np.vstack(pieces))
+    poly=Polygon(boundaries[0],holes=boundaries[1:])
+    if not poly.is_valid or poly.area<=1e-12:return None
+    # All source parameter loop windings still agree with the original
+    # oriented chart, including genuine holes.
+    for j,xy in enumerate(boundaries):
+        a=.5*np.sum(xy[:,0]*np.roll(xy[:,1],-1)-xy[:,1]*np.roll(xy[:,0],-1))
+        if (j==0 and a<=0) or (j>0 and a>=0):return None
+    return surface,loops,s<0,project_edge
+
+
 def _connected_indices(mesh,ix):
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -99,9 +262,10 @@ def _connected_indices(mesh,ix):
     n,l=connected_components(graph,directed=False)
     return [ix[l==i] for i in range(n)]
 
-def _cylinder_partition(mesh,ix,fit,tol):
+def _cylinder_partition(mesh,ix,fit,tol, spec=None):
     v=mesh.vertices;t=mesh.faces
-    a=_cylinder_spec(v,t[ix],fit,tol)
+    if spec is None:spec=_cylinder_spec
+    a=spec(v,t[ix],fit,tol)
     if a is not None:return [(ix,a)]
     # Split only whole original triangles on actual source adjacency;
     # no fake cuts or invented seam geometry.
@@ -109,14 +273,14 @@ def _cylinder_partition(mesh,ix,fit,tol):
     radial=v[t[ix]].mean(1)-origin;radial-=np.outer(radial@axis,axis)
     base=np.eye(3)[np.argmin(np.abs(axis))];u=np.cross(axis,base);u/=np.linalg.norm(u);vv=np.cross(axis,u)
     theta=np.mod(np.arctan2(radial@vv,radial@u),2*np.pi)
-    for n in (2,4,8):
+    for n in ((2,4,8,16,32) if spec is _cone_spec else (2,4,8)):
         result=[]
         label=np.floor(theta*n/(2*np.pi)).astype(int)
         for i in range(n):
             part=ix[label==i]
             if not len(part):continue
             for sub in _connected_indices(mesh,part):
-                a=_cylinder_spec(v,t[sub],fit,tol)
+                a=spec(v,t[sub],fit,tol)
                 if a is None:break
                 result.append((sub,a))
             else:continue
@@ -126,7 +290,64 @@ def _cylinder_partition(mesh,ix,fit,tol):
                 return result
     return None
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False):
+def _cone_without_source_apex(mesh,ix,fit,tol):
+    """Keep the actually observed cone-tip triangles as exact C residual.
+
+    Angular parameterization is singular at a genuine apex. Do not
+    collapse a source ring or invent a tip to close a native chart.
+    Remove only triangles incident to the unique measured apex vertex
+    from the native chart, and keep those same original triangles in the
+    final reference. The annular remainder still needs native proof.
+    """
+    f=mesh.faces[ix];ids=np.unique(f);p=mesh.vertices[ids]
+    axis=np.asarray(fit["axis"],float).copy();n=float(np.linalg.norm(axis))
+    alpha=float(fit["half_angle"]);radius=float(fit["ref_radius"]);origin=np.asarray(fit["origin"],float)
+    if not np.isfinite(n) or n<=1e-12 or not 0<abs(alpha)<np.pi*.49 or radius<=0:return None
+    axis/=n;d=p-origin;z=d@axis;rho=np.linalg.norm(d-z[:,None]*axis,axis=1)
+    apex=origin-radius/np.tan(alpha)*axis
+    eps=min(tol*.05,.001)
+    match=ids[(rho<=eps)&(np.linalg.norm(p-apex,axis=1)<=eps)]
+    if len(match)!=1:return None
+    tip=np.any(f==int(match[0]),axis=1)
+    if not np.any(tip) or np.count_nonzero(~tip)<3:return None
+    return ix[tip],_connected_indices(mesh,ix[~tip])
+
+
+def _local_measured_source_charts(mesh,indices,tol,budget):
+    """Try native measured height charts on difficult small source regions.
+
+    Recursion only partitions actual connected source triangles. Each
+    accepted chart must carry the continuous source height proof; a
+    merely good sampled fit is insufficient. Failed pieces stay exact C.
+    """
+    from .organic_surface import _fit_source_heightfield_patch
+    from .dense_source_body import _split_normal_connected
+    recovered=[];remaining=[];proofs=[]
+    def visit(ix,depth):
+        if len(ix)<12 or depth>4 or budget[0]<=0:
+            remaining.extend(map(int,ix));return
+        budget[0]-=1
+        for axis in (None,int(np.argmax(np.abs(mesh.face_normals[ix].mean(0))))):
+            pp=[]
+            result=_fit_source_heightfield_patch(mesh.faces[ix],mesh.vertices,tol,
+                       grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
+                       axis_index=axis,proof_records=pp,force_measured_small=True)
+            if result is not None and result[1] is not None and pp:
+                recovered.append((ix,result[1]));proofs.append(pp[0]);return
+        if depth>=4 or len(ix)<24:
+            remaining.extend(map(int,ix));return
+        parts=_split_normal_connected(mesh,ix)
+        if not 2<=len(parts)<=10:
+            remaining.extend(map(int,ix));return
+        for child in parts:visit(child,depth+1)
+    visit(indices,0)
+    return recovered,remaining,proofs
+
+
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False):
+    # A residual reference must never be returned as an unlabelled native
+    # analytic solid; the caller must retain explicit classification.
+    if allow_reference_residual and not return_evidence:return None
     from ..core.types import PrimitiveType
     from ..export.step_audit import audit_shape,mesh_source_metrics
     from .organic_surface import _try_share_source_chart_edges
@@ -134,10 +355,10 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     from ..core.occ_compat import as_shell
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepLib import BRepLib
-    v=mesh.vertices;t=mesh.faces;specs=[]
+    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];height_budget=[80]
     if not getattr(mesh,"is_watertight",False) or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):
         return None
-    if not 500<=len(t)<=25000 or not 2<=len(regions)<=200:return None
+    if not 500<=len(t)<=(50000 if allow_reference_residual else 25000) or not 2<=len(regions)<=200:return None
     source=mesh_source_metrics(v,t)
     if not source["is_volume"] or source["components"]!=1:return None
     for r in regions:
@@ -148,20 +369,72 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                 ans=[(ix,a)] if a is not None else None
             elif f.ptype==PrimitiveType.CYLINDER:
                 ans=_cylinder_partition(mesh,ix,f.params,tol)
+            elif f.ptype==PrimitiveType.CONE:
+                ans=_cylinder_partition(mesh,ix,f.params,tol,spec=_cone_spec)
+                if ans is None and allow_reference_residual:
+                    split=_cone_without_source_apex(mesh,ix,f.params,tol)
+                    if split is not None:
+                        tip,parts=split
+                        partial=[];remaining=list(map(int,tip))
+                        for sub in parts:
+                            sr=_cylinder_partition(mesh,sub,f.params,tol,spec=_cone_spec)
+                            if sr is None:remaining.extend(map(int,sub))
+                            else:partial+=sr
+                        if partial:
+                            residual.extend(remaining);ans=partial
+                            if debug:print("CONE_APEX_REFERENCE",r.region_id,len(remaining),sum(len(j) for j,_ in partial),flush=True)
             else:ans=None
+            if ans is None and allow_reference_residual and 12<=len(ix)<=1500:
+                native,left,proofs=_local_measured_source_charts(mesh,ix,tol,height_budget)
+                if native:
+                    ans=native;residual.extend(left)
+                    height_proofs.extend({"region_id":int(r.region_id),**p} for p in proofs)
+                    if debug:print("LOCAL_NATIVE_NURBS",r.region_id,len(ix),len(left),len(native),flush=True)
             if ans is None:
                 if debug:print("CHART_FAIL",r.region_id,f.ptype,len(ix),f.max_error,flush=True)
-                return None
+                if not allow_reference_residual:return None
+                residual.extend(map(int,ix));continue
             specs+=ans
-    if not np.array_equal(np.sort(np.concatenate([i for i,_ in specs])),np.arange(len(t))):return None
+    if not specs:return None
+    residual=np.asarray(residual,dtype=np.int64)
+    if not np.array_equal(np.sort(np.concatenate([i for i,_ in specs]+[residual])),np.arange(len(t))):return None
+    residual_area=float(mesh.face_areas[residual].sum()/mesh.face_areas.sum())
+    # A highly tessellated small feature can contain many source triangles
+    # while covering very little actual area. Permit a bounded larger C
+    # residual only when at least 95% of physical area remains source-
+    # verified native charts; never change the A/B gates.
+    reference_limit=6500 if residual_area<=.05 else 3500
+    if len(residual) and (len(residual)>min(reference_limit,len(t)*.65) or residual_area>.45 or len(specs)+len(residual)>len(t)*.75):return None
+    # Exact residual faces may themselves be coplanar triangulations.
+    # Grouping these removes artificial diagonals without smoothing the
+    # unsupported source curve or promoting the reference to A/B.
+    residual_specs=[];exact_remaining=[]
+    if len(residual):
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        inverse=np.full(len(t),-1,np.int64);inverse[residual]=np.arange(len(residual))
+        a=inverse[mesh.face_adjacency];good=(a>=0).all(1)&(mesh.face_adjacency_angles<1e-5)
+        e=a[good];g=coo_matrix((np.ones(len(e)),(e[:,0],e[:,1])),shape=(len(residual),len(residual)))
+        n,l=connected_components(g,directed=False)
+        for j in range(n):
+            ix=residual[l==j]
+            if len(ix)>1:
+                sq=_plane_spec(v,t[ix],1e-5)
+                if sq is not None:
+                    residual_specs.append((ix,sq));continue
+            exact_remaining.extend(map(int,ix))
+        exact_remaining=np.asarray(exact_remaining,dtype=np.int64)
+        if debug:print("EXACT_RESIDUAL_MERGE",len(residual),len(residual_specs),len(exact_remaining),flush=True)
+    else:exact_remaining=residual
+    all_specs=specs+residual_specs
     counters=None
-    if compact:
+    if compact and not len(residual) and all(len(spec)==3 for _,spec in all_specs):
         from .source_compact_edges import build_compact_analytic_shared_faces
         q=build_compact_analytic_shared_faces([s for _,s in specs],v,tol,debug)
         if q is None:return None
         faces,info,counters=q
     else:
-        q=_try_share_source_chart_edges([s for _,s in specs],np.empty((0,3),int),v,tol)
+        q=_try_share_source_chart_edges([s for _,s in all_specs],t[exact_remaining],v,tol)
         if q is None:return None
         faces,info=q
     if debug:print("SHARED",info,flush=True)
@@ -171,9 +444,13 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     solid=BRepBuilderAPI_MakeSolid(as_shell(shells[0])).Solid();BRepLib.OrientClosedSolid_s(solid)
     qa=audit_shape(solid)
     if debug:print("SOLID",qa,flush=True)
-    if not qa["is_solid"] or qa["num_solids"]!=1 or qa["free_edges"] or qa["invalid_faces"]:return None
+    if not qa["is_solid"] or qa["num_solids"]!=1 or qa["free_edges"] or qa["invalid_faces"] or qa["num_faces"]!=len(all_specs)+len(exact_remaining):return None
     if np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[v.min(0),v.max(0)]))>tol:return None
     if abs(qa["volume_mm3"]-source["volume_mm3"])/source["volume_mm3"]>.01:return None
     evidence={"source_triangle_coverage":len(t),"native_faces":qa["num_faces"],"native_edges":qa["num_edges"],
-              "source_chart_count":len(specs),"source_analytic_only":True,"edge_compaction":counters,"pre_export":qa}
+              "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs,
+              "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,
+              "edge_compaction":counters,"pre_export":qa,
+              "faceted_source_triangles":len(residual),"faceted_source_faces":len(residual_specs)+len(exact_remaining),"faceted_source_area_ratio":residual_area,
+              "reference_grade":"C" if len(residual) else None}
     return (solid,evidence) if return_evidence else solid

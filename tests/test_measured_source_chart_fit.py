@@ -76,3 +76,23 @@ def test_dense_source_body_guard_refuses_nonclosed_volume():
     from mesh2step.reconstructors.dense_source_body import build_dense_measured_source_body
     mesh=SimpleNamespace(faces=np.zeros((100000,3),int),is_watertight=False)
     assert build_dense_measured_source_body(mesh,PipelineConfig()) is None
+
+
+def test_small_source_patch_can_use_continuous_native_surface_proof():
+    """A supported small patch must carry a proof before replacing facets."""
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.export.step_audit import audit_shape
+    n=9;u,v=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    vertices=np.c_[u.ravel(),v.ravel(),(.15*u*u+.05*v*v+.02*u*v).ravel()]
+    tris=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n
+            tris.extend([(a,b,b+1),(a,b+1,a+1)])
+    proof=[]
+    result=_fit_source_heightfield_patch(np.asarray(tris),vertices,.035,grid_n=40,
+        with_source_trim=True,multi_trim=True,dense=True,proof_records=proof,force_measured_small=True)
+    assert result is not None and result[1] is not None
+    assert proof and proof[0]['source_triangles']==len(tris)
+    assert proof[0]['continuous_height_bound_mm']<=.035
+    assert audit_shape(result[0])['invalid_faces']==0

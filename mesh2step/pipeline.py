@@ -284,6 +284,58 @@ def convert_mesh_to_step(
             dense_attempt["reason"]=f"{type(exc).__name__}: {exc}"
             dense_delivery=None
         stage_done("dense_measured_candidate")
+    # A moderate, source-conformed high-detail volume may otherwise spend
+    # minutes fragmenting native faces. Try a bounded source-native chart
+    # transaction first, not global faceting. Only accept all-native A/B
+    # or an explicitly marked C with <=0.5% source area of exact residual.
+    # All actual readback and source identity tolerances stay unchanged.
+    chart_early_attempt=None
+    if (dense_delivery is None and 25000<len(mesh.faces)<=50000
+            and 2<=len(regions)<=200 and not cfg.safe_mode and not cfg.enable_denoising
+            and cfg.enable_freeform_fallback and cfg.step_export_style=="single_solid"
+            and getattr(mesh,"is_watertight",False)
+            and (mesh.preprocess_report or {}).get("source_topology_conformance")
+            and not (mesh.preprocess_report or {}).get("geometry_repair_applied")):
+        import os,tempfile
+        from .reconstructors.source_analytic_charts import build_analytic_charts
+        from .export.step_audit import audit_delivery
+        chart_early_attempt={"status":"declined"}
+        try:
+            candidate=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
+                compact=False,return_evidence=True,allow_reference_residual=True)
+            if candidate is not None:
+                chart_shape,chart_info=candidate
+                facets=int(chart_info.get("faceted_source_triangles",0))
+                if chart_info.get("faceted_source_area_ratio",1.)<=.005:
+                    output_step.parent.mkdir(parents=True,exist_ok=True)
+                    with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                        alt=Path(root)/output_step.name
+                        export_step(chart_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                        verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                        d=verified.get("deviation",{})
+                        deviation=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+                        strict=(verified.get("is_solid") and verified.get("brep_valid")
+                            and verified.get("num_solids")==1 and verified.get("free_edges")==0
+                            and verified.get("invalid_faces")==0 and d.get("source_watertight")
+                            and d.get("source_connected_components")==1
+                            and d.get("volume_relative_difference") is not None and d["volume_relative_difference"]<=.01
+                            and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                            and deviation+d.get("brep_tessellation_deflection_mm",float("inf"))+
+                                d.get("source_topology_conformance_allowance_mm",0.)<=cfg.rms_threshold_mm
+                            and verified.get("num_faces")==chart_info["native_faces"]
+                            and chart_info["source_triangle_coverage"]==len(mesh.faces))
+                        if strict and (facets or verified["quality_grade"] in ("A","B")):
+                            if facets:
+                                verified["quality_grade"]="C"
+                                verified.setdefault("quality_reasons",[]).append("explicit source-indexed native charts with exact source residual; not reverse success")
+                            os.replace(alt,output_step)
+                            dense_shape=chart_shape;dense_delivery=verified;dense_source_info=chart_info
+                            dense_delivery["source_indexed_mixed_reference" if facets else "source_indexed_native_reconstruction"]=chart_info
+                            chart_early_attempt["status"]="verified"
+                        else:chart_early_attempt["status"]="rejected_readback"
+        except Exception as exc:
+            chart_early_attempt={"status":"error","reason":f"{type(exc).__name__}: {exc}"}
+        stage_done("bounded_source_indexed_candidate")
     from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
     try:
         if dense_delivery is not None:
@@ -293,7 +345,10 @@ def convert_mesh_to_step(
                 "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":max(f["max_mm"],r["max_mm"]),
                 "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
                 "eval_mode":"dense_source_measured_step_readback","warnings":(["FACETED_REFERENCE: exact bounded source residual; not reverse success."] if dense_source_info.get("faceted_source_triangles") else [])}
-            dense_delivery["dense_source_measured_reconstruction"]=dense_source_info
+            if chart_early_attempt and chart_early_attempt.get("status")=="verified":
+                brep_info["eval_mode"]="bounded_source_indexed_native_step_readback"
+            else:
+                dense_delivery["dense_source_measured_reconstruction"]=dense_source_info
         else:
             shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
     except ReferenceBudgetExceeded as exc:
@@ -340,7 +395,7 @@ def convert_mesh_to_step(
             and 500<=len(mesh.faces)<=25000 and 2<=len(regions)<=200
             and not cfg.safe_mode and not cfg.enable_denoising
             and cfg.step_export_style=="single_solid"
-            and all(f.ptype in (PrimitiveType.PLANE,PrimitiveType.CYLINDER) for f in fits.values())):
+            and all(f.ptype in (PrimitiveType.PLANE,PrimitiveType.CYLINDER,PrimitiveType.CONE) for f in fits.values())):
         import os,tempfile
         from .reconstructors.source_analytic_charts import build_analytic_charts
         initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
@@ -375,11 +430,82 @@ def convert_mesh_to_step(
             except Exception:
                 continue
         stage_done("source_indexed_analytic_candidate")
+    # Native source charts with explicitly measured residual facets are
+    # preferable to a wholly faceted reference when native recovery
+    # failed. This is always C, not successful reverse engineering.
+    mixed_reference_selected=False
+    # A reference containing residual facets is not an upgrade over an
+    # already closed native reconstruction, even if coarse source chords
+    # prevent that native result from earning A/B. Preserve the native
+    # alternative and let the existing delivery recovery reject any gross
+    # mismatch rather than silently replacing native geometry with facets.
+    has_reference_facets=any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED"))
+                             for w in brep_info.get("warnings",[]))
+    closed_native_candidate=(delivery.get("is_solid") and delivery.get("brep_valid")
+                             and delivery.get("num_solids")==1 and delivery.get("free_edges")==0
+                             and not has_reference_facets
+                             and not any("triangular planar facets" in str(x) for x in delivery.get("quality_reasons",[])))
+    if (dense_delivery is None and not closed_native_candidate and delivery.get("quality_grade") in ("C","F")
+            and 500<=len(mesh.faces)<=25000 and 2<=len(regions)<=200
+            and not cfg.safe_mode and not cfg.enable_denoising and cfg.step_export_style=="single_solid"
+            and getattr(mesh,"is_watertight",False)
+            and not (mesh.preprocess_report or {}).get("geometry_repair_applied")):
+        import os,tempfile
+        from .reconstructors.source_analytic_charts import build_analytic_charts
+        initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
+        try:
+            result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
+                        compact=False,return_evidence=True,allow_reference_residual=True)
+            if result is not None:
+                candidate_shape,evidence=result
+                residual=int(evidence.get("faceted_source_triangles",0))
+                native_types=evidence["pre_export"]["surface_types"]
+                native_curves=sum(int(native_types.get(k,0)) for k in ("GeomAbs_Cylinder","GeomAbs_Cone","GeomAbs_Sphere","GeomAbs_Torus","GeomAbs_BSplineSurface"))
+                if residual>0 and native_curves>0:
+                    output_step.parent.mkdir(parents=True,exist_ok=True)
+                    with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                        alt=Path(root)/output_step.name
+                        export_step(candidate_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                        verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                        d=verified.get("deviation",{})
+                        deviation=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+                        deflection=d.get("brep_tessellation_deflection_mm",float("inf"))
+                        source_allowance=d.get("source_topology_conformance_allowance_mm",0.)
+                        strict=(verified.get("is_solid") and verified.get("brep_valid")
+                                and verified.get("num_solids")==1 and verified.get("free_edges")==0
+                                and verified.get("invalid_faces")==0 and d.get("source_watertight")
+                                and d.get("source_connected_components")==1
+                                and d.get("volume_relative_difference",float("inf")) is not None
+                                and d["volume_relative_difference"]<=.01
+                                and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                                and deviation+deflection+source_allowance<=cfg.rms_threshold_mm
+                                and verified.get("num_faces")==evidence["native_faces"]
+                                and evidence["source_triangle_coverage"]==len(mesh.faces))
+                        prior=delivery.get("deviation",{})
+                        prior_error=max(prior.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))+prior.get("brep_tessellation_deflection_mm",float("inf"))+prior.get("source_topology_conformance_allowance_mm",0.)
+                        prior_good=(delivery.get("is_solid") and delivery.get("brep_valid") and prior_error<=cfg.rms_threshold_mm
+                                    and delivery.get("num_faces",float("inf"))<=verified.get("num_faces",0))
+                        if strict and not prior_good:
+                            verified["quality_grade"]="C"
+                            verified.setdefault("quality_reasons",[]).append("explicit source-indexed native charts with exact source residual; not reverse success")
+                            os.replace(alt,output_step);delivery=verified
+                            delivery["source_indexed_mixed_reference"]=evidence
+                            delivery["initial_analytic_readback"]=initial
+                            f=d["mesh_to_step"];r=d["step_to_mesh"]
+                            brep_info.update({"brep_valid":True,"is_solid":True,"volume_mm3":delivery["volume_mm3"],
+                                "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":deviation,
+                                "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
+                                "eval_mode":"source_indexed_mixed_reference_step_readback",
+                                "warnings":[f"FACETED_REFERENCE: source-indexed native charts with {residual} exact residual source triangles; not reverse success."]})
+                            mixed_reference_selected=True;export_error=None;reconstruction_error=None
+        except Exception:
+            pass
+        stage_done("source_indexed_mixed_reference_candidate")
     from .export.delivery_recovery import recover_source_reference
     freeform_fraction=1.-total_area/max(sum(float(r.area) for r in regions),1e-12)
     conflicts=recognized_features.get("source_resolution_conflicts",[])
     if conflicts:delivery["source_resolution_conflicts"]=conflicts
-    if dense_delivery is None:
+    if dense_delivery is None and not mixed_reference_selected:
         delivery=recover_source_reference(output_step,mesh,cfg,delivery,
                          brep_info.setdefault("warnings",[]),freeform_fraction)
     if export_error is not None and "initial_invalid_readback" not in delivery:
@@ -399,6 +525,8 @@ def convert_mesh_to_step(
         if promoted:
             delivery = verified_promotion or audit_delivery(output_step, mesh, cfg.rms_threshold_mm)
     delivery["closed_shell_promoted"] = promoted
+    if chart_early_attempt is not None:
+        delivery["bounded_source_indexed_candidate"]=chart_early_attempt
     if dense_attempt is not None:
         delivery["dense_source_candidate"]=dense_attempt
     if brep_info.get("source_ring_meridian"):

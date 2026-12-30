@@ -1014,7 +1014,7 @@ def _fit_patch_bspline_face(
     return None
 
 
-def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None, proof_records=None):
+def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None, proof_records=None, force_measured_small=False):
     """Fit a height B-spline to the *actual* projected source triangles.
 
     No Delaunay retriangulation or smoothed replacement seam: interior
@@ -1024,6 +1024,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
     """
     if not 12 <= len(triangles) <= (100000 if dense else 3000) or tolerance_mm <= 0:
         return None
+    measured_mode=bool(dense and (len(triangles)>300 or force_measured_small))
     loops = _trace_patch_boundary_loops(triangles)
     if not 1<=len(loops)<=24 or any(len(set(loop))!=len(loop) for loop in loops):
         return None
@@ -1046,7 +1047,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         if np.linalg.norm(normal) < 1e-10 or np.min(norms) < 1e-12:
             return None
         normal /= np.linalg.norm(normal)
-        if dense and len(triangles)>300 and axis_index!=-1 and (np.min((crosses@normal)/norms)<.95 or axis_index is not None):
+        if measured_mode and axis_index!=-1 and (np.min((crosses@normal)/norms)<.95 or axis_index is not None):
             # Coordinate-aligned height keeps two exact world-space
             # extrema and avoids a rotated untrimmed support enclosure.
             ax=int(np.argmax(np.abs(normal)) if axis_index is None else axis_index)
@@ -1059,7 +1060,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         frame = pts-center
         tangent = frame - np.outer(frame @ normal, normal)
         u_axis = np.linalg.svd(tangent, full_matrices=False)[2][0]
-        if dense and len(triangles)>300 and np.count_nonzero(np.abs(normal)>1e-10)==1:
+        if measured_mode and np.count_nonzero(np.abs(normal)>1e-10)==1:
             u_axis=np.eye(3)[np.argmin(np.abs(normal))]
         u_axis -= (u_axis @ normal)*normal
         u_axis /= np.linalg.norm(u_axis)
@@ -1072,7 +1073,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         if np.min(span) < 1e-4:
             return None
         continuous_proof=None
-        if dense and len(triangles)>300:
+        if measured_mode:
             from .source_ls_surface import fit_measured_heightfield
             ab=np.linspace(0.,1.,9)
             edge_points=[]
@@ -1503,7 +1504,10 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
         chart_edge_keys=set()
         for spec in specs:
             reverse=False
-            if len(spec)==3 and isinstance(spec[2],(bool,np.bool_)):
+            edge_projector=None
+            if len(spec)==4:
+                surf,loops,reverse,edge_projector=spec
+            elif len(spec)==3 and isinstance(spec[2],(bool,np.bool_)):
                 surf,loops,reverse=spec
             elif len(spec)==3:
                 surf,ids,xy=spec
@@ -1525,7 +1529,18 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
                     # Every shared curve uses its exact source line parameter.
                     lambdas=np.linspace(0.,1.,9)
                     p3=a+(b-a)*lambdas[:,None]
-                    uv=u0+(u1-u0)*lambdas[:,None]
+                    if edge_projector is not None:
+                        result=edge_projector(a,b,u0,u1)
+                        if result is None:return fail("source projection proof")
+                        edge_knots,edge_poles=result
+                        if (len(edge_knots)<2 or len(edge_knots)!=len(edge_poles) or
+                                edge_knots[0]!=0. or edge_knots[-1]!=1. or np.any(np.diff(edge_knots)<=0.)):
+                            return fail("invalid source pcurve knots")
+                        lambdas=np.unique(np.r_[lambdas,edge_knots,(edge_knots[:-1]+edge_knots[1:])*.5])
+                        p3=a+(b-a)*lambdas[:,None]
+                        uv=np.column_stack([np.interp(lambdas,edge_knots,edge_poles[:,k]) for k in (0,1)])
+                    else:
+                        uv=u0+(u1-u0)*lambdas[:,None]
                     on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
                     residual=float(np.max(np.linalg.norm(p3-on,axis=1)))
                     if not np.isfinite(residual) or residual+1e-6>tolerance_mm*.9:return fail(("edge residual",residual))
@@ -1538,9 +1553,16 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
                         edges[key]=maker.Edge()
                     edge=edges[key]
                     chart_edge_keys.add(key)
-                    poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*map(float,u0)));poles.SetValue(2,gp_Pnt2d(*map(float,u1)))
-                    knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
-                    mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
+                    if edge_projector is None:
+                        poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*map(float,u0)));poles.SetValue(2,gp_Pnt2d(*map(float,u1)))
+                        knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
+                        mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
+                    else:
+                        count=len(edge_knots)
+                        poles=Array1_gp_Pnt2d(1,count);knots=Array1_double(1,count);mult=Array1_int(1,count)
+                        for j,(fraction,point) in enumerate(zip(edge_knots,edge_poles),1):
+                            poles.SetValue(j,gp_Pnt2d(*map(float,point)))
+                            knots.SetValue(j,float(fraction*length));mult.SetValue(j,2 if j in (1,count) else 1)
                     pc=Geom2d_BSplineCurve(poles,knots,mult,1,False)
                     bb.UpdateEdge(edge,pc,surf,loc,edge_tol)
                     bb.Range(edge,surf,loc,0.,length)

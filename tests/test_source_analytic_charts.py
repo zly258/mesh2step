@@ -36,3 +36,85 @@ def test_closed_annulus_shared_native_surfaces(tmp_path):
     assert q['quality_grade'] in ('A','B')
     assert q['num_solids']==1 and q['free_edges']==0 and q['invalid_faces']==0
     assert abs(q['volume_mm3']-9*np.pi)/(9*np.pi)<.01
+
+
+def test_native_conical_frustum_source_charts_close_after_readback(tmp_path):
+    import numpy as np,trimesh
+    from mesh2step.core.types import PipelineConfig,PrimitiveType
+    from mesh2step.io.mesh_loader import load_and_preprocess
+    from mesh2step.geometry.segmentation import segment_mesh
+    from mesh2step.geometry.fitting import fit_region_primitive
+    from mesh2step.geometry.region_refinement import refine_automatic_regions
+    from mesh2step.reconstructors.source_analytic_charts import build_analytic_charts
+    from mesh2step.export.step_exporter import export_step
+    from mesh2step.export.step_audit import audit_delivery
+    n=160;u=np.linspace(0,2*np.pi,n,endpoint=False)
+    v=np.vstack([np.c_[np.cos(u),np.sin(u),np.zeros(n)],
+                 np.c_[2*np.cos(u),2*np.sin(u),np.full(n,4.)],
+                 [[0,0,0],[0,0,4]]])
+    f=[]
+    for i in range(n):
+        j=(i+1)%n
+        f.extend([(i,j,j+n),(i,j+n,i+n),(2*n,j,i),(2*n+1,i+n,j+n)])
+    m=trimesh.Trimesh(vertices=v,faces=f,process=False);assert m.is_volume
+    src=tmp_path/'frustum.stl';m.export(src)
+    cfg=PipelineConfig(input_unit='mm',rms_threshold_mm=.05)
+    md=load_and_preprocess(src,cfg);rs,*_=segment_mesh(md,cfg)
+    fs={r.region_id:fit_region_primitive(md,r,cfg) for r in rs}
+    rs,fs,*_=refine_automatic_regions(md,rs,fs,cfg)
+    assert any(x.ptype==PrimitiveType.CONE for x in fs.values())
+    result=build_analytic_charts(md,rs,fs,tol=.035,compact=False,return_evidence=True)
+    assert result is not None
+    shape,ev=result;out=tmp_path/'frustum.step';export_step(shape,out)
+    q=audit_delivery(out,md,.05)
+    assert q['quality_grade']=='A' and q['num_solids']==1 and not q['free_edges']
+    assert q['surface_types'].get('GeomAbs_Cone',0)>0
+    assert ev['source_analytic_only'] and ev['faceted_source_triangles']==0
+
+
+def test_cone_normal_support_proof_rejects_real_coarse_chord():
+    from mesh2step.reconstructors.source_analytic_charts import _cone_support_bound
+    import numpy as np
+    o=np.zeros(3);axis=np.array([0.,0.,1.])
+    alpha=np.pi/4
+    # Cone radius is one at z=0. A narrow chord is source-supported;
+    # a half-circle chord crosses far inside the actual cone.
+    def tri(theta):
+        return np.array([[[1.,0.,0.],[np.cos(theta),np.sin(theta),0.],[2.*np.cos(theta),2.*np.sin(theta),1.]]])
+    assert _cone_support_bound(tri(.05),o,axis,1.,alpha,.028)
+    assert not _cone_support_bound(tri(1.9),o,axis,1.,alpha,.028)
+
+
+def test_unique_source_cone_apex_produces_explicit_reference_residual(tmp_path):
+    import numpy as np,trimesh
+    from mesh2step.io.mesh_loader import load_and_preprocess
+    from mesh2step.core.types import PipelineConfig,PrimitiveType
+    from mesh2step.geometry.segmentation import segment_mesh
+    from mesh2step.geometry.fitting import fit_region_primitive
+    from mesh2step.geometry.region_refinement import refine_automatic_regions
+    from mesh2step.reconstructors.source_analytic_charts import build_analytic_charts
+    from mesh2step.export.step_exporter import export_step
+    from mesh2step.export.step_audit import audit_delivery
+    n=160;u=np.linspace(0,2*np.pi,n,endpoint=False)
+    v=np.vstack([np.c_[np.cos(u),np.sin(u),np.ones(n)],np.c_[2*np.cos(u),2*np.sin(u),np.full(n,2.)],[[0,0,0],[0,0,2.]]])
+    f=[]
+    for i in range(n):
+        j=(i+1)%n
+        f.extend([(2*n,j,i),(i,j,j+n),(i,j+n,i+n),(2*n+1,i+n,j+n)])
+    m=trimesh.Trimesh(vertices=v,faces=f,process=False);assert m.is_volume
+    src=tmp_path/'actual_tip.stl';m.export(src)
+    cfg=PipelineConfig(input_unit='mm')
+    md=load_and_preprocess(src,cfg);rs,*_=segment_mesh(md,cfg)
+    fs={r.region_id:fit_region_primitive(md,r,cfg) for r in rs}
+    rs,fs,*_=refine_automatic_regions(md,rs,fs,cfg)
+    assert any(f.ptype==PrimitiveType.CONE for f in fs.values())
+    # The singular actual source vertex cannot be silently relabelled as
+    # a fabricated native tip. Keep source triangles as a marked reference.
+    result=build_analytic_charts(md,rs,fs,.035,compact=False,return_evidence=True,allow_reference_residual=True)
+    assert result is not None
+    shape,ev=result;out=tmp_path/'actual_tip.step';export_step(shape,out)
+    a=audit_delivery(out,md,.05)
+    assert a['is_solid'] and a['num_solids']==1 and a['free_edges']==0
+    assert ev['reference_grade']=='C' and not ev['source_analytic_only']
+    assert ev['source_triangle_coverage']==len(md.faces)
+    assert ev['faceted_source_triangles']==n
