@@ -48,6 +48,8 @@ Five selected synthetic engineering cases preserve the original solid count and 
 
 Additional real public-CAD benchmarks: NIST spectrometer rear plate, 9,204 triangles → 60 native CAD faces (A); derived two-object NIST screwdriver FBX, 36,088 triangles → 90 native faces, both original components independently verified as closed solids (A); the same tool as STL, 11,124 triangles → 66 native faces, both closed (A).
 
+New real-model benchmarks: a dense NIST bellows CAD-derived STL (407,440 triangles) reconstructs to 35 native CAD faces, one closed solid, zero free edges and 0.00201 mm maximum sampled deviation (A). A FreeCAD Library PVC tee now yields a closed 32-face solid (A); a CAD-derived FBX of the community miniature vacuum pump retains all seven independent source parts and 226 native faces (A).
+
 [Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
 
 

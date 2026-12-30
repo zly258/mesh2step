@@ -1774,6 +1774,22 @@ def reconstruct_brep(
 ) -> tuple[TopoDS_Shape, dict]:
     """Build analytic/freeform OCCT faces, optionally strip & re-fillet blends, sew into Solid, and verify."""
     cfg = cfg or PipelineConfig()
+    from .source_ring_revolve import build_ring_revolve
+    ring_recovery = build_ring_revolve(mesh, regions, fits, cfg)
+    if ring_recovery is not None:
+        shape, evidence = ring_recovery
+        if progress_cb is not None:
+            progress_cb(95, "源网格完整回转轮廓已验证，正在评估重建实体几何偏差...")
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+        pre=evidence["pre_export_source_check"]
+        ev=evaluate_brep_deviation(BRepBuilderAPI_Copy(shape,True,False).Shape(),mesh.vertices,cfg.eval_sample_points)
+        rms,maxdev,stats=_unpack_eval_stats(ev)
+        return shape, {"brep_valid":True,"is_solid":True,"volume_mm3":pre["step_volume_mm3"],
+                       "brep_rms_mm":rms,"brep_max_mm":maxdev,"brep_stats":stats,
+                       "eval_mode":"source_ring_meridian","fillets_rebuilt":0,
+                       "source_ring_meridian":evidence,
+                       "warnings":[f"SOURCE_RING_MERIDIAN: {evidence['source_rings']} observed complete source rings, "
+                                   f"{evidence['profile_edges']} measured meridian edges, no inferred material or nominal dimensions."]}
     for region in regions:
         fit=fits[region.region_id]
         if (len(region.face_indices)>max(1000,int(cfg.max_speculative_region_faces))

@@ -298,6 +298,8 @@ def convert_mesh_to_step(
         if promoted:
             delivery = verified_promotion or audit_delivery(output_step, mesh, cfg.rms_threshold_mm)
     delivery["closed_shell_promoted"] = promoted
+    if brep_info.get("source_ring_meridian"):
+        delivery["source_ring_meridian"] = brep_info["source_ring_meridian"]
     candidate_rejections=recognized_features.get("cylinder_candidate_rejections",[])
     if candidate_rejections:delivery["cylinder_candidate_rejections"]=candidate_rejections
     if conflicts:delivery["source_resolution_conflicts"]=conflicts

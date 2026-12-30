@@ -1004,3 +1004,42 @@ All five source occurrences were independently checked at their original placeme
 Previous NIST scanner assembly regression on the final candidate retained 98 native faces, all five valid closed solids, zero free/invalid edges and exactly the same 0.010255 mm worst sampled deviation (B).
 
 All other measured references and prior failed cases remain in the machine-readable report. A/B are not asserted for open surfaces, invalid topology, unrecovered source geometry, or exact triangle fallbacks.
+
+## Phase 6: complete measured ring profiles, medium-density intersecting bores, and conservative native reference repair / 第六阶段
+
+本阶段新增真实 NIST 工业基准以及 FreeCAD Library 社区公开机械、管道和装配数据。原始 STEP 仅用于生成独立网格输入及转换后对照，不参与网格识别。相同波纹管的不同密度是压力复验，不作为不同物理零件统计。所有 A/B 严格保留独立回读、双向几何采样、体积、闭合及原件身份验收；C/F 不计成功。
+
+**主要修复：** ① 完整同轴源环通过精确 meridian 图、所有原始三角面覆盖及双向验证后整体回转，保留真实圆锥/圆柱/平面；失败的 13,004 面片波纹管 → 35 CAD 面 A，同一源 CAD 的 82,160 和 407,440 三角面也通过。② 中密度（5,000–10,000 三角面）允许已证实完整圆环支持的相交圆柱源分区，PVC 三通由 C1106 原生/参考面、0 实体、715 自由边 → A32 原生面、1闭合、0自由边。③ 对真实连杆源支持曲面，允许仅恢复唯一对应原生支持的不可网格化修剪面，分组保留方向冲突面而不删除，C107 面的自由边从 1507 减至 443，仍未闭合。
+
+[Phase 6 机器可读实测数据、版本固定来源、许可证、作者归属、原始 CAD 对照和每件身份验证](validation/phase_0063_results.json)
+
+| Source / 数据 | Triangles | Native faces | Solids | Free edges | Grade | Max sampled mm | Seconds | Evidence |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| [NIST 光谱仪波纹管 / bellows initial](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bellow_lower.hh.sat.stp) | 13,004 | 13,004 | 1 | 0 | C | 0.000000 | 47.23 | [actual comparison](validation/images/phase6_bellows_before.jpg) |
+| [NIST 光谱仪波纹管 / bellows recovered](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bellow_lower.hh.sat.stp) | 13,004 | 35 | 1 | 0 | A | 0.002009 | 2.26 | [actual comparison](validation/images/phase6_bellows_recovered.jpg) |
+| [NIST 同一波纹管，82,160 三角面](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bellow_lower.hh.sat.stp) | 82,160 | 35 | 1 | 0 | A | 0.002009 | 3.78 | [actual comparison](validation/images/phase6_bellows_dense_82160.jpg) |
+| [NIST 同一波纹管，407,440 三角面首次 F](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bellow_lower.hh.sat.stp) | 407,440 | 801 | 0 | 1709 | F | 0.144091 | 18.09 | [source only](validation/images/phase6_bellows_407440_failed.jpg) |
+| [NIST 同一波纹管，407,440 三角面恢复](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bellow_lower.hh.sat.stp) | 407,440 | 35 | 1 | 0 | A | 0.002009 | 11.15 | [actual comparison](validation/images/phase6_bellows_407440_recovered.jpg) |
+| [NIST 轴承支柱 / bearing post](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/bearing_post_56_front.hh.sat.stp) | 6,356 | 21 | 1 | 0 | A | 0.000751 | 1.28 | [actual comparison](validation/images/phase6_bearing_post.jpg) |
+| [NIST 电机套筒 / motor sleeve](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/motor_sleeve.hh.sat.stp) | 852 | 10 | 1 | 0 | A | 0.005892 | 0.53 | [actual comparison](validation/images/phase6_motor_sleeve.jpg) |
+| [NIST 光谱仪连杆 / linkage arm partial topology](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp) | 10,942 | 107 | 0 | 443 | C | 0.019569 | 18.47 | [actual comparison](validation/images/phase6_linkage_reference.jpg) |
+| [FreeCAD Library DN15 FIG130 / threaded tee](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/DN15_FIG_130.step) | 2,548 | 7 | 1 | 0 | A | 0.004938 | 6.87 | [actual comparison](validation/images/phase6_freecad_dn15.jpg) |
+| [FreeCAD Library PVC Tee 32mm initial](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%20Tee%2032mm.step) | 6,768 | 1,106 | 0 | 715 | C | 0.004996 | 59.66 | [actual comparison](validation/images/phase6_freecad_pvc_tee_before.jpg) |
+| [FreeCAD Library PVC Tee 32mm recovered](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%20Tee%2032mm.step) | 6,768 | 32 | 1 | 0 | A | 0.004996 | 5.18 | [actual comparison](validation/images/phase6_freecad_pvc_tee_recovered.jpg) |
+| [FreeCAD Library 微型真空泵 / vacuum pump](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electrical%20Parts/Motors/Vacuum%20Pump/Mini%20vacuum%20pump.step) | 27,978 | 226 | 7 | 0 | A | 0.008131 | 31.09 | [actual comparison](validation/images/phase6_freecad_vacuum_pump.jpg) |
+
+**Source attribution / 来源归属：** NIST Engineering Design Models（公开公制 CAD 基准）；FreeCAD Library 社区资产 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)：PVC Tee 32mm — Javier Castellanos（[原始贡献](https://github.com/FreeCAD/FreeCAD-library/commit/13d7ff5be0d68af9acbdd6ab93b6c0ab223f6bb6)）；DN15 FIG130 — Tarzanete（[原始贡献](https://github.com/FreeCAD/FreeCAD-library/commit/4e7648b4dc613df58a0a437cc8255fa7b6d2884a)）；微型真空泵 — Charles Fox 上传的 OpenScout 公共零件（[贡献记录](https://github.com/FreeCAD/FreeCAD-library/commit/6ca91d1dc7aeedc40d40b4d37e65163b332941db)，原模型作者在 STEP 元数据中未另行标识）。后续组织或维护贡献记录见结构化来源。所有示例均注明派生的网格/FBX 和修改内容，非厂商目录认证。
+
+![NIST 光谱仪波纹管 / bellows recovered, source and actual STEP](validation/images/phase6_bellows_recovered.jpg)
+
+![NIST 同一波纹管，407,440 三角面恢复, source and actual STEP](validation/images/phase6_bellows_407440_recovered.jpg)
+
+![NIST 光谱仪连杆 / linkage arm partial topology, source and actual STEP](validation/images/phase6_linkage_reference.jpg)
+
+![FreeCAD Library PVC Tee 32mm recovered, source and actual STEP](validation/images/phase6_freecad_pvc_tee_recovered.jpg)
+
+![FreeCAD Library 微型真空泵 / vacuum pump, source and actual STEP](validation/images/phase6_freecad_vacuum_pump.jpg)
+
+失败诊断：407,440 三角面的首次候选因原先过低的源环数量上限退出，最终产生 F 诊断输出（不作为可用模型展示）；调整有限环数上限至 512、保持全部源环覆盖和独立实体核验而非放宽误差。连杆更宽松的缝合导致一个原生圆柱修剪面不可三角化，拒绝；恢复唯一匹配原生面且独立回读后才保留 C 参考，仍需进一步闭合。
+
+最终候选真实回归：NIST scanner 116,742 三角面装配仍为 B，98 原生面、5/5 有效闭合实体、零自由边与无效面，采样最大偏差保持 0.010255 mm。

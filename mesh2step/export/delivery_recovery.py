@@ -78,77 +78,99 @@ def try_precision_partial_sew(output_step, mesh, cfg, delivery):
             or delivery.get("surface_types",{}).get("GeomAbs_BSplineSurface")
             or not fidelity(delivery)):
         return None
-    precision=min(.001,tol*.02)
-    if precision<=1e-6:return None
-    def faces(s):
-        e=TopExp_Explorer(s,TopAbs_FACE);r=[]
-        while e.More():r.append(as_face(e.Current()));e.Next()
-        return r
-    try:
-        original=faces(read_step_shape(output_step))
-        if len(original)!=count:return None
-        sw=BRepBuilderAPI_Sewing(precision)
-        sw.SetMinTolerance(min(precision/20,1e-4));sw.SetMaxTolerance(precision)
-        for f in original:sw.Add(BRepBuilderAPI_Copy(f,True,False).Shape())
-        sw.Perform();sew=sw.SewedShape()
-        if not BRepCheck_Analyzer(sew).IsValid():
-            fixer=ShapeFix_Shape(sew);fixer.SetPrecision(precision)
-            fixer.SetMinTolerance(min(precision/20,1e-4));fixer.SetMaxTolerance(precision)
-            fixer.Perform();sew=fixer.Shape();BRepLib.SameParameter_s(sew,precision,True)
-        new=faces(sew)
-        if len(new)!=count:return None
-        native=BRepCheck_Analyzer(sew)
-        invalid=[i for i,f in enumerate(new) if not native.IsValid(f)]
-        if len(invalid)>3:return None
-        if invalid:
-            used=set()
-            from OCP.Bnd import Bnd_Box
-            from OCP.BRepBndLib import BRepBndLib
-            from OCP.BRepGProp import BRepGProp
-            from OCP.GProp import GProp_GProps
-            from ..core.occ_compat import bbox_bounds
-            # Only measure original faces of the matching native surface
-            # type; no redundant BRepCheck on every face of a known-valid
-            # original STEP. The complete candidate is still audited.
-            cache={}
-            types=[BRepAdaptor_Surface(g).GetType() for g in original]
-            def metrics(f):
-                box=Bnd_Box();BRepBndLib.AddOptimal_s(f,box,False,False)
-                p=GProp_GProps();BRepGProp.SurfaceProperties_s(f,p)
-                return np.asarray(bbox_bounds(box)),float(p.Mass())
-            for i in invalid:
-                f=new[i];bounds,area=metrics(f);kind=BRepAdaptor_Surface(f).GetType();opts=[]
-                for j,g in enumerate(original):
-                    if j in used or types[j]!=kind:continue
-                    if j not in cache:cache[j]=metrics(g)
-                    other_bounds,other_area=cache[j]
-                    box=float(np.max(np.abs(other_bounds-bounds)))
-                    if box<10*precision and abs(other_area-area)<.01*other_area:
-                        opts.append(j)
-                if len(opts)!=1:return None
-                j=opts[0];used.add(j);new[i]=original[j]
-            bb=BRep_Builder();comp=TopoDS_Compound();bb.MakeCompound(comp)
-            for patch in _pack_connected_reference_patches(new):bb.Add(comp,patch)
-            sew=comp
-        a=audit_shape(sew)
-        if (not a["brep_valid"] or a["num_faces"]!=count or a["nonmanifold_edges"]
-                or a["free_edges"]>=delivery["free_edges"] or a["surface_types"]!=delivery["surface_types"]):
+    # A larger sewing allowance may collapse legitimate tiny trim faces
+    # which were present and valid before sewing. A tighter, bounded
+    # alternative is allowed only after the normal pass fails independent
+    # native readback. Never enlarge the source geometry tolerance.
+    def try_at_precision(precision):
+        def faces(s):
+            e=TopExp_Explorer(s,TopAbs_FACE);r=[]
+            while e.More():r.append(as_face(e.Current()));e.Next()
+            return r
+        try:
+            original=faces(read_step_shape(output_step))
+            if len(original)!=count:return None
+            sw=BRepBuilderAPI_Sewing(precision)
+            sw.SetMinTolerance(min(precision/20,1e-4));sw.SetMaxTolerance(precision)
+            for f in original:sw.Add(BRepBuilderAPI_Copy(f,True,False).Shape())
+            sw.Perform();sew=sw.SewedShape()
+            if not BRepCheck_Analyzer(sew).IsValid():
+                fixer=ShapeFix_Shape(sew);fixer.SetPrecision(precision)
+                fixer.SetMinTolerance(min(precision/20,1e-4));fixer.SetMaxTolerance(precision)
+                fixer.Perform();sew=fixer.Shape();BRepLib.SameParameter_s(sew,precision,True)
+            new=faces(sew)
+            if len(new)!=count:return None
+            native=BRepCheck_Analyzer(sew)
+            invalid=[i for i,f in enumerate(new) if not native.IsValid(f)]
+            if len(invalid)>3:return None
+            if invalid:
+                used=set()
+                from OCP.Bnd import Bnd_Box
+                from OCP.BRepBndLib import BRepBndLib
+                from OCP.BRepGProp import BRepGProp
+                from OCP.GProp import GProp_GProps
+                from ..core.occ_compat import bbox_bounds
+                # Only measure original faces of the matching native surface
+                # type; no redundant BRepCheck on every face of a known-valid
+                # original STEP. The complete candidate is still audited.
+                cache={}
+                types=[BRepAdaptor_Surface(g).GetType() for g in original]
+                def metrics(f):
+                    box=Bnd_Box();BRepBndLib.AddOptimal_s(f,box,False,False)
+                    p=GProp_GProps();BRepGProp.SurfaceProperties_s(f,p)
+                    return np.asarray(bbox_bounds(box)),float(p.Mass())
+                for i in invalid:
+                    f=new[i];bounds,area=metrics(f);kind=BRepAdaptor_Surface(f).GetType();opts=[]
+                    for j,g in enumerate(original):
+                        if j in used or types[j]!=kind:continue
+                        if j not in cache:cache[j]=metrics(g)
+                        other_bounds,other_area=cache[j]
+                        box=float(np.max(np.abs(other_bounds-bounds)))
+                        if box<10*precision and abs(other_area-area)<.01*other_area:
+                            opts.append(j)
+                    if len(opts)!=1:return None
+                    j=opts[0];used.add(j);new[i]=original[j]
+                bb=BRep_Builder();comp=TopoDS_Compound();bb.MakeCompound(comp)
+                for patch in _pack_connected_reference_patches(new):bb.Add(comp,patch)
+                sew=comp
+            a=audit_shape(sew)
+            if (not a["brep_valid"] or a["num_faces"]!=count or a["nonmanifold_edges"]
+                    or a["free_edges"]>=delivery["free_edges"] or a["surface_types"]!=delivery["surface_types"]):
+                return None
+            with tempfile.TemporaryDirectory(dir=Path(output_step).parent) as tmp:
+                path=Path(tmp)/"precision_reference.step"
+                export_step(sew,path,use_xde=False,step_schema=cfg.step_schema)
+                q=audit_delivery(path,mesh,tol)
+                restored_evidence={}
+                if (q.get("brep_valid") and q.get("num_faces")==count
+                        and not q.get("nonmanifold_edges") and q.get("free_edges",float("inf"))<delivery["free_edges"]
+                        and q.get("surface_types")==delivery["surface_types"]
+                        and any("tessellation missing a face" in reason for reason in q.get("quality_reasons",[]))):
+                    from .reference_face_repair import recover_missing_native_faces
+                    repaired=recover_missing_native_faces(path,original,precision)
+                    if repaired is not None:
+                        restored,evidence=repaired
+                        path=Path(tmp)/"precision_restored_reference.step"
+                        export_step(restored,path,use_xde=False,step_schema=cfg.step_schema)
+                        q=audit_delivery(path,mesh,tol)
+                        restored_evidence=evidence
+                if (q.get("brep_valid") and q.get("num_faces")==count and not q.get("nonmanifold_edges")
+                        and q.get("surface_types")==delivery["surface_types"]
+                        and q.get("free_edges",float("inf"))<delivery["free_edges"]
+                        and fidelity(q)):
+                    os.replace(path,output_step)
+                    q["precision_partial_sew"]={"precision_mm":precision,"restored_original_faces":len(invalid),
+                        "initial_free_edges":delivery["free_edges"],"final_free_edges":q["free_edges"],
+                        "initial_quality_grade":delivery["quality_grade"],**restored_evidence}
+                    return q
+        except Exception:
             return None
-        with tempfile.TemporaryDirectory(dir=Path(output_step).parent) as tmp:
-            path=Path(tmp)/"precision_reference.step"
-            export_step(sew,path,use_xde=False,step_schema=cfg.step_schema)
-            q=audit_delivery(path,mesh,tol)
-            if (q.get("brep_valid") and q.get("num_faces")==count and not q.get("nonmanifold_edges")
-                    and q.get("surface_types")==delivery["surface_types"]
-                    and q.get("free_edges",float("inf"))<delivery["free_edges"]
-                    and fidelity(q)):
-                os.replace(path,output_step)
-                q["precision_partial_sew"]={"precision_mm":precision,"restored_original_faces":len(invalid),
-                    "initial_free_edges":delivery["free_edges"],"final_free_edges":q["free_edges"],
-                    "initial_quality_grade":delivery["quality_grade"]}
-                return q
-    except Exception:
         return None
+
+    for precision in dict.fromkeys((min(.001,tol*.02),min(.0001,tol*.002))):
+        if precision<=1e-6:continue
+        result=try_at_precision(precision)
+        if result is not None:return result
     return None
 
 

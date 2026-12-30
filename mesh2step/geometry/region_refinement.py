@@ -493,7 +493,7 @@ def _recover_ring_supported_cylinders(mesh,regions,fits,cfg):
     from .revolution_profile import _region
     from .fitting import _fit_circle_2d_kasa,_orthonormal_basis
     from .complex_topology import _connected_components_in_subset
-    if len(mesh.faces)<10000:return regions,fits
+    if len(mesh.faces)<5000:return regions,fits
     tol=min(1e-4,float(cfg.rms_threshold_mm)*.002)
     rm={r.region_id:r for r in regions}
     bad={r.region_id for r in regions if len(r.face_indices)>=100

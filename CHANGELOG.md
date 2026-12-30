@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rebuild complete measured annular meridian profiles as source-verified native revolutions, including dense 407,440-triangle bellows (35 faces, closed A). Recover measured circular intersections in medium-density meshes (real PVC tee C to A). Preserve uniquely matched unmeshed native analytic trims after precision sewing, without deleting conflicting faces or falsely promoting open references.
+
 - Preserve strictly positive source sliver triangles when deleting them would open an originally closed component; retain normal cleanup for open inputs and true degenerates. Real CAD-derived NIST two-object screwdriver FBX improves from C to A without filling holes or changing source placement.
 - Recover complete fragmented blind-hole source side bands using exact loop membership and source-supported periodic B-splines; reuse an adjacent verified planar wire only when its complete original source loop uniquely matches. Split large genuinely planar strips hidden by dense cylindrical blends, and preserve independently verified native trims as open C references when closure fails.
 

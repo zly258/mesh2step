@@ -5,8 +5,8 @@ from mesh2step.core.types import MeshData,PipelineConfig,PrimitiveFit,PrimitiveT
 from mesh2step.geometry.revolution_profile import _region
 from mesh2step.geometry.region_refinement import _recover_ring_supported_cylinders
 
-def _fixture():
-    n,h=96,35
+def _fixture(h=35):
+    n=96
     vertices=[];faces=[];side_ids=[];caps=[]
     for center in (np.array([0.,0.,0.]),np.array([5.,0.,0.])):
         start=len(vertices);theta=np.arange(n)*2*np.pi/n
@@ -122,3 +122,15 @@ def test_dense_anchor_recovers_ill_conditioned_curved_fragment_not_cap():
     assert len(recovered.face_indices)==len(cyl.face_indices)
     assert new[cap_fragment.region_id].ptype==PrimitiveType.PLANE
     assert np.array_equal(np.sort(np.concatenate([r.face_indices for r in refined])),np.arange(len(mesh.faces)))
+
+def test_medium_density_complete_rings_are_not_excluded_by_mesh_count():
+    # A 6.5k-triangle source has the same precise, complete circular
+    # witnesses as a highly tessellated one. Density alone must not
+    # suppress the exact cylinder partition.
+    m,r,f=_fixture(h=16)
+    assert 5000<=len(m.faces)<10000
+    out,fit=_recover_ring_supported_cylinders(m,r,f,PipelineConfig())
+    curves=[(reg,fit[reg.region_id]) for reg in out if fit[reg.region_id].ptype==PrimitiveType.CYLINDER]
+    assert len(curves)==2
+    assert all(g.params.get("source_end_ring_supported") and g.max_error<1e-7 for _,g in curves)
+    assert np.array_equal(np.sort(np.concatenate([a.face_indices for a in out])),np.arange(len(m.faces)))
