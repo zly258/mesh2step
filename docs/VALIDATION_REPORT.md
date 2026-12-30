@@ -1300,3 +1300,65 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 [上一阶段实际同样例对比图：festo_body09](validation/images/phase13_festo_body09.jpg)。本次独立重新读回数值见 JSON。
 
 [上一阶段实际同样例对比图：festo_body05](validation/images/phase13_festo_body05.jpg)。本次独立重新读回数值见 JSON。
+
+
+## Phase 15: complete real robot reruns and reference regression repair / 第十五阶段
+
+[24 个源文件、实际 CLI 回读、失败、SHA256 和回归记录](validation/phase_0118_results.json)
+
+历史 24 个真实公开 ROS-Industrial STL 在已发布的阶段 13（candidate 106）完整复测完成：**2 A、0 B、21 C、1 F**；15 个实际回读为闭合有效实体且零自由边/无效面，但 C 闭合面片参考不能计为 A/B。D500 link2 实际 240 秒超时，F。下面的旧图均明确标作以前的实际结果；变化的形状使用本轮实际回读图或修复后的真实图，失败则显示源网格，不生成虚假 STEP 图。
+
+| Source | Source triangles | Grade | STEP faces | Solids | Free edges | 最大采样 mm | 秒 | 图 |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| abb_irb120_wrist | 898 | C → C | 71 | 0 | 0 | 0.068174 | 40.15 | [本轮实际图](validation/images/phase15_abb_irb120_wrist.jpg) |
+| abb_irb6700_piston | 1,244 | C → C | 726 | 1 | 0 | 0.000020 | 52.61 | [本轮实际图](validation/images/phase15_abb_irb6700_piston.jpg) |
+| motoman_gp12_wrist | 1,124 | A → A | 14 | 1 | 0 | 0.049260 | 3.91 | [先前真实图，非本次截图](validation/images/motoman_gp12_wrist.jpg) |
+| abb_irb4400_base | 692 | C → C | 376 | 1 | 0 | 0.000001 | 25.57 | [先前真实图，非本次截图](validation/images/abb_irb4400_base.jpg) |
+| motoman_gp110_base | 1,222 | C → C | 1133 | 0 | 1324 | 0.044941 | 19.82 | [先前真实图，非本次截图](validation/images/motoman_gp110_base.jpg) |
+| abb_irb6700_cylinder | 2,266 | C → C | 2266 | 1 | 0 | 0.000000 | 157.32 | [先前真实图，非本次截图](validation/images/abb_irb6700_cylinder.jpg) |
+| abb_crb15000_link1 | 5,068 | C → C | 3342 | 0 | 1100 | 0.150852 | 65.63 | [本轮实际图](validation/images/phase15_abb_crb15000_link1.jpg) |
+| motoman_ar2010_base | 3,497 | C → C | 2281 | 0 | 2077 | 0.066707 | 86.94 | [本轮实际图](validation/images/phase15_motoman_ar2010_base.jpg) |
+| abb_irb1600_base | 1,472 | C → C | 705 | 0 | 1466 | 0.014297 | 32.65 | [先前真实图，非本次截图](validation/images/abb_irb1600_base.jpg) |
+| abb_irb4400_link5 | 824 | C → C | 257 | 1 | 0 | 0.011338 | 49.17 | [先前真实图，非本次截图](validation/images/phase12_irb4400.jpg) |
+| abb_irb52_wrist | 1,752 | A → A | 105 | 1 | 0 | 0.042654 | 40.82 | [先前真实图，非本次截图](validation/images/abb_irb52_wrist.jpg) |
+| abb_irb6650s_base | 2,232 | C → C | 1088 | 1 | 0 | 0.078797 | 42.51 | [本轮实际图](validation/images/phase15_abb_irb6650s_base.jpg) |
+| abb_irb6640_wrist | 10,000 | C → C | 10000 | 0 | 0 | 0.000000 | 112.40 | [先前真实图，非本次截图](validation/images/abb_irb6640_wrist.jpg) |
+| abb_irb2600_wrist | 4,410 | C → C | 3572 | 1 | 0 | 0.000000 | 182.11 | [先前真实图，非本次截图](validation/images/abb_irb2600_wrist.jpg) |
+| motoman_gp8_wrist | 636 | C → C | 415 | 1 | 0 | 0.008636 | 105.49 | [先前真实图，非本次截图](validation/images/phase12_gp8.jpg) |
+| abb_irb7600_piston | 1,930 | C → C | 1876 | 2 | 0 | 0.000000 | 167.19 | [本轮实际图](validation/images/phase15_abb_irb7600_piston.jpg) |
+| motoman_ar2010_wrist | 1,558 | C → C | 758 | 1 | 0 | 0.017322 | 148.57 | [本轮实际图](validation/images/phase15_motoman_ar2010_wrist.jpg) |
+| motoman_gp110_wrist | 4,736 | C → C | 3254 | 1 | 0 | 0.000000 | 91.91 | [先前真实图，非本次截图](validation/images/motoman_gp110_wrist.jpg) |
+| motoman_gp180_wrist | 4,004 | C → C | 2021 | 0 | 2893 | 0.067966 | 113.81 | [本轮实际图](validation/images/phase15_motoman_gp180_wrist.jpg) |
+| motoman_gp200r_wrist | 2,850 | C → C | 1979 | 0 | 2289 | 0.068168 | 113.67 | [修复后实际图](validation/images/phase15_gp200r_recovered.jpg) |
+| motoman_sda10f_wrist | 1,074 | C → C | 224 | 2 | 0 | 0.084344 | 15.11 | [本轮实际图](validation/images/phase15_motoman_sda10f_wrist.jpg) |
+| motoman_gp50_wrist | 1,188 | C → C | 435 | 1 | 0 | 0.062885 | 109.10 | [本轮实际图](validation/images/phase15_motoman_gp50_wrist.jpg) |
+| motoman_gp12_base | 9,230 | C → C | 9230 | 1 | 0 | 0.000000 | 102.00 | [先前真实图，非本次截图](validation/images/motoman_gp12_base.jpg) |
+| motoman_d500_link2 | 4,936 | C → F | — | — | — | — | 240.09 | [本轮实际图](validation/images/phase15_motoman_d500_link2.jpg) |
+
+**本次修复（candidate 118）：** GP200R 腕部在阶段13的实际重新测试从原闭合参考退化为 C1979 面、0 实体、2,289 自由边，最大采样差 0.068168 mm。当前只对原源明确为单独正向闭合体、以三角面为主且未达到严格几何误差门槛的开口参考，允许采用完整、经实际独立读回验证的精确源参考作为替换选项。结果 **C2850 面、1 实体、0 自由边、0 无效面、双向采样差约 1.19×10⁻¹¹ mm**，该源三角完全保留，不冒充解析曲面或 A/B。开放源仍不自动闭合。
+
+全量 358 passed、1 skipped，66 modules；10 个真实控制对象中的九个 A/B 保持等级，GP8 仍 C。源文件为固定版本公开 ROS 工业机器人 STL，m→mm；每个来源及许可见结构化结果文件。不将不同并发负载的绝对耗时作为速度基准。
+
+![Actual GP200R source and restored reference STEP](validation/images/phase15_gp200r_recovered.jpg)
+
+![abb_irb120_wrist actual source and STEP](validation/images/phase15_abb_irb120_wrist.jpg)
+
+![abb_irb6700_piston actual source and STEP](validation/images/phase15_abb_irb6700_piston.jpg)
+
+![abb_crb15000_link1 actual source and STEP](validation/images/phase15_abb_crb15000_link1.jpg)
+
+![motoman_ar2010_base actual source and STEP](validation/images/phase15_motoman_ar2010_base.jpg)
+
+![abb_irb6650s_base actual source and STEP](validation/images/phase15_abb_irb6650s_base.jpg)
+
+![abb_irb7600_piston actual source and STEP](validation/images/phase15_abb_irb7600_piston.jpg)
+
+![motoman_ar2010_wrist actual source and STEP](validation/images/phase15_motoman_ar2010_wrist.jpg)
+
+![motoman_gp180_wrist actual source and STEP](validation/images/phase15_motoman_gp180_wrist.jpg)
+
+![motoman_sda10f_wrist actual source and STEP](validation/images/phase15_motoman_sda10f_wrist.jpg)
+
+![motoman_gp50_wrist actual source and STEP](validation/images/phase15_motoman_gp50_wrist.jpg)
+
+![motoman_d500_link2 actual source only; failed](validation/images/phase15_motoman_d500_link2.jpg)

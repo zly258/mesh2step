@@ -1203,3 +1203,46 @@ def test_persistent_missing_native_face_is_never_verified(tmp_path,monkeypatch):
     a=audit_delivery(p,source,.05)
     assert a["quality_grade"] not in ("A","B")
     assert "deviation" not in a and len(calls)==3
+
+
+def test_mostly_faceted_open_mixed_reference_prefers_verified_closed_source(tmp_path):
+    """A few spline faces do not excuse a predominantly triangular open
+    output that fails the strict source bound. An exact closed C reference
+    is preferred; no native recovery or source repair is claimed."""
+    from mesh2step.core.types import PipelineConfig
+    from mesh2step.io.mesh_loader import load_and_preprocess
+    from mesh2step.export.delivery_recovery import recover_source_reference,gross_source_mismatch
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon,BRepBuilderAPI_NurbsConvert
+    source=tmp_path/"source.stl"
+    trimesh.creation.box(extents=[3,4,5]).subdivide().subdivide().export(source)
+    cfg=PipelineConfig(input_unit="mm")
+    mesh=load_and_preprocess(source,cfg)
+    builder=BRep_Builder();compound=TopoDS_Compound();builder.MakeCompound(compound)
+    minx=float(mesh.vertices[:,0].min());changed=False
+    for i,tri in enumerate(mesh.faces):
+        poly=BRepBuilderAPI_MakePolygon()
+        vertices=mesh.vertices[tri].copy()
+        if not changed and np.allclose(vertices[:,0],minx):
+            vertices[:,0]-=.06
+            changed=True
+        for v in vertices:poly.Add(gp_Pnt(*map(float,v)))
+        poly.Close()
+        face=BRepBuilderAPI_MakeFace(poly.Wire()).Face()
+        if i==1:face=BRepBuilderAPI_NurbsConvert(face,True).Shape()
+        builder.Add(compound,face)
+    assert changed
+    path=tmp_path/"mixed_open.step"
+    export_step(compound,path,use_xde=False)
+    initial=audit_delivery(path,mesh,cfg.rms_threshold_mm)
+    assert initial["brep_valid"] and not initial["is_solid"]
+    assert initial["surface_types"].get("GeomAbs_BSplineSurface",0)>0
+    assert initial["triangular_planar_faces"]/initial["num_faces"]>.9
+    assert initial["deviation"]["bbox_max_difference_mm"]>.05
+    assert not gross_source_mismatch(initial,.05)
+    out=recover_source_reference(path,mesh,cfg,initial,[])
+    assert out["source_reference_closed_alternative"]
+    assert out["exact_faceted_reference_solid"] and out["quality_grade"]=="C"
+    assert out["is_solid"] and not out["free_edges"] and not out["invalid_faces"]
+    assert out["num_faces"]==len(mesh.faces)
+    assert out["deviation"]["volume_relative_difference"]<1e-6
+    assert audit_step(path)["is_solid"]

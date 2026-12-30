@@ -392,8 +392,17 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
         and delivery.get("free_edges",0)>0
         and delivery.get("num_faces",0)>8
         and delivery.get("triangular_planar_faces",0)/delivery["num_faces"]>.8
-        and not delivery.get("surface_types",{}).get("GeomAbs_BSplineSurface")
-        and not delivery.get("surface_types",{}).get("GeomAbs_BezierSurface")
+        and (not delivery.get("surface_types",{}).get("GeomAbs_BSplineSurface")
+             and not delivery.get("surface_types",{}).get("GeomAbs_BezierSurface")
+             # A very heavily faceted open result can contain a few
+             # fitted splines yet fail even the original strict geometry
+             # gate. Prefer a verified exact closed C reference in that
+             # case, not a geometrically wrong open collection of facets.
+             or (delivery.get("triangular_planar_faces",0)/delivery["num_faces"]>.9
+                 and (d.get("bbox_max_difference_mm",float("inf"))>cfg.rms_threshold_mm
+                      or max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+                          +d.get("brep_tessellation_deflection_mm",float("inf"))+
+                          d.get("source_topology_conformance_allowance_mm",0.)>cfg.rms_threshold_mm)))
         and d.get("source_watertight") is True
         and d.get("source_connected_components")==1 and d.get("source_volume_mm3") is not None
         and len(mesh.faces)<=5000
