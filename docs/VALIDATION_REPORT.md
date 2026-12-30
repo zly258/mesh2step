@@ -961,3 +961,46 @@ All five source occurrences were independently checked at their original placeme
 ![motoman_gp50_wrist actual retest](validation/images/motoman_gp50_wrist_retest_0046.jpg)
 
 ![motoman_ar2010_wrist actual retest](validation/images/motoman_ar2010_wrist_retest_0046.jpg)
+
+
+## Phase 5: topology-preserving cleanup, source-supported blind bores and mixed planar blends / 第五阶段
+
+**回归：55 个测试模块，315 项全部通过。** Final candidate regression: all 55 test modules / 315 tests passed on Linux with OCP 8; Windows packaging remains unverified.
+
+**新增三次实际 A 级转换验收（两种真实 CAD 来源，其中同一工具的 STL/FBX 分开测试），仍有参考级和失败案例。** 原始网格与 STEP 对照为实际文件重新绘制；本节按实际试验留档，不与前期 58 项历史记录重复计算成功率。源 CAD 派生 STL/FBX 明确区分，原始 CAD 只用于网格生成及转换后的独立验证，不参与逆向识别。0.05 mm 双向采样、体积、闭合与部件核验门槛未放宽；不是连续 Hausdorff 或制造认证。
+
+- **真实微小三角面清理错误**：整件螺丝刀源 CAD 派生 FBX 中，48 三角面的刀杆原本确实闭合，两个面积约 8.70e-11 mm² 的正面积源三角面被固定清理阈值误删后变开口。只在源边关联原本闭合、删面会破坏闭合时保留正面积细片；真实零面积面仍清理。不猜测、不补孔。原生 STEP 90 面、2/2 原始部件各自 A、零自由边，整体最大采样误差 0.004999 mm。原始 CAD 后验逐件最大差 0.002910 mm。同一螺丝刀的整体 STL 原本 C65 面、一个实体和开放壳；本阶段保留源细片后，11,124 个三角面 → 66 原生面，2/2 正向闭合源件逐件验证、零自由边，最大采样偏差 0.00748 mm，13.59 秒（A）。STL 本身没有对象层级，不宣称恢复不存在的层级信息。
+- **碎片盲孔侧壁**：按源拓扑完整端环和实际相邻面合并被分裂的孔壁，测量源网格射线生成紧凑周期 B 样条而非猜测圆柱；验证严格源局部几何。满足完整环匹配及真实平面支持时复用原生曲边，保留原有其他孔，禁止重叠源三角合并。GP8 仍 C，不能作为完整解析转换成功。
+- **平面与密集圆角混合**：光谱仪连杆两处大平面（每处仅两个三角面）被大量小圆角三角面误导成圆柱，原先真实偏差达 0.313 mm。按面积和严格共面关联拆回真实平面并重拟合相邻圆角；原生修剪经实际 STEP 回读后才保留参考。最终 107 个原生面，最大双向采样误差 0.01957 mm，无无效面；仍有 1507 自由边，未闭合，因此仍为 C。之前错误候选和完整精确面片兜底均记录在下表。
+- **GP50**：当前环境相同源码基线和候选均为 C435 面、同一采样最大偏差 0.062885 mm；历史第四阶段 384 面的运行结果保留，不把本阶段约束外的计时差异宣传为优化。通过孔分支未做有害全局曲面收紧。
+
+[机器可读实测数据、来源、哈希、逐件及原始 CAD 对比](validation/phase_0058_results.json)
+
+| Source / 数据 | Triangles | Native faces | Solids | Free edges | Grade | Max sampled mm | Seconds | Evidence |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| [NIST 光谱仪后板 / rear plate](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/rear_plate_36.hh.sat.stp) | 9,204 | 60 | 1 | 0 | A | 0.000237 | 1.82 | [actual comparison](validation/images/phase5_nist_rear_plate.jpg) |
+| [NIST 一字螺丝刀 / screwdriver FBX](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp) | 36,088 | 90 | 2 | 0 | A | 0.004999 | 18.31 | [actual comparison](validation/images/phase5_nist_screwdriver_fbx.jpg) |
+| [NIST 光谱仪连杆 / linkage arm initial fallback](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp) | 10,942 | 10,942 | 1 | 0 | C | 0.000000 | 44.90 | [actual comparison](validation/images/phase5_nist_linkage_arm_exact.jpg) |
+| [NIST 光谱仪连杆 / linkage arm native reference](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp) | 10,942 | 107 | 0 | 1507 | C | 0.019569 | 10.42 | [actual comparison](validation/images/phase5_nist_linkage_arm_native.jpg) |
+| [NIST 一字螺丝刀 / screwdriver STL](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp) | 11,124 (11,122 retained) | 65 | 1 | 0 | C | 0.007006 | 49.38 | [actual comparison](validation/images/phase5_nist_screwdriver_stl.jpg) |
+| [NIST 一字螺丝刀 / screwdriver STL recovered](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp) | 11,124 | 66 | 2 | 0 | A | 0.007478 | 13.59 | [actual comparison](validation/images/phase5_nist_screwdriver_stl_recovered.jpg) |
+| [abb_irb4400_support/meshes/irb4400l_30_243/visual/link_3.stl](https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_3.stl) | 2,860 | 2,304 | 3 | 0 | C | 0.026504 | 45.49 | [actual comparison](validation/images/phase5_006-038.jpg) |
+| [abb_irb4400_support/meshes/irb4400l_30_243/visual/link_4.stl](https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_4.stl) | 1,542 | 623 | 3 | 0 | C | 0.024514 | 106.26 | [actual comparison](validation/images/phase5_006-039.jpg) |
+| [abb_irb6700_support/meshes/irb6700/visual/link_5.stl](https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/link_5.stl) | 3,008 | 1,761 | 0 | 2817 | C | 0.077055 | 42.06 | [actual comparison](validation/images/phase5_006-070.jpg) |
+| [abb_irb7600_support/meshes/irb7600/visual/link_6.stl](https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/meshes/irb7600/visual/link_6.stl) | 2,322 | 576 | 1 | 0 | C | 0.006541 | 13.75 | [actual comparison](validation/images/phase5_006-085.jpg) |
+| [Yaskawa GP8 腕部 / wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_6_t.stl) | 636 | 330 | 1 | 0 | C | 0.058613 | 45.17 | [actual comparison](validation/images/phase5_gp8_wrist.jpg) |
+| [Yaskawa GP50 腕部 / wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/meshes/gp50/visual/link_6_t.stl) | 1,188 | 435 | 1 | 0 | C | 0.062885 | 75.15 | [actual comparison](validation/images/phase5_gp50_wrist.jpg) |
+
+![NIST 光谱仪后板 / rear plate, source mesh and actual native STEP](validation/images/phase5_nist_rear_plate.jpg)
+
+![NIST 一字螺丝刀 / screwdriver FBX, source mesh and actual native STEP](validation/images/phase5_nist_screwdriver_fbx.jpg)
+
+![Yaskawa GP8 腕部 / wrist, source mesh and actual native STEP](validation/images/phase5_gp8_wrist.jpg)
+
+![NIST 光谱仪连杆 / linkage arm native reference, source mesh and actual native STEP](validation/images/phase5_nist_linkage_arm_native.jpg)
+
+![NIST 一字螺丝刀 / screwdriver STL recovered, real STL and recovered STEP](validation/images/phase5_nist_screwdriver_stl_recovered.jpg)
+
+Previous NIST scanner assembly regression on the final candidate retained 98 native faces, all five valid closed solids, zero free/invalid edges and exactly the same 0.010255 mm worst sampled deviation (B).
+
+All other measured references and prior failed cases remain in the machine-readable report. A/B are not asserted for open surfaces, invalid topology, unrecovered source geometry, or exact triangle fallbacks.

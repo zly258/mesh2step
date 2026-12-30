@@ -46,6 +46,8 @@ Five selected synthetic engineering cases preserve the original solid count and 
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>
 
+Additional real public-CAD benchmarks: NIST spectrometer rear plate, 9,204 triangles → 60 native CAD faces (A); derived two-object NIST screwdriver FBX, 36,088 triangles → 90 native faces, both original components independently verified as closed solids (A); the same tool as STL, 11,124 triangles → 66 native faces, both closed (A).
+
 [Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
 
 

@@ -1,0 +1,1193 @@
+{
+  "scope": "Phase 5 real-source cases and retests. Candidate provenance retained; A/B are independent sampled closed-solid recovery, C/F not success. No source models distributed.",
+  "cases": [
+    {
+      "name": "nist_rear_plate",
+      "title": "NIST 光谱仪后板 / rear plate",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/rear_plate_36.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "fe2d2202219d4162841fe12af38eb5020b0e9137946ae29d2c3ab59fe7946701",
+      "source_triangles": 9204,
+      "step_sha256": "6f0a8ad5cd02860a904fc61f1a38942d95fd602126ccfa002767eb4936cecf5a",
+      "trial": "new real source, candidate 0051",
+      "grade": "A",
+      "num_faces": 60,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 32,
+        "GeomAbs_Cylinder": 28
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 879,
+          "rms_mm": 2.8050708219115884e-05,
+          "p95_mm": 7.730655716376754e-05,
+          "p99_mm": 0.00012118496898930932,
+          "max_mm": 0.00016549168216396543
+        },
+        "step_to_mesh": {
+          "samples": 939,
+          "rms_mm": 3.762532189155718e-05,
+          "p95_mm": 7.955336237312763e-05,
+          "p99_mm": 0.00019394725761255851,
+          "max_mm": 0.00023687977449167685
+        },
+        "native_face_witness_count": 60,
+        "source_spatial_triangle_witness_count": 361,
+        "step_spatial_triangle_witness_count": 361,
+        "bbox_max_difference_mm": 1.0000024808221042e-07,
+        "source_watertight": true,
+        "source_volume_mm3": 3.6440041599694175,
+        "volume_relative_difference": 6.748960926202082e-05,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [],
+      "elapsed_sec": 1.8203096920001371,
+      "image": "images/phase5_nist_rear_plate.jpg",
+      "notes": "CAD-derived STL, exact original CAD used only for independent post-conversion comparison.",
+      "source_cad_sha256": "0dd76b77d130f5742e5fd22ea3e69418fe197f95669d84cbe45763ae7cb77375",
+      "original_cad_comparison": {
+        "source_cad_faces": 80,
+        "reconstructed_cad_faces": 60,
+        "source_cad_solid_count": 1,
+        "reconstructed_solids": 1,
+        "original_cad_to_reconstructed_max_mm": 4.836044817518588e-05,
+        "reconstructed_to_original_cad_max_mm": 5.166842372903752e-05,
+        "relative_volume_difference": 5.777503157884779e-08,
+        "max_bbox_difference_mm": 1.7247899952721468e-07,
+        "deflection_mm": 0.001,
+        "original_cad_used_only_for_post_conversion_verification": true
+      }
+    },
+    {
+      "name": "nist_screwdriver_fbx",
+      "title": "NIST 一字螺丝刀 / screwdriver FBX",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "a0b63880983faed62887ad92e5ec5deac2612f1f329918ce0a15ad62e7dc35de",
+      "source_triangles": 36088,
+      "step_sha256": "99e5bdb8bfc9fbc8003dad55d30a0edf6e7d70fa6bc6c32ed7a3c3f59059f537",
+      "trial": "topology-aware cleanup regression, candidate 0054",
+      "grade": "A",
+      "num_faces": 90,
+      "num_solids": 2,
+      "valid_solids": 2,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 77,
+        "GeomAbs_Cylinder": 12,
+        "GeomAbs_Torus": 1
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 719,
+          "rms_mm": 0.0019268737393453536,
+          "p95_mm": 0.004758130091940326,
+          "p99_mm": 0.004995990176036584,
+          "max_mm": 0.004998678301351022
+        },
+        "step_to_mesh": {
+          "samples": 801,
+          "rms_mm": 0.000969001485995908,
+          "p95_mm": 0.002686127997511072,
+          "p99_mm": 0.003182014750140815,
+          "max_mm": 0.0035735953231266736
+        },
+        "native_face_witness_count": 90,
+        "source_spatial_triangle_witness_count": 201,
+        "step_spatial_triangle_witness_count": 193,
+        "bbox_max_difference_mm": 0.0013669865273886472,
+        "source_watertight": true,
+        "source_volume_mm3": 48988.232123838185,
+        "volume_relative_difference": 4.675543283997898e-05,
+        "source_connected_components": 2
+      },
+      "quality_reasons": [],
+      "elapsed_sec": 18.307981993000112,
+      "image": "images/phase5_nist_screwdriver_fbx.jpg",
+      "notes": "CAD-derived FBX from two actual source solids; not manufacturer FBX. 48-triangle shaft formerly lost two strictly positive slivers; both prototype grades now A. Full original positions verified.",
+      "source_solid_identity": {
+        "matched_components": 2,
+        "components": [
+          {
+            "source_component": 0,
+            "step_solid": 0,
+            "max_sampled_deviation_mm": 0.003119691153851863,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 441,
+            "step_to_mesh_samples": 440,
+            "volume_relative_difference": 4.98874277271974e-05
+          },
+          {
+            "source_component": 1,
+            "step_solid": 1,
+            "max_sampled_deviation_mm": 7.444012124825058e-06,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 202,
+            "step_to_mesh_samples": 238,
+            "volume_relative_difference": 6.693771333183617e-07
+          }
+        ],
+        "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+      },
+      "fbx_occurrence_audit": {
+        "expected": 2,
+        "actual": 2,
+        "verified": true,
+        "matches": [
+          {
+            "path": [
+              "ScrewdriverAssembly",
+              "Part_1",
+              "Geometry_1000_2001_0"
+            ],
+            "bbox_max_error_mm": 0.0013669865273886472,
+            "mesh_to_step_max_mm": 0.003119691153851863,
+            "step_to_mesh_max_mm": 0.0029542273240371945,
+            "tessellation_deflection_mm": 0.005,
+            "native_face_witness_count": 75,
+            "num_faces": 75,
+            "num_solids": 1,
+            "valid_solids": 1,
+            "free_edges": 0,
+            "invalid_faces": 0,
+            "source_is_volume": true,
+            "source_volume_mm3": 45953.41032689929,
+            "step_volume_mm3": 45955.70282433579,
+            "volume_relative_difference": 4.98874277271974e-05,
+            "verified": true
+          },
+          {
+            "path": [
+              "ScrewdriverAssembly",
+              "Part_2",
+              "Geometry_1001_2002_0"
+            ],
+            "bbox_max_error_mm": 8.199663170671556e-11,
+            "mesh_to_step_max_mm": 7.444012124825058e-06,
+            "step_to_mesh_max_mm": 4.9191239441735305e-06,
+            "tessellation_deflection_mm": 0.005,
+            "native_face_witness_count": 15,
+            "num_faces": 15,
+            "num_solids": 1,
+            "valid_solids": 1,
+            "free_edges": 0,
+            "invalid_faces": 0,
+            "source_is_volume": true,
+            "source_volume_mm3": 3034.821796939721,
+            "step_volume_mm3": 3034.8197654994065,
+            "volume_relative_difference": 6.693771333183617e-07,
+            "verified": true
+          }
+        ],
+        "errors": []
+      },
+      "source_cad_sha256": "86f3f31a9c3265cad19c158760ae12bcb4153ce9f17d5dc2a48a0dc19fbfe043",
+      "source_occurrence_manifest": {
+        "note": "Derived FBX, not vendor FBX; exact source CAD solid geometries preserved as separate source bodies; no geometry invented. Original public file is a flat assembly, synthetic grouping/names only.",
+        "original_sha256": "86f3f31a9c3265cad19c158760ae12bcb4153ce9f17d5dc2a48a0dc19fbfe043",
+        "derived_sha256": "a0b63880983faed62887ad92e5ec5deac2612f1f329918ce0a15ad62e7dc35de",
+        "parts": [
+          {
+            "part": 1,
+            "triangles": 36040,
+            "bounding_box_mm": [
+              -15.000000092614599,
+              -75.0000001,
+              -14.569178673608514,
+              15.000000092614599,
+              1e-07,
+              14.569178673608514
+            ],
+            "world_translation_mm": [
+              -14.998634601425612,
+              -75.0,
+              -14.5691785736085
+            ]
+          },
+          {
+            "part": 2,
+            "triangles": 48,
+            "bounding_box_mm": [
+              -3.5355393298191404,
+              -205.000314491882,
+              -3.5355393298191404,
+              3.5355393298191404,
+              -75.0001150580056,
+              3.5355393298191404
+            ],
+            "world_translation_mm": [
+              -3.53553932981914,
+              -205.000314491882,
+              -3.53553932981914
+            ]
+          }
+        ]
+      },
+      "original_cad_comparison": {
+        "method": "independent original CAD comparison after reconstruction; native tessellation .001 mm",
+        "parts": [
+          {
+            "source_faces": 54,
+            "step_faces": 75,
+            "cad_to_step_max_mm": 0.0026118252352308187,
+            "step_to_cad_max_mm": 0.0029093406660279787,
+            "volume_relative_difference": 7.852915882713812e-06,
+            "bbox_difference_mm": 1.495338402435209e-06
+          },
+          {
+            "source_faces": 17,
+            "step_faces": 15,
+            "cad_to_step_max_mm": 7.444012124813213e-06,
+            "step_to_cad_max_mm": 5.408696245349171e-06,
+            "volume_relative_difference": 6.676042261002232e-07,
+            "bbox_difference_mm": 8.199663170671556e-11
+          }
+        ]
+      },
+      "before": {
+        "grade": "C",
+        "num_faces": 90,
+        "prototype_grades": [
+          "A",
+          "C"
+        ],
+        "source_triangles_by_prototype": [
+          36040,
+          46
+        ]
+      },
+      "final_candidate_retest": {
+        "grade": "A",
+        "num_faces": 90,
+        "num_solids": 2,
+        "free_edges": 0,
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 719,
+            "rms_mm": 0.0019268737393453536,
+            "p95_mm": 0.004758130091940326,
+            "p99_mm": 0.004995990176036584,
+            "max_mm": 0.004998678301351022
+          },
+          "step_to_mesh": {
+            "samples": 801,
+            "rms_mm": 0.000969001485995908,
+            "p95_mm": 0.002686127997511072,
+            "p99_mm": 0.003182014750140815,
+            "max_mm": 0.0035735953231266736
+          },
+          "native_face_witness_count": 90,
+          "source_spatial_triangle_witness_count": 201,
+          "step_spatial_triangle_witness_count": 193,
+          "bbox_max_difference_mm": 0.0013669865273886472,
+          "source_watertight": true,
+          "source_volume_mm3": 48988.232123838185,
+          "volume_relative_difference": 4.675543283997898e-05,
+          "source_connected_components": 2
+        },
+        "elapsed_sec": 29.177868422000074,
+        "step_sha256": "e2577bf13c15fb9fa538a79764b2e8e2ea18eda5f33b2594d860d108c880c31e"
+      }
+    },
+    {
+      "name": "nist_linkage_arm_exact",
+      "title": "NIST 光谱仪连杆 / linkage arm initial fallback",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "0e8a73f6bd22ea5bef0b1333b37f06a645bb04acf541f44d7b0342531d27a984",
+      "source_triangles": 10942,
+      "step_sha256": "d73fd60254541440874905c1d0e73aae69e062f953969fb5ca09fcdf936424b0",
+      "trial": "initial failure, exact source reference",
+      "grade": "C",
+      "num_faces": 10942,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 10942
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 954,
+          "rms_mm": 2.42235349776236e-13,
+          "p95_mm": 4.595213098923523e-13,
+          "p99_mm": 5.013174355797022e-13,
+          "max_mm": 6.583372403457489e-13
+        },
+        "step_to_mesh": {
+          "samples": 954,
+          "rms_mm": 2.620775317391042e-13,
+          "p95_mm": 4.595213098923523e-13,
+          "p99_mm": 5.71841161178028e-13,
+          "max_mm": 6.903867759845112e-13
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 436,
+        "step_spatial_triangle_witness_count": 436,
+        "bbox_max_difference_mm": 1.0889067425523535e-12,
+        "source_watertight": true,
+        "source_volume_mm3": 11.3491100634606,
+        "volume_relative_difference": 3.470036937635896e-13,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "predominantly triangular planar facets; not reconstructed analytic geometry",
+        "source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "elapsed_sec": 44.9049492879999,
+      "image": "images/phase5_nist_linkage_arm_exact.jpg",
+      "notes": "Analytic candidate failed independent topology/source audit; exact facets not CAD recovery.",
+      "initial_invalid_readback": {
+        "readable": true,
+        "brep_valid": false,
+        "is_solid": false,
+        "num_faces": 101,
+        "num_edges": 2127,
+        "num_solids": 0,
+        "valid_solids": 0,
+        "num_shells": 101,
+        "loose_faces": 101,
+        "faces_outside_solids": 101,
+        "standalone_faces": 0,
+        "invalid_faces": 3,
+        "free_edges": 2106,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 0.0,
+        "surface_area_mm2": 81.81267186798746,
+        "bbox_mm": [
+          -1.0436209554024312,
+          -3.1249946163730002,
+          -4.436985678284896,
+          1.044619571836957,
+          -2.125,
+          9.374962906686
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 64,
+          "GeomAbs_Cylinder": 37
+        },
+        "triangular_planar_faces": 3,
+        "quality_grade": "F",
+        "quality_reasons": [
+          "not a fully valid closed solid or solid assembly",
+          "source geometric deviation not verified"
+        ]
+      },
+      "source_cad_sha256": "64de6c3cc536459b86c2dda0f44cdece4ac999d51e0cd70d274d11a47843089b"
+    },
+    {
+      "name": "nist_linkage_arm_native",
+      "title": "NIST 光谱仪连杆 / linkage arm native reference",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_linkage_arm_6a_scaled_unpositioned_front.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "0e8a73f6bd22ea5bef0b1333b37f06a645bb04acf541f44d7b0342531d27a984",
+      "source_triangles": 10942,
+      "step_sha256": "d4325a5a002d23b192ce4b34d1395260b92b3602baa27d96f03117a4415d0785",
+      "trial": "candidate 0058",
+      "grade": "C",
+      "num_faces": 107,
+      "num_solids": 0,
+      "valid_solids": 0,
+      "free_edges": 1507,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 68,
+        "GeomAbs_Cylinder": 39
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 954,
+          "rms_mm": 0.0018527053600035023,
+          "p95_mm": 0.00036986801792751167,
+          "p99_mm": 0.013553205063054007,
+          "max_mm": 0.01956907917703976
+        },
+        "step_to_mesh": {
+          "samples": 1047,
+          "rms_mm": 0.0011422833691238938,
+          "p95_mm": 0.00036993202347025407,
+          "p99_mm": 0.002311553278471379,
+          "max_mm": 0.016454089701176403
+        },
+        "native_face_witness_count": 107,
+        "source_spatial_triangle_witness_count": 436,
+        "step_spatial_triangle_witness_count": 422,
+        "bbox_max_difference_mm": 8.130292659558336e-06,
+        "source_watertight": true,
+        "source_volume_mm3": 11.3491100634606,
+        "volume_relative_difference": 1.0,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "not a fully valid closed solid or solid assembly",
+        "source volume unavailable or differs by more than 1%",
+        "multi-component identity has not been verified"
+      ],
+      "elapsed_sec": 10.41514417999997,
+      "image": "images/phase5_nist_linkage_arm_native.jpg",
+      "notes": "107 native plane/cylinder patches; no material solid, 1507 free edges. Geometric sampling gate met; still C.",
+      "source_cad_sha256": "64de6c3cc536459b86c2dda0f44cdece4ac999d51e0cd70d274d11a47843089b"
+    },
+    {
+      "name": "nist_screwdriver_stl",
+      "title": "NIST 一字螺丝刀 / screwdriver STL",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "9ba220dfaabda7682972a5fc3c22c06e5066cf7025344abf7421d62ab81905c2",
+      "source_triangles": 11124,
+      "step_sha256": "c1b46906ef6e983760b0b771d54a90b557a3a13ac6106a1e130f4d42f5811dc0",
+      "trial": "initial STL test",
+      "grade": "C",
+      "num_faces": 65,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 52,
+        "GeomAbs_Cylinder": 12,
+        "GeomAbs_Torus": 1
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 717,
+          "rms_mm": 0.0013543148942176046,
+          "p95_mm": 0.0031879990601893157,
+          "p99_mm": 0.004238841931300743,
+          "max_mm": 0.007006493302959196
+        },
+        "step_to_mesh": {
+          "samples": 776,
+          "rms_mm": 0.0015697673572176805,
+          "p95_mm": 0.003691311971808872,
+          "p99_mm": 0.0049464218368674255,
+          "max_mm": 0.0066695907148412465
+        },
+        "native_face_witness_count": 65,
+        "source_spatial_triangle_witness_count": 199,
+        "step_spatial_triangle_witness_count": 193,
+        "bbox_max_difference_mm": 0.0049784047165086776,
+        "source_watertight": false,
+        "source_volume_mm3": null,
+        "volume_relative_difference": null,
+        "source_connected_components": 2
+      },
+      "quality_reasons": [
+        "not a fully valid closed solid or solid assembly",
+        "source is not a closed oriented volume",
+        "source volume unavailable or differs by more than 1%",
+        "multi-component identity has not been verified"
+      ],
+      "elapsed_sec": 49.38499133000005,
+      "image": "images/phase5_nist_screwdriver_stl.jpg",
+      "notes": "Raw STL 11,124 triangles; old fixed threshold removed two positive-area triangles, 11,122 remained. No explicit object hierarchy; normalized source became open and result was reference-grade.",
+      "source_cad_sha256": "86f3f31a9c3265cad19c158760ae12bcb4153ce9f17d5dc2a48a0dc19fbfe043",
+      "triangles_after_old_cleanup": 11122
+    },
+    {
+      "name": "nist_screwdriver_stl_recovered",
+      "title": "NIST 一字螺丝刀 / screwdriver STL recovered",
+      "source_url": "https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_flathead_screwdriver.hh.sat.stp",
+      "source_license": "NIST public-domain repository",
+      "source_unit": "mm",
+      "source_sha256": "9ba220dfaabda7682972a5fc3c22c06e5066cf7025344abf7421d62ab81905c2",
+      "source_triangles": 11124,
+      "step_sha256": "2aeef8860bc54a7012a96b7a07e135715a3e023117c96f92e49974bdc1b133aa",
+      "trial": "final candidate 0058",
+      "grade": "A",
+      "num_faces": 66,
+      "num_solids": 2,
+      "valid_solids": 2,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 53,
+        "GeomAbs_Cylinder": 12,
+        "GeomAbs_Torus": 1
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 719,
+          "rms_mm": 0.0013064769323181652,
+          "p95_mm": 0.003146800377753293,
+          "p99_mm": 0.0039546338659380955,
+          "max_mm": 0.007000601776712411
+        },
+        "step_to_mesh": {
+          "samples": 777,
+          "rms_mm": 0.0014805430779803786,
+          "p95_mm": 0.0034540619635912454,
+          "p99_mm": 0.0048291122719863015,
+          "max_mm": 0.007478322379852775
+        },
+        "native_face_witness_count": 66,
+        "source_spatial_triangle_witness_count": 201,
+        "step_spatial_triangle_witness_count": 193,
+        "bbox_max_difference_mm": 0.0049784047165086776,
+        "source_watertight": true,
+        "source_volume_mm3": 48982.915070869734,
+        "volume_relative_difference": 0.00016634465716968335,
+        "source_connected_components": 2
+      },
+      "quality_reasons": [],
+      "elapsed_sec": 13.589586274999874,
+      "image": "images/phase5_nist_screwdriver_stl_recovered.jpg",
+      "notes": "Both genuine positive closed STL source components retained after topology-preserving sliver cleanup; independently verified two closed native solids. STL has no object hierarchy; only source topology/position/volume identity claimed.",
+      "source_cad_sha256": "86f3f31a9c3265cad19c158760ae12bcb4153ce9f17d5dc2a48a0dc19fbfe043",
+      "source_solid_identity": {
+        "matched_components": 2,
+        "components": [
+          {
+            "source_component": 0,
+            "step_solid": 0,
+            "max_sampled_deviation_mm": 0.005195404453649565,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 441,
+            "step_to_mesh_samples": 440,
+            "volume_relative_difference": 0.00017737613274537345
+          },
+          {
+            "source_component": 1,
+            "step_solid": 1,
+            "max_sampled_deviation_mm": 7.505398677389093e-06,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 202,
+            "step_to_mesh_samples": 238,
+            "volume_relative_difference": 6.751157129698093e-07
+          }
+        ],
+        "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+      }
+    },
+    {
+      "name": "006-038",
+      "title": "abb_irb4400_support/meshes/irb4400l_30_243/visual/link_3.stl",
+      "source_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_3.stl",
+      "source_license": "Apache-2.0",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "db3429f096767d91557bb2dbd1780fd51861ddc6605e8fc398b5c25d80eed14f",
+      "source_triangles": 2860,
+      "step_sha256": "2b7acb3a42924823b84a7165e303da7938124d534dead59f4199c8bc5bf7b4ee",
+      "trial": "additional manufacturer source, candidate 0049",
+      "grade": "C",
+      "num_faces": 2304,
+      "num_solids": 3,
+      "valid_solids": 3,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 2304
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 933,
+          "rms_mm": 0.0017550056075117816,
+          "p95_mm": 6.101666272682014e-08,
+          "p99_mm": 0.008249218643183617,
+          "max_mm": 0.02650403939129992
+        },
+        "step_to_mesh": {
+          "samples": 935,
+          "rms_mm": 0.0014639136784483282,
+          "p95_mm": 7.869973695439698e-11,
+          "p99_mm": 0.0027005954976464888,
+          "max_mm": 0.02640474081854154
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 417,
+        "step_spatial_triangle_witness_count": 417,
+        "bbox_max_difference_mm": 1.0518874660192523e-10,
+        "source_watertight": true,
+        "source_volume_mm3": 31407553.334286187,
+        "volume_relative_difference": 4.3030634395338187e-07,
+        "source_connected_components": 3
+      },
+      "quality_reasons": [
+        "predominantly triangular planar facets; not reconstructed analytic geometry",
+        "one or more assembly source regions use reference facets"
+      ],
+      "elapsed_sec": 45.48774233499989,
+      "image": "images/phase5_006-038.jpg",
+      "notes": "Real visual mesh, not manufacturing-grade original CAD; reference-only result.",
+      "source_solid_identity": {
+        "matched_components": 3,
+        "components": [
+          {
+            "source_component": 0,
+            "step_solid": 0,
+            "max_sampled_deviation_mm": 1.1237460499305405e-10,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 434,
+            "step_to_mesh_samples": 433,
+            "volume_relative_difference": 3.39930854890349e-13
+          },
+          {
+            "source_component": 1,
+            "step_solid": 1,
+            "max_sampled_deviation_mm": 0.043550334118345815,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 446,
+            "step_to_mesh_samples": 434,
+            "volume_relative_difference": 6.450569825257591e-05
+          },
+          {
+            "source_component": 2,
+            "step_solid": 2,
+            "max_sampled_deviation_mm": 0.04363015188020919,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 441,
+            "step_to_mesh_samples": 455,
+            "volume_relative_difference": 4.235789346070756e-06
+          }
+        ],
+        "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+      }
+    },
+    {
+      "name": "006-039",
+      "title": "abb_irb4400_support/meshes/irb4400l_30_243/visual/link_4.stl",
+      "source_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_4.stl",
+      "source_license": "Apache-2.0",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "a8a7e189df9d5cafa0fb4e594e5216df3e89e67cac8726af5da886fe46db8b4d",
+      "source_triangles": 1542,
+      "step_sha256": "383d04fa6a47924075678eb6ae08005c87c2e9b835f273b30f79f4786009e0e0",
+      "trial": "additional manufacturer source, candidate 0049",
+      "grade": "C",
+      "num_faces": 623,
+      "num_solids": 3,
+      "valid_solids": 3,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 623
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 833,
+          "rms_mm": 0.0011761501756235848,
+          "p95_mm": 2.8852386451042964e-10,
+          "p99_mm": 0.0022717886195927454,
+          "max_mm": 0.024514161680128047
+        },
+        "step_to_mesh": {
+          "samples": 839,
+          "rms_mm": 0.0008832140264681075,
+          "p95_mm": 3.177742094644467e-10,
+          "p99_mm": 0.002324027197117389,
+          "max_mm": 0.017687653903957375
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 318,
+        "step_spatial_triangle_witness_count": 321,
+        "bbox_max_difference_mm": 0.00015691699172748486,
+        "source_watertight": true,
+        "source_volume_mm3": 22124232.347390268,
+        "volume_relative_difference": 1.1104497490335951e-07,
+        "source_connected_components": 3
+      },
+      "quality_reasons": [
+        "one or more assembly source regions use reference facets"
+      ],
+      "elapsed_sec": 106.26008644700005,
+      "image": "images/phase5_006-039.jpg",
+      "notes": "Real visual mesh, not manufacturing-grade original CAD; reference-only result.",
+      "source_solid_identity": {
+        "matched_components": 3,
+        "components": [
+          {
+            "source_component": 0,
+            "step_solid": 0,
+            "max_sampled_deviation_mm": 1.4802704767067107e-07,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 423,
+            "step_to_mesh_samples": 425,
+            "volume_relative_difference": 5.67127811449925e-11
+          },
+          {
+            "source_component": 1,
+            "step_solid": 2,
+            "max_sampled_deviation_mm": 0.02446706371248318,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 464,
+            "step_to_mesh_samples": 460,
+            "volume_relative_difference": 0.00010267432627692732
+          },
+          {
+            "source_component": 2,
+            "step_solid": 1,
+            "max_sampled_deviation_mm": 0.024514161680128047,
+            "tessellation_deflection_mm": 0.005,
+            "mesh_to_step_samples": 446,
+            "step_to_mesh_samples": 459,
+            "volume_relative_difference": 4.108420214703253e-05
+          }
+        ],
+        "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+      }
+    },
+    {
+      "name": "006-070",
+      "title": "abb_irb6700_support/meshes/irb6700/visual/link_5.stl",
+      "source_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/link_5.stl",
+      "source_license": "Apache-2.0",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "e84754f411bfb2219a2df94b392c59bd4bbc671ed90a524cbc89cde85fc12360",
+      "source_triangles": 3008,
+      "step_sha256": "133fdd22c99951287d8cc720a20260f17a562b303601f47e77ea483d0bb83f42",
+      "trial": "additional manufacturer source, candidate 0049",
+      "grade": "C",
+      "num_faces": 1761,
+      "num_solids": 0,
+      "valid_solids": 0,
+      "free_edges": 2817,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 1753,
+        "GeomAbs_BSplineSurface": 1,
+        "GeomAbs_Cylinder": 6,
+        "GeomAbs_Cone": 1
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 975,
+          "rms_mm": 0.002234234842229884,
+          "p95_mm": 1.2230753974562293e-05,
+          "p99_mm": 0.0031447073006607316,
+          "max_mm": 0.050584641633846496
+        },
+        "step_to_mesh": {
+          "samples": 956,
+          "rms_mm": 0.0033868927177658635,
+          "p95_mm": 1.9312301187625334e-05,
+          "p99_mm": 0.004079445584315838,
+          "max_mm": 0.07705474437336401
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 458,
+        "step_spatial_triangle_witness_count": 438,
+        "bbox_max_difference_mm": 0.00011013178388452616,
+        "source_watertight": false,
+        "source_volume_mm3": null,
+        "volume_relative_difference": null,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "not a fully valid closed solid or solid assembly",
+        "predominantly triangular planar facets; not reconstructed analytic geometry",
+        "source is not a closed oriented volume",
+        "sampled bidirectional deviation exceeds tolerance",
+        "source volume unavailable or differs by more than 1%",
+        "multi-component identity has not been verified",
+        "source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "elapsed_sec": 42.06374466300008,
+      "image": "images/phase5_006-070.jpg",
+      "notes": "Real visual mesh, not manufacturing-grade original CAD; reference-only result."
+    },
+    {
+      "name": "006-085",
+      "title": "abb_irb7600_support/meshes/irb7600/visual/link_6.stl",
+      "source_url": "https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/meshes/irb7600/visual/link_6.stl",
+      "source_license": "Apache-2.0",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "c674328ae58af7920a9e3b28cd7708236b5b90ede0bb8e4bd82dc79509474c13",
+      "source_triangles": 2322,
+      "step_sha256": "caddd9b9fd38687fa10b131294f26952a309f9c7929f159133f15255433c7a0e",
+      "trial": "additional manufacturer source, candidate 0049",
+      "grade": "C",
+      "num_faces": 576,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 576
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 1054,
+          "rms_mm": 0.00027084368346222317,
+          "p95_mm": 2.6098850638291705e-05,
+          "p99_mm": 0.0012877022443860391,
+          "max_mm": 0.0037860596648642626
+        },
+        "step_to_mesh": {
+          "samples": 1038,
+          "rms_mm": 0.00031107176209800753,
+          "p95_mm": 3.884412760661472e-05,
+          "p99_mm": 0.0012875374149013007,
+          "max_mm": 0.0065410362374723075
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 537,
+        "step_spatial_triangle_witness_count": 521,
+        "bbox_max_difference_mm": 3.1895889719635306e-05,
+        "source_watertight": true,
+        "source_volume_mm3": 1412615.3740711017,
+        "volume_relative_difference": 5.1407898743898315e-08,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "elapsed_sec": 13.746509628000013,
+      "image": "images/phase5_006-085.jpg",
+      "notes": "Real visual mesh, not manufacturing-grade original CAD; reference-only result."
+    },
+    {
+      "name": "gp8_wrist",
+      "title": "Yaskawa GP8 腕部 / wrist",
+      "source_url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_6_t.stl",
+      "source_license": "BSD-3-Clause",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "96b447d0b63871ef6a3a77521e49a54e577b59c7ec59cadf6966e58260fbd0dc",
+      "source_triangles": 636,
+      "step_sha256": "97b904b26501921638c97c92cda5e02129ffd1f3300c154e6cb5c416943385c4",
+      "trial": "candidate 0055, scoped blind-hole annuli",
+      "grade": "C",
+      "num_faces": 330,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 324,
+        "GeomAbs_BSplineSurface": 6
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 1151,
+          "rms_mm": 0.008279788955738252,
+          "p95_mm": 0.017578658681850913,
+          "p99_mm": 0.03755300548858063,
+          "max_mm": 0.05861300703799319
+        },
+        "step_to_mesh": {
+          "samples": 1132,
+          "rms_mm": 0.007053410168688494,
+          "p95_mm": 0.016204565972451502,
+          "p99_mm": 0.028403823776411125,
+          "max_mm": 0.05339891726297896
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 636,
+        "step_spatial_triangle_witness_count": 614,
+        "bbox_max_difference_mm": 5.1226231590817406e-05,
+        "source_watertight": true,
+        "source_volume_mm3": 25077.330582718674,
+        "volume_relative_difference": 0.0016914569128946508,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "predominantly triangular planar facets; not reconstructed analytic geometry",
+        "sampled bidirectional deviation exceeds tolerance",
+        "source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "elapsed_sec": 45.172841929000015,
+      "image": "images/phase5_gp8_wrist.jpg",
+      "notes": "Four fragmented blind-hole side source regions recovered through complete loop sets, 6 native B-splines. Closed but C: neither 0.05 mm maximum nor faceted-region acceptance satisfied.",
+      "prior_published": {
+        "grade": "C",
+        "num_faces": 389,
+        "bspline_surfaces": 2,
+        "max_mm": 0.065176
+      },
+      "final_candidate_retest": {
+        "grade": "C",
+        "num_faces": 330,
+        "num_solids": 1,
+        "free_edges": 0,
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1151,
+            "rms_mm": 0.008279788955738252,
+            "p95_mm": 0.017578658681850913,
+            "p99_mm": 0.03755300548858063,
+            "max_mm": 0.05861300703799319
+          },
+          "step_to_mesh": {
+            "samples": 1132,
+            "rms_mm": 0.007053410168688494,
+            "p95_mm": 0.016204565972451502,
+            "p99_mm": 0.028403823776411125,
+            "max_mm": 0.05339891726297896
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 636,
+          "step_spatial_triangle_witness_count": 614,
+          "bbox_max_difference_mm": 5.1226231590817406e-05,
+          "source_watertight": true,
+          "source_volume_mm3": 25077.330582718674,
+          "volume_relative_difference": 0.0016914569128946508,
+          "source_connected_components": 1
+        },
+        "elapsed_sec": 49.11331692099998,
+        "step_sha256": "a81031dcaf9ab33326e080c96c4fa347b0e636e6e91d1c6e5759506db2cfaa74"
+      }
+    },
+    {
+      "name": "gp50_wrist",
+      "title": "Yaskawa GP50 腕部 / wrist",
+      "source_url": "https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/meshes/gp50/visual/link_6_t.stl",
+      "source_license": "BSD-3-Clause",
+      "source_unit": "m (normalized to mm)",
+      "source_sha256": "dc841aa7fdad89f43587e2ad6e6ad49cc0cd3ca0c7068cee1a29b30feee472e3",
+      "source_triangles": 1188,
+      "step_sha256": "a749c8c509f9103aa19551c5ac7c58966cc760b04492b72fb74f32abb0de45a0",
+      "trial": "candidate 0055, same-environment baseline",
+      "grade": "C",
+      "num_faces": 435,
+      "num_solids": 1,
+      "valid_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "native_surface_types": {
+        "GeomAbs_Plane": 430,
+        "GeomAbs_BSplineSurface": 5
+      },
+      "deviation": {
+        "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+        "reference": "provided normalized mesh",
+        "brep_tessellation_deflection_mm": 0.01,
+        "mesh_to_step": {
+          "samples": 1111,
+          "rms_mm": 0.008648515400521927,
+          "p95_mm": 0.017453361018592926,
+          "p99_mm": 0.048046456945235426,
+          "max_mm": 0.06288484858333042
+        },
+        "step_to_mesh": {
+          "samples": 1222,
+          "rms_mm": 0.009698104732303743,
+          "p95_mm": 0.02210326875576281,
+          "p99_mm": 0.04115964693033213,
+          "max_mm": 0.05390138618437138
+        },
+        "native_face_witness_count": 0,
+        "source_spatial_triangle_witness_count": 594,
+        "step_spatial_triangle_witness_count": 704,
+        "bbox_max_difference_mm": 0.00047960556014459144,
+        "source_watertight": true,
+        "source_volume_mm3": 108089.98216657562,
+        "volume_relative_difference": 0.0002661537632432747,
+        "source_connected_components": 1
+      },
+      "quality_reasons": [
+        "predominantly triangular planar facets; not reconstructed analytic geometry",
+        "sampled bidirectional deviation exceeds tolerance",
+        "source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "elapsed_sec": 75.14818837500002,
+      "image": "images/phase5_gp50_wrist.jpg",
+      "notes": "Through-hole path unchanged. Fresh published-main retest on the same environment yielded the same faces, errors and topology; historical face count varied with bounded surface construction time. No quality improvement claim.",
+      "same_environment_main_baseline": {
+        "grade": "C",
+        "num_faces": 435,
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1111,
+            "rms_mm": 0.008648515400521927,
+            "p95_mm": 0.017453361018592926,
+            "p99_mm": 0.048046456945235426,
+            "max_mm": 0.06288484858333042
+          },
+          "step_to_mesh": {
+            "samples": 1222,
+            "rms_mm": 0.009698104732303743,
+            "p95_mm": 0.02210326875576281,
+            "p99_mm": 0.04115964693033213,
+            "max_mm": 0.05390138618437138
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 594,
+          "step_spatial_triangle_witness_count": 704,
+          "bbox_max_difference_mm": 0.00047960556014459144,
+          "source_watertight": true,
+          "source_volume_mm3": 108089.98216657562,
+          "volume_relative_difference": 0.0002661537632432747,
+          "source_connected_components": 1
+        },
+        "elapsed_sec": 70.759181528
+      },
+      "final_candidate_retest": {
+        "grade": "C",
+        "num_faces": 435,
+        "num_solids": 1,
+        "free_edges": 0,
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1111,
+            "rms_mm": 0.008648515400521927,
+            "p95_mm": 0.017453361018592926,
+            "p99_mm": 0.048046456945235426,
+            "max_mm": 0.06288484858333042
+          },
+          "step_to_mesh": {
+            "samples": 1222,
+            "rms_mm": 0.009698104732303743,
+            "p95_mm": 0.02210326875576281,
+            "p99_mm": 0.04115964693033213,
+            "max_mm": 0.05390138618437138
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 594,
+          "step_spatial_triangle_witness_count": 704,
+          "bbox_max_difference_mm": 0.00047960556014459144,
+          "source_watertight": true,
+          "source_volume_mm3": 108089.98216657562,
+          "volume_relative_difference": 0.0002661537632432747,
+          "source_connected_components": 1
+        },
+        "elapsed_sec": 83.3721588379999,
+        "step_sha256": "f1bd9631ac2cd52ad6bc3c691916ebc084a0e6bbeb874943970dd4c4dd8891d7"
+      }
+    }
+  ],
+  "prior_published_scanner_final_regression": {
+    "grade": "B",
+    "source_triangles": 116742,
+    "num_faces": 98,
+    "num_solids": 5,
+    "free_edges": 0,
+    "invalid_faces": 0,
+    "deviation": {
+      "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+      "reference": "provided normalized mesh",
+      "brep_tessellation_deflection_mm": 0.01,
+      "mesh_to_step": {
+        "samples": 1030,
+        "rms_mm": 0.001523847065587987,
+        "p95_mm": 0.0032068795705432773,
+        "p99_mm": 0.006098227947002713,
+        "max_mm": 0.010177152650220681
+      },
+      "step_to_mesh": {
+        "samples": 1126,
+        "rms_mm": 0.0019572333114043433,
+        "p95_mm": 0.004589089487186532,
+        "p99_mm": 0.007613461778690104,
+        "max_mm": 0.010255264667077277
+      },
+      "native_face_witness_count": 98,
+      "source_spatial_triangle_witness_count": 513,
+      "step_spatial_triangle_witness_count": 511,
+      "bbox_max_difference_mm": 1.0000029870838034e-07,
+      "source_watertight": true,
+      "source_volume_mm3": 3395.5561792344038,
+      "volume_relative_difference": 0.00022974556506943122,
+      "source_connected_components": 5
+    },
+    "source_solid_identity": {
+      "matched_components": 5,
+      "components": [
+        {
+          "source_component": 0,
+          "step_solid": 1,
+          "max_sampled_deviation_mm": 0.0009996766605883196,
+          "tessellation_deflection_mm": 0.005,
+          "mesh_to_step_samples": 362,
+          "step_to_mesh_samples": 357,
+          "volume_relative_difference": 6.42633261237664e-05
+        },
+        {
+          "source_component": 1,
+          "step_solid": 0,
+          "max_sampled_deviation_mm": 0.0052733807498326546,
+          "tessellation_deflection_mm": 0.005,
+          "mesh_to_step_samples": 402,
+          "step_to_mesh_samples": 400,
+          "volume_relative_difference": 0.0003546437738549118
+        },
+        {
+          "source_component": 2,
+          "step_solid": 3,
+          "max_sampled_deviation_mm": 0.0012442171108929365,
+          "tessellation_deflection_mm": 0.005,
+          "mesh_to_step_samples": 399,
+          "step_to_mesh_samples": 396,
+          "volume_relative_difference": 0.00026361762389132245
+        },
+        {
+          "source_component": 3,
+          "step_solid": 2,
+          "max_sampled_deviation_mm": 0.003560365571429193,
+          "tessellation_deflection_mm": 0.005,
+          "mesh_to_step_samples": 452,
+          "step_to_mesh_samples": 452,
+          "volume_relative_difference": 0.0009600667198925373
+        },
+        {
+          "source_component": 4,
+          "step_solid": 4,
+          "max_sampled_deviation_mm": 0.0006339756622331719,
+          "tessellation_deflection_mm": 0.005,
+          "mesh_to_step_samples": 436,
+          "step_to_mesh_samples": 435,
+          "volume_relative_difference": 0.00026361762416901325
+        }
+      ],
+      "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+    },
+    "elapsed_sec": 112.36490511200009,
+    "step_sha256": "e0b90fc404f27b5b6fc2325515651366461d6eb8350f5dec3a095741953466d7"
+  }
+}

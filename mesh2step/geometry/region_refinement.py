@@ -34,6 +34,10 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
         regions, fits = _merge_coarse_cylinder_bands(mesh, regions, fits, cfg)
     from .measured_meridian import recover_measured_meridian_fragments
     regions,fits=recover_measured_meridian_fragments(mesh,regions,fits,cfg)
+    from .mixed_planar_source import split_dominant_planar_blends
+    regions,fits=split_dominant_planar_blends(mesh,regions,fits,cfg)
+    from .source_annuli import recover_fragmented_source_annuli
+    regions,fits=recover_fragmented_source_annuli(mesh,regions,fits,cfg)
     labels = np.full(len(mesh.faces), -1, dtype=np.int64)
     for region in regions:
         ids = np.asarray(region.face_indices, dtype=np.int64)

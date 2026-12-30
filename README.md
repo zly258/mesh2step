@@ -47,6 +47,8 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST 真实装配数据，原网格和实际 STEP 回读对比"></a></p>
 
+新增实际测试：NIST 光谱仪后板 9,204 三角面 → 60 原生 CAD 面（A）；保留独立对象的 NIST 一字螺丝刀 CAD 派生 FBX 36,088 三角面 → 90 原生面，2/2 部件闭合（A）；同一真实螺丝刀 STL 11,124 三角面 → 66 原生面，2/2 闭合（A）。
+
 [真实数据转换验证报告与来源](./docs/VALIDATION_REPORT.md)
 
 

@@ -261,6 +261,10 @@ def _build_solid_from_regions(
     dense_source_recovered=False
     import time
     local_nurbs_budget=30.0
+    from .radial_shared_boundary import collect_plane_loops,matched_end_planes,replace_matched_plane_wires
+    measured_blind_annuli=any(fits[r.region_id].params.get("source_fragmented_annulus") for r in build_regions)
+    plane_loops=collect_plane_loops(build_regions,fits) if measured_blind_annuli else {}
+    radial_matches={}
 
     def source_nurbs_before_facets(reg):
         nonlocal local_nurbs_budget
@@ -269,9 +273,11 @@ def _build_solid_from_regions(
         from .radial_nurbs import build_source_radial_nurbs
         started=time.monotonic()
         count=len(reg.face_indices)
-        radial=build_source_radial_nurbs(mesh,reg,cfg,max_seconds=min(10.,local_nurbs_budget))
+        matched=matched_end_planes(mesh,reg,plane_loops,cfg.rms_threshold_mm)
+        radial=build_source_radial_nurbs(mesh,reg,cfg,max_seconds=min(10.,local_nurbs_budget),end_planes=matched,source_annulus=bool(fits[reg.region_id].params.get("source_fragmented_annulus")))
         if radial is not None:
             face,ev=radial
+            if matched:radial_matches[reg.region_id]=matched
             local_nurbs_budget-=time.monotonic()-started
             faces.append(face);region_faces_map[reg.region_id]=[face]
             warnings.append(f"NURBS_REFERENCE: region {reg.region_id}: measured radial NURBS band, {ev['source_triangle_coverage']} original triangles, no guessed circular profile.")
@@ -375,6 +381,8 @@ def _build_solid_from_regions(
                         faces.extend(fb_faces);region_faces_map[reg.region_id]=fb_faces
                         warnings.append(f"SOURCE_RESOLUTION_CONFLICT: region {reg.region_id} measured cylinder chord {conflict['max_source_interior_deviation_mm']:.6f} mm; exact source retained, no nominal claim.")
                         continue
+            if fit.params.get("source_fragmented_annulus") and source_nurbs_before_facets(reg):
+                continue
             if cfg.safe_mode and (fit.ptype == PrimitiveType.FREEFORM or not _is_analytic_fit_trustworthy(fit, cfg)):
                 fb_faces = _faceted_reference(reg, max_tris=_region_fb_cap(reg))
                 faces.extend(fb_faces)
@@ -823,6 +831,14 @@ def _build_solid_from_regions(
             else:
                 warnings.append(f"Region {reg.region_id} ({fit.ptype.value}) face build error: {exc}")
 
+    if radial_matches:
+        replacements=replace_matched_plane_wires(mesh,{r.region_id:r for r in build_regions},region_faces_map,radial_matches,faceted_region_ids,cfg)
+        for rid,(new,count) in replacements.items():
+            old=region_faces_map[rid][0]
+            faces=[new if q.IsSame(old) else q for q in faces]
+            region_faces_map[rid]=[new]
+            warnings.append(f"SHARED_RADIAL_BOUNDARY: region {rid}, {count} complete source-supported native wires reused.")
+
     if not faces:
         raise RuntimeError("No faces could be reconstructed from the mesh.")
     missing = [r.region_id for r in build_regions if r.region_id not in region_faces_map]
@@ -1201,10 +1217,11 @@ def _build_solid_from_regions(
         )
         return comp_fast, fast_valid, False, float(abs(vol_props.Mass())), warnings
 
-    if (_source_precision_trim and cfg.step_export_style=="single_solid"
+    source_mixed_planar_trim=chart_mode and any(fits[r.region_id].params.get("source_dominant_planar_split") for r in active_regions)
+    if ((_source_precision_trim or source_mixed_planar_trim) and cfg.step_export_style=="single_solid"
             and mesh.is_watertight and 10000<=len(mesh.faces)<=350000
             and 12<=len(faces)<=150 and not direct_solids
-            and any(fits[r.region_id].params.get("source_measured_meridian") for r in active_regions)
+            and (source_mixed_planar_trim or any(fits[r.region_id].params.get("source_measured_meridian") for r in active_regions))
             and not any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED",
                                            "FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in warnings)):
         # Preserve exact measured, individually built trims until native

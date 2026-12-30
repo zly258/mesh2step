@@ -85,7 +85,7 @@ def _source_ray_grid(tv,pv,qv,nu,nv,tol,deadline,degree=3):
     return X,kv
 
 
-def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.):
+def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.,end_planes=None,source_annulus=False):
     """One periodic native B-spline side face, only after strict source QA.
 
     Two complete source loops and an annular triangle topology are
@@ -95,7 +95,7 @@ def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.):
     """
     if not cfg.enable_freeform_fallback or cfg.safe_mode or len(region.boundary_loops)!=2:return None
     fids=np.asarray(region.face_indices,dtype=np.int64)
-    if not 20<=len(fids)<=2500:return None
+    if not (12 if source_annulus else 20)<=len(fids)<=2500:return None
     tol=float(cfg.rms_threshold_mm); deadline=time.monotonic()+float(max_seconds)
     if tol<=0 or max_seconds<=0:return None
     tri=np.asarray(mesh.faces[fids],dtype=np.int64)
@@ -108,7 +108,7 @@ def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.):
     _,counts=np.unique(edge,axis=0,return_counts=True)
     loops=[np.searchsorted(vids,np.asarray(l,dtype=np.int64)) for l in region.boundary_loops]
     if (len(v)-len(counts)+len(t)!=0 or np.any(counts>2) or sum(counts==1)!=sum(map(len,loops))
-            or any(len(l)<8 or len(np.unique(l))!=len(l) for l in loops)
+            or any(len(l)<(6 if source_annulus else 8) or len(np.unique(l))!=len(l) for l in loops)
             or len(np.intersect1d(*loops))):return None
     p,q=[v[l] for l in loops];c0=p.mean(axis=0);c1=q.mean(axis=0)
     na=np.linalg.svd(p-c0,full_matrices=False)[2][-1];nb=np.linalg.svd(q-c1,full_matrices=False)[2][-1]
@@ -120,7 +120,10 @@ def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.):
     x,y,z=_orthonormal_axes(n);o=c0
     uv=np.c_[(v-o)@x,(v-o)@y,(v-o)@z]
     pv,qv=uv[loops[0]],uv[loops[1]]
-    if qv[:,2].mean()<pv[:,2].mean():pv,qv=qv,pv
+    source_loop_keys=[frozenset(map(int,l)) for l in region.boundary_loops]
+    if qv[:,2].mean()<pv[:,2].mean():
+        pv,qv=qv,pv
+        source_loop_keys.reverse()
     span=qv[:,2].mean()-pv[:,2].mean()
     if span<=tol or max(np.ptp(pv[:,2]),np.ptp(qv[:,2]))>max(tol*2,span*.30):return None
     tv=uv[t]
@@ -145,12 +148,18 @@ def build_source_radial_nurbs(mesh,region,cfg,max_seconds=8.):
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
     source_bounds=np.r_[v.min(0),v.max(0)]
-    for nu,nv,degree in ((128,24,2),(256,48,2),(384,80,2),(512,96,3)):
+    grids=((64,4,2),(128,6,2),(192,8,2),(256,12,2),(384,16,2)) if source_annulus else ((128,24,2),(256,48,2),(384,80,2),(512,96,3))
+    for nu,nv,degree in grids:
         if time.monotonic()>deadline:return None
         try:
             grid=_source_ray_grid(tv,pv,qv,nu,nv,tol,deadline,degree)
             if grid is None:continue
             X,kv=grid;W=o+X[:,:,0,None]*x+X[:,:,1,None]*y+X[:,:,2,None]*z
+            for key,index in zip(source_loop_keys,(0,-1)):
+                match=(end_planes or {}).get(key)
+                if match is not None:
+                    _,origin,normal=match
+                    W[:,index]-=((W[:,index]-origin)@normal)[:,None]*normal
             arr=Array2(1,nu,1,nv)
             for i,row in enumerate(W,1):
                 for j,pp in enumerate(row,1):arr.SetValue(i,j,gp_Pnt(*map(float,pp)))

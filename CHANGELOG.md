@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve strictly positive source sliver triangles when deleting them would open an originally closed component; retain normal cleanup for open inputs and true degenerates. Real CAD-derived NIST two-object screwdriver FBX improves from C to A without filling holes or changing source placement.
+- Recover complete fragmented blind-hole source side bands using exact loop membership and source-supported periodic B-splines; reuse an adjacent verified planar wire only when its complete original source loop uniquely matches. Split large genuinely planar strips hidden by dense cylindrical blends, and preserve independently verified native trims as open C references when closure fails.
+
 - Preserve explicit FBX object hierarchy, transforms, units and real rigid instances. For a positively oriented, independently closed STL multi-component source, reconstruct its original components separately and verify each native STEP occurrence, placement and volume.
 - Strengthen source-supported coaxial segmentation: precise cylindrical anchors recover ill-conditioned small fragments; independent measured meridian profiles recover cone/torus interfaces, including conical side holes and ordered periodic trims. Preserve every source triangle and avoid invented closures.
 - Add bounded measured radial and local NURBS alternatives before exact source facets, planar material-domain checks that preserve holes and source triangle multiplicity, and a bounded topology retry for small watertight open references. Strict A/B acceptance still depends on final native STEP readback; C references and F failures remain distinct.

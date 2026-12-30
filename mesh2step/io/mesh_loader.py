@@ -91,6 +91,29 @@ def _weld_vertices_fast(
     return new_verts, new_faces
 
 
+def _topology_preserving_area_mask(faces, areas):
+    """Do not silently open an already closed source by dropping real slivers.
+
+    The usual numerical cleanup threshold still applies to open/defective
+    input. When a strictly positive tiny source triangle is essential for
+    a closed edge-incidence graph, retain it. Exactly degenerate or
+    nonfinite triangles are never rescued.
+    """
+    faces=np.asarray(faces,dtype=np.int64)
+    areas=np.asarray(areas,dtype=float)
+    finite=np.isfinite(areas)
+    positive=finite & (areas>0.) & (faces[:,0]!=faces[:,1]) & (faces[:,1]!=faces[:,2]) & (faces[:,2]!=faces[:,0])
+    stable=positive & (areas>1e-10)
+    if not np.any(positive & ~stable):return stable
+    def closed(mask):
+        f=faces[mask]
+        if not len(f):return False
+        edges=np.sort(np.concatenate((f[:,[0,1]],f[:,[1,2]],f[:,[2,0]])),axis=1)
+        _,counts=np.unique(edges,axis=0,return_counts=True)
+        return bool(len(counts) and np.all(counts==2))
+    return positive if closed(positive) and not closed(stable) else stable
+
+
 def _fix_winding_manifold(
     faces: np.ndarray,
     f0: np.ndarray,
@@ -176,7 +199,7 @@ def _build_meshdata_from_vf_fast(
     cross = np.cross(v1 - v0, v2 - v0)
     cross_norm = np.linalg.norm(cross, axis=1)
     face_areas = 0.5 * cross_norm
-    valid_mask = face_areas > 1e-10
+    valid_mask = _topology_preserving_area_mask(faces,face_areas)
     if not np.all(valid_mask):
         faces = faces[valid_mask]
         face_areas = face_areas[valid_mask]
@@ -255,7 +278,7 @@ def _build_meshdata_from_vf_fast(
             faces = np.ascontiguousarray(faces[:, [0, 2, 1]], dtype=np.int64)
             cross = -cross
 
-    norms = np.where(cross_norm < 1e-12, 1.0, cross_norm)[:, None]
+    norms = np.where(cross_norm > 0., cross_norm, 1.)[:, None]
     face_normals = np.ascontiguousarray(cross / norms, dtype=np.float64)
     face_centroids = (v0 + v1 + v2) * (1.0 / 3.0)
 
@@ -326,7 +349,7 @@ def _weld_and_split_stl_components_fast(
         cy = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
         cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
         area_sq = 0.25 * (cx * cx + cy * cy + cz * cz)
-        valid_mask = area_sq > 1e-20
+        valid_mask = _topology_preserving_area_mask(faces,np.sqrt(area_sq))
         if not np.all(valid_mask):
             faces = faces[valid_mask]
             if len(faces) == 0:
@@ -854,7 +877,7 @@ def _trimesh_to_meshdata(mesh: trimesh.Trimesh, cfg: PipelineConfig) -> MeshData
     mesh.merge_vertices()
 
     areas = mesh.area_faces
-    valid_mask = areas > 1e-10
+    valid_mask = _topology_preserving_area_mask(np.asarray(mesh.faces),areas)
     if not np.all(valid_mask):
         mesh.update_faces(valid_mask)
         mesh.remove_unreferenced_vertices()
@@ -973,7 +996,7 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
     mesh.merge_vertices()
 
     areas = mesh.area_faces
-    valid_mask = areas > 1e-10
+    valid_mask = _topology_preserving_area_mask(np.asarray(mesh.faces),areas)
     if not np.all(valid_mask):
         mesh.update_faces(valid_mask)
         mesh.remove_unreferenced_vertices()
