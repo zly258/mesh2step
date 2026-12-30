@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -798,6 +798,14 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                     from .source_residual_primitives import extend_measured_heightfield_groups
                     expanded,remaining,updates,extra=extend_measured_heightfield_groups(mesh,specs+more,left,tol,height_charts,debug)
                     if extra:
+                        updated_height=[updates.get(id(p),p) for p in height_proofs]
+                        if recover_terminal:
+                            from .source_residual_primitives import extend_terminal_source_charts
+                            ex2,rem2,up2,new2,pr2=extend_terminal_source_charts(mesh,expanded,remaining,tol,dict(height_charts),debug)
+                            if pr2:
+                                trial=finish(ex2,rem2,residual_proofs+proof+extra+pr2,
+                                     [up2.get(id(p),p) for p in updated_height+new2])
+                                if trial is not None:return trial
                         # Complete source coverage and strict shared-edge validation
                         # must hold; otherwise preserve the prior measured strips.
                         trial=finish(expanded,remaining,residual_proofs+proof+extra,

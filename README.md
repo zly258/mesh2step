@@ -48,6 +48,7 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 | NIST 高密度波纹管 | 407,440 → 35 | A · 1 闭合实体 |
 | NIST 扫描仪装配 | 116,742 → 98 | B · 5/5 实体 |
 | FESTO 原始装配实例（4 个原型） | 36,924 → 444 | B · 12/12 实体 |
+| [FESTO 阀体](./docs/VALIDATION_REPORT.md#phase-27) | 10,786 → 201 | B · 1 闭合实体，零参考面片 |
 | HVAC 三件大型装配 | 670,830 → 2,225 | C · 3/3 闭合，仍含参考面片 |
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST 真实装配数据，原网格和实际 STEP 回读对比"></a></p>

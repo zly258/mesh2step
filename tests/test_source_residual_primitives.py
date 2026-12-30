@@ -184,3 +184,64 @@ def test_single_measured_boundary_triangle_requires_strong_actual_normal_contact
     m.face_normals[missing]*=-1
     s,l,u,e=extend_measured_heightfield_groups(m,[(keep,spec)],np.array([missing]),.035,{id(spec[0]):old})
     assert np.array_equal(l,[missing]) and not u and not e
+
+
+def test_terminal_cylinder_refit_keeps_all_actual_source_triangles():
+    from mesh2step.reconstructors.source_residual_primitives import extend_terminal_source_charts
+    m=side_mesh(circle(8,96))
+    ix=np.arange(20)
+    f={'origin':np.zeros(3),'axis':np.array([0.,0.,1.]),'radius':8.}
+    spec=_cylinder_spec(m.vertices,m.faces[ix],f,.035)
+    assert spec is not None
+    a,left,updates,new,proof=extend_terminal_source_charts(m,[(ix,spec)],np.array([20,21,100,101]),.035,{})
+    assert np.array_equal(left,[100,101]) and np.array_equal(a[0][0],np.arange(22))
+    assert len(proof)==1 and proof[0]['added_source_triangles']==2
+    assert not updates and not new
+    assert proof[0]['kind']=='terminal_cylinder_refit'
+
+
+def test_terminal_source_gate_does_not_consume_disconnected_or_reversed_source():
+    from mesh2step.reconstructors.source_residual_primitives import extend_terminal_source_charts
+    m=side_mesh(circle(8,96));ix=np.arange(20)
+    f={'origin':np.zeros(3),'axis':np.array([0.,0.,1.]),'radius':8.}
+    spec=_cylinder_spec(m.vertices,m.faces[ix],f,.035)
+    assert spec is not None
+    m.face_normals=m.face_normals.copy();m.face_normals[20]*=-1
+    a,left,updates,new,proof=extend_terminal_source_charts(m,[(ix,spec)],np.array([20,100]),.035,{})
+    assert np.array_equal(left,[20,100]) and np.array_equal(a[0][0],ix)
+    assert not updates and not new and not proof
+    a,left,updates,new,proof=extend_terminal_source_charts(m,[(ix,spec)],np.arange(20,45),.035,{})
+    assert np.array_equal(left,np.arange(20,45)) and not proof
+
+
+def test_terminal_narrow_source_triangle_reproves_trim_without_deletion():
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.reconstructors.source_residual_primitives import extend_terminal_source_charts
+    n=9
+    u,w=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    v=np.c_[u.ravel(),w.ravel(),(.04*u*u+.015*w*w+.008*u*w).ravel()]
+    t=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n;t.extend([(a,b,b+1),(a,b+1,a+1)])
+    k=2*(3*(n-1)+3);a,b,c=t[k]
+    p=(v[a]+v[b])*.5*.995+v[c]*.005;p[2]+=.0005
+    v=np.vstack((v,p));d=len(v)-1;t[k]=(a,b,d);t.extend([(b,c,d),(c,a,d)])
+    raw=trimesh.Trimesh(v,t,process=False)
+    m=SimpleNamespace(vertices=raw.vertices,faces=raw.faces,face_normals=raw.face_normals.copy(),
+        face_areas=raw.area_faces,face_adjacency=raw.face_adjacency)
+    ix=np.delete(np.arange(len(t)),k);proof=[]
+    old=_fit_source_heightfield_patch(m.faces[ix],m.vertices,.035,grid_n=40,with_source_trim=True,
+        multi_trim=True,dense=True,axis_index=2,proof_records=proof,force_measured_small=True,
+        require_continuous_proof=True)
+    assert old is not None and old[1] is not None and proof
+    spec=old[1];v0=m.vertices.copy();f0=m.faces.copy()
+    a,left,updates,new,ext=extend_terminal_source_charts(m,[(ix,spec)],np.array([k]),.035,{id(spec[0]):proof[0]})
+    assert not len(left) and np.array_equal(a[0][0],np.arange(len(t)))
+    assert len(ext)==1 and ext[0]['kind']=='terminal_measured_sliver'
+    assert .85<=ext[0]['contact_normal_dot']<.97 and ext[0]['source_shared_edges']>=2
+    assert ext[0]['continuous_height_bound_mm']<=.035 and ext[0]['source_triangle_altitude_mm']<=.0035
+    assert np.array_equal(m.vertices,v0) and np.array_equal(m.faces,f0)
+    m.face_normals[k]*=-1
+    a,left,updates,new,ext=extend_terminal_source_charts(m,[(ix,spec)],np.array([k]),.035,{id(spec[0]):proof[0]})
+    assert np.array_equal(left,[k]) and not ext

@@ -318,3 +318,114 @@ def extend_measured_heightfield_groups(mesh,specs,residual,tol,measured,debug=Fa
             break
     if debug:print('CONNECTED_HEIGHT_GROUPS',len(proofs),sum(p['added_source_triangles'] for p in proofs),'attempts',attempts,flush=True)
     return out,np.asarray(sorted(left),np.int64),updates,proofs
+
+
+def extend_terminal_source_charts(mesh,specs,residual,tol,measured,debug=False):
+    """Recover only a few source remnants against real adjacent, proved charts.
+
+    All old and new source triangles are preserved and jointly re-proved.
+    Failure leaves the prior charts untouched. A thin singleton may only
+    join an already measured chart with two real source-edge contacts.
+    """
+    from OCP.Geom import Geom_CylindricalSurface
+    from .source_analytic_charts import _cylinder_spec
+    from .organic_surface import _fit_source_heightfield_patch
+    from ..geometry.fitting import _fit_cylinder
+    if not 0<len(residual)<=12:
+        return specs,residual,{},[],[]
+    v=mesh.vertices;t=mesh.faces;n=len(t);normals=mesh.face_normals;areas=mesh.face_areas
+    edges=np.asarray(mesh.face_adjacency);adj=[[] for _ in range(n)]
+    for a,b in edges:
+        adj[a].append(b);adj[b].append(a)
+    left=set(map(int,residual));out=list(specs);owner=np.full(n,-1,np.int64)
+    converted_cylinders=set()
+    for i,(ix,_) in enumerate(out):owner[ix]=i
+    updates={};new_height=[];proofs=[];attempts=0
+    diag=float(np.linalg.norm(np.ptp(v,axis=0)))
+    def height(combined):
+        nonlocal attempts
+        mean=(normals[combined]*areas[combined,None]).sum(0)
+        for axis in (None,-1,int(np.argmax(np.abs(mean)))):
+            if attempts>=24:break
+            attempts+=1;pp=[]
+            try:
+                r=_fit_source_heightfield_patch(t[combined],v,tol,grid_n=40,
+                    with_source_trim=True,multi_trim=True,dense=True,axis_index=axis,
+                    proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+            except Exception:r=None
+            if r is not None and r[1] is not None and pp:
+                return r[1],pp[0]
+        return None
+    # Stage one: source neighbors genuinely continue an existing cylinder.
+    for g in sorted(_groups(np.asarray(sorted(left),np.int64),edges,n),key=lambda g:-float(areas[g].sum())):
+        if len(g)>2 or attempts>=24 or np.min(normals[g]@normals[g].T)<.97:continue
+        contacts={}
+        for j in g:
+            for k in adj[j]:
+                if owner[k]>=0:contacts.setdefault(int(owner[k]),[]).append((j,k))
+        for i,ee in sorted(contacts.items(),key=lambda a:-len(a[1])):
+            ix,spec=out[i];s=spec[0]
+            if not isinstance(s,Geom_CylindricalSurface) or not 8<=len(ix)<=150:continue
+            cd=min(float(normals[j]@normals[k]) for j,k in ee)
+            if cd<(.995 if len(ee)==1 else .97):continue
+            ax=np.asarray(s.Axis().Direction().Coord());origin=np.asarray(s.Location().Coord());radius=s.Radius()
+            rel=v[t[g]].mean(1)-origin;rad=rel-(rel@ax)[:,None]*ax;nr=np.linalg.norm(rad,axis=1)
+            if np.max(np.abs(normals[g]@ax))>.12 or np.min(nr)<1e-9:continue
+            if np.min(np.abs(np.einsum('ij,ij->i',normals[g],rad/nr[:,None])))<.95:continue
+            combined=np.asarray(sorted(set(map(int,ix))|set(map(int,g))),np.int64)
+            points=v[np.unique(t[combined])];cent=v[t[combined]].mean(1)
+            attempts+=1;trial=None
+            try:
+                fit=_fit_cylinder(points,cent,normals[combined],areas[combined],diag)
+                if fit is not None:
+                    f=fit.params;newax=np.asarray(f['axis']);neworigin=np.asarray(f['origin'])
+                    mean=points.mean(0);p=origin+float((mean-origin)@ax)*ax
+                    q=neworigin+float((mean-neworigin)@newax)*newax
+                    if abs(float(ax@newax))>=.9998 and np.linalg.norm(p-q)<=tol*2 and abs(f['radius']-radius)<=tol*2:
+                        trial=_cylinder_spec(v,t[combined],f,tol)
+            except Exception:trial=None
+            proof={'kind':'terminal_cylinder_refit','source_triangles':len(combined),
+                   'added_source_triangles':len(g),'contact_normal_dot':cd}
+            if trial is None:
+                h=height(combined)
+                if h is None:continue
+                trial,p=h;new_height.append(p);measured[id(trial[0])]=p;converted_cylinders.add(i)
+                proof.update(kind='terminal_cylinder_measured_heightfield',continuous_height_bound_mm=p['continuous_height_bound_mm'])
+            out[i]=(combined,trial);owner[g]=i;left.difference_update(map(int,g));proofs.append(proof)
+            break
+    # Stage two: a genuinely very narrow triangle has numerically sensitive
+    # normal direction. Require two actual same-owner shared source edges,
+    # positive strong contact, and full continuous trimmed height proof.
+    for j in sorted(left):
+        if attempts>=24:break
+        data=v[t[j]];longest=float(np.max(np.linalg.norm(np.roll(data,-1,axis=0)-data,axis=1)))
+        altitude=float(2*areas[j]/max(longest,1e-30))
+        sliver=0<altitude<=tol*.1
+        if any(k in left for k in adj[j]):continue
+        contacts={}
+        for k in adj[j]:
+            if owner[k]>=0:contacts.setdefault(int(owner[k]),[]).append(k)
+        for i,ee in contacts.items():
+            ix,spec=out[i];old=measured.get(id(spec[0]))
+            if old is None or len(ee)<2 or len(ix)+1>500:continue
+            cd=min(float(normals[j]@normals[k]) for k in ee)
+            # A chart newly converted from a proven cylinder may
+            # now take its remaining singleton from the same original
+            # smooth strip, if both real shared edges support it.
+            if not sliver and i not in converted_cylinders:continue
+            if cd<(.85 if sliver else .995):continue
+            combined=np.asarray(sorted(set(map(int,ix))|{j}),np.int64)
+            h=height(combined)
+            if h is None:continue
+            trial,p=h;updated=dict(old);updated.update(p)
+            updated['source_triangles']=len(combined)
+            updated['added_source_triangles']=1
+            updated['previous_source_triangles']=len(ix)
+            updates[id(old)]=updated;measured[id(trial[0])]=updated
+            out[i]=(combined,trial);owner[j]=i;left.remove(j)
+            proofs.append({'kind':'terminal_measured_sliver' if sliver else 'terminal_measured_cylinder_continuation','source_triangles':len(combined),
+              'added_source_triangles':1,'continuous_height_bound_mm':p['continuous_height_bound_mm'],
+              'source_triangle_altitude_mm':altitude,'contact_normal_dot':cd,'source_shared_edges':len(ee)})
+            break
+    if debug:print('TERMINAL_SOURCE_CHARTS',len(proofs),sum(p['added_source_triangles'] for p in proofs),flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,new_height,proofs

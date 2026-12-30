@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实源相邻曲面补全（第二十六阶段）](#phase-26) · [真实机器人重建加速（第二十五阶段）](#phase-25) · [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [最新结构化实测记录](validation/phase_0178_results.json)
+**最新阶段 / Latest:** [真实阀体零参考片曲面恢复（第二十七阶段）](#phase-27) · [真实源相邻曲面补全（第二十六阶段）](#phase-26) · [真实机器人重建加速（第二十五阶段）](#phase-25) · [最新结构化实测记录](validation/phase_0187_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1677,3 +1677,32 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 十真实control保持原有几何验证等级；完整69模块391通过、1跳过、0失败。原数据均与历史真实源相同，不把重复验证计作新增成功。
 
 并发计时异常原记录及原阈值隔离复测一并保留。
+
+
+<a id="phase-27"></a>
+
+## Phase 27: terminal source chart refit / 第二十七阶段
+
+[真实 STEP 读回及结构化记录](validation/phase_0187_results.json)。对剩余不超过12个原始源片、每组不超过2片的末端小连通组，在实际共享边与强法向接触、已测量圆柱轴线/径向一致的条件下重拟圆柱并完整连续校验；若不成立，尝试源支持的整片测量高度曲面。对于实际高度不超过容差0.1倍的极窄单三角面，必须存在同一已证曲面的两条真实共享边、原始源法向接触dot≥0.85，保留其原始位置并重新完整连续证明。此前验证通过的源域、边界、0.05 mm最终误差指标与原候选回退保持不变。不得删除源三角面，也不得把参考片计为逆向成功。
+
+| 真实模型 | 原始网格三角面 | 阶段26 → 本次生产CLI CAD面 | 原 → 本次源参考余片 | 原 → 本次参考面积比例 | 综合验收 mm | 实际秒 |
+|---|---:|---|---|---|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019504939 | 212.74 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.00000000% → 0.00000000% | 0.035333728 | 94.76 |
+| festo_body04 | 10,786 | C 206 → B 201 | 5 → 0 | 0.00098563% → 0.00000000% | 0.038756390 | 314.71 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019358455 | 209.02 |
+| festo_body06 | 11,720 | C 234 → C 234 | 63 → 63 | 0.44527837% → 0.44527837% | 0.039561876 | 242.67 |
+| festo_body07 | 10,246 | C 419 → C 419 | 252 → 252 | 1.05308061% → 1.05308061% | 0.047054491 | 195.13 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019441676 | 64.76 |
+
+阀体04实际STEP独立读回：206→201面，4组末端真实连续重证覆盖5源三角面，源参考余片5→0，实际面积0.00000000%，综合验收0.038756390 mm，实际等级B。无源参考余片且独立验收通过。
+
+![Actual source and independently reloaded STEP: valve 04](validation/images/phase27_festo_body04.jpg)
+
+十真实control保持原有几何验证等级；完整69模块394通过、1跳过、0失败。原数据均与历史真实源相同，不把重复验证计作新增成功。
+
+### 补充失败诊断 / Additional failed diagnostic (not shipped)
+
+[ABB IRB6640 Link 5 原始 STL](https://github.com/ros-industrial/abb/blob/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_5.stl)，ROS 原始视觉网格，Apache-2.0，26,238 三角面，按上游米制单位归一为毫米。原源 SHA256、许可、实际运行结果见本阶段结构化记录。已确定一个 21,614 片壳体中 40 片原始绕序不一致，保持所有顶点与三角面位置，仅纠正绕序可恢复闭合拓扑分件识别；但实际原源表面检测发现一个正向壳完整内嵌，另外两壳相交，不能将其视为互不相交的独立材料实体。未发布的诊断候选实际于 540 秒保护超时（未生成可独立验收 STEP），等级 F；不将分件识别视为转换成功，也不纳入本阶段产品代码。
+
+![ABB original source mesh only, failed diagnostic](validation/images/phase27_abb6640_link5_source_only.jpg)

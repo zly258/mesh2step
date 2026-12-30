@@ -494,24 +494,28 @@ def convert_mesh_to_step(
         strip_possible=bool(cfg.enable_freeform_fallback and not large_projected and
                              500<=len(mesh.faces)<=25000 and
                              any(f.ptype==PrimitiveType.CYLINDER for f in fits.values()))
-        candidates=([(True,True,True,False,False)] if large_projected else [])
+        candidates=([(True,True,True,False,False,False)] if large_projected else [])
         if strip_possible:
-            candidates.extend([(True,True,False,True,True),(True,True,False,True,False)])
-        candidates += [(True,True,False,False,False),(True,False,False,False,False),(False,False,False,False,False)]
+            candidates.extend([(True,True,False,True,True,True),(True,True,False,True,True,False),(True,True,False,True,False,False)])
+        candidates += [(True,True,False,False,False,False),(True,False,False,False,False,False),(False,False,False,False,False,False)]
         skip_strip_retry=False
         skip_group_retry=False
-        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups in candidates:
+        skip_terminal_retry=False
+        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal in candidates:
+            if skip_terminal_retry and with_groups and not with_terminal:continue
             if skip_group_retry and with_strips and not with_groups:continue
             if skip_strip_retry and with_residual_recovery and with_height_extension and not with_projected and not with_strips:continue
             if skip_native_height_retry and with_residual_recovery and not with_height_extension and not with_projected:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups,recover_terminal=with_terminal)
                 strip_changed=False
                 group_changed=False
+                terminal_changed=False
                 if result is not None:
                     candidate_shape,evidence=result
                     strip_changed=any(p.get("kind") in ("measured_residual_cylindrical_strip","measured_residual_freeform_extrusion") for p in evidence.get("residual_analytic_proofs",[]))
+                    terminal_changed=any(str(p.get("kind","")).startswith("terminal_") for p in evidence.get("residual_analytic_proofs",[]))
                     group_changed=any(p.get("kind")=="measured_heightfield_connected_group_extension" for p in evidence.get("residual_analytic_proofs",[]))
                     changed=bool(evidence.get('residual_analytic_proofs'))
                     extended_height=any(p.get('kind')=='measured_heightfield_extension' for p in evidence.get('residual_analytic_proofs',[]))
@@ -563,6 +567,9 @@ def convert_mesh_to_step(
                     continue
                 # On failed independent readback of a grouped extension,
                 # retry the original strips without group absorption.
+                if with_terminal:
+                    if terminal_changed:continue
+                    skip_terminal_retry=True
                 if with_groups:
                     if group_changed:continue
                     skip_group_retry=True
