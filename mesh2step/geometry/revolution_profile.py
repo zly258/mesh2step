@@ -45,7 +45,7 @@ def _coaxial_boundary_axis(mesh,region,tol):
     return a,(p+o)*.5
 
 
-def _axis_candidates(mesh, region, fits, cfg):
+def _axis_candidates(mesh, region, fits, cfg, min_samples=6):
     fids = region.face_indices
     ctr, normals, areas = mesh.face_centroids[fids], mesh.face_normals[fids], mesh.face_areas[fids]
     ranked = []
@@ -78,7 +78,7 @@ def _axis_candidates(mesh, region, fits, cfg):
         # erase the precise, measurable axis in deduplication.
         q,_=_profile(source_vertices,axis,origin)
         compact_count=len(np.unique(np.round(q/quant).astype(np.int64),axis=0))
-        if not 6<=compact_count<=600:
+        if not min_samples<=compact_count<=600:
             continue
         ranked.append((compact_count,support,f.max_error,axis,origin))
     boundary=_coaxial_boundary_axis(mesh,region,min(tol*.25,5e-5)) if len(fids)>=3000 else None
@@ -86,7 +86,7 @@ def _axis_candidates(mesh, region, fits, cfg):
         a,origin=boundary
         q,_=_profile(source_vertices,a,origin)
         count=len(np.unique(np.round(q/quant).astype(np.int64),axis=0))
-        if 6<=count<=600:
+        if min_samples<=count<=600:
             _,radial=_profile(ctr,a,origin)
             tangential=np.cross(a,radial)
             tangential/=np.maximum(np.linalg.norm(tangential,axis=1)[:,None],1e-12)
@@ -428,19 +428,21 @@ def split_exact_linear_profile(mesh,region,fits,cfg):
     constrained fit, observed normals and complete triangle assignment.
     """
     fids=np.asarray(region.face_indices,dtype=np.int64)
-    if cfg.safe_mode or cfg.enable_denoising or not 300<=len(fids)<=3000:return None
-    if fits[region.region_id].max_error<=cfg.rms_threshold_mm:return None
+    if cfg.safe_mode or cfg.enable_denoising or not 80<=len(fids)<=3000:return None
+    original=fits[region.region_id]
+    if (original.max_error<=cfg.rms_threshold_mm and original.ptype not in
+            (PrimitiveType.SPHERE,PrimitiveType.TORUS)):return None
     tol=max(.0001,min(.0004,cfg.rms_threshold_mm*.004))
     vi=np.unique(mesh.faces[fids]);vertices=mesh.vertices[vi];compact=np.searchsorted(vi,mesh.faces[fids])
     lookup=np.full(len(mesh.faces),-1,dtype=np.int64);lookup[fids]=np.arange(len(fids))
     edges=lookup[mesh.face_adjacency];edges=edges[(edges>=0).all(axis=1)]
     if not len(edges):return None
     areas=mesh.face_areas[fids]
-    for axis,origin in _axis_candidates(mesh,region,fits,cfg):
+    for axis,origin in _axis_candidates(mesh,region,fits,cfg,min_samples=3):
         q,_=_profile(vertices,axis,origin)
         quant=max(tol/40,1e-6)
         uv,inv=np.unique(np.round(q/quant).astype(np.int64),axis=0,return_inverse=True);uv=uv*quant
-        if not 6<=len(uv)<=300:continue
+        if not 3<=len(uv)<=300:continue
         ids=inv[compact]
         lines,_=_hypotheses(uv,mesh.bbox_diag,tol)
         candidates=[];seen=set()
@@ -456,7 +458,7 @@ def split_exact_linear_profile(mesh,region,fits,cfg):
         rem=np.ones(len(fids),bool);parts=[]
         for _,h,mask in sorted(candidates,key=lambda c:-c[0]):
             for ff in _connected(mask&rem,edges):
-                if len(ff)<12:continue
+                if len(ff)<6:continue
                 fit=_constrained_fit(mesh,fids[ff],axis,origin,"line",h,tol)
                 if fit is None or fit.ptype not in (PrimitiveType.CYLINDER,PrimitiveType.CONE) or fit.max_error>tol:continue
                 # Independently test actual triangle interiors against
@@ -473,5 +475,28 @@ def split_exact_linear_profile(mesh,region,fits,cfg):
             if not rem.any():break
             if len(parts)>12:break
         if not rem.any() and 2<=len(parts)<=12 and any(f.ptype==PrimitiveType.CONE for _,f in parts):
-            if np.array_equal(np.sort(np.concatenate([r.face_indices for r,_ in parts])),np.sort(fids)):return parts
+            if not np.array_equal(np.sort(np.concatenate([r.face_indices for r,_ in parts])),np.sort(fids)):continue
+            if original.ptype in (PrimitiveType.SPHERE,PrimitiveType.TORUS) and original.max_error<=cfg.rms_threshold_mm:
+                # Three measured rings can also interpolate a spurious
+                # curved surface. Prefer the two actual linear segments
+                # only when source interiors support them substantially
+                # better, not merely because their vertices coincide.
+                old_sq=new_sq=weight=0.
+                for patch,fit in parts:
+                    tri=mesh.vertices[mesh.faces[patch.face_indices]]
+                    pts=np.vstack((tri.mean(1),.5*(tri[:,0]+tri[:,1]),.5*(tri[:,1]+tri[:,2]),.5*(tri[:,2]+tri[:,0])))
+                    pp=original.params
+                    if original.ptype==PrimitiveType.SPHERE:
+                        old=np.abs(np.linalg.norm(pts-pp['center'],axis=1)-pp['radius'])
+                    else:
+                        qo,_=_profile(pts,pp['axis'],pp['center'])
+                        old=np.abs(np.linalg.norm(qo-[0.,pp['major_radius']],axis=1)-pp['minor_radius'])
+                    pp=fit.params;qnew,_=_profile(pts,pp['axis'],pp['origin'])
+                    if fit.ptype==PrimitiveType.CYLINDER:new=np.abs(qnew[:,1]-pp['radius'])
+                    else:
+                        aa=pp['half_angle'];new=np.abs((qnew[:,1]-pp['ref_radius']-qnew[:,0]*np.tan(aa))*np.cos(aa))
+                    w=np.tile(mesh.face_areas[patch.face_indices],4)
+                    old_sq+=float(np.dot(w,old**2));new_sq+=float(np.dot(w,new**2));weight+=float(w.sum())
+                if weight<=0 or new_sq>.80*old_sq:continue
+            return parts
     return None

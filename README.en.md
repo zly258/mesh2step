@@ -52,6 +52,8 @@ New real-model benchmarks: a dense NIST bellows CAD-derived STL (407,440 triangl
 
 Recovered real failed cases: a PVC 90-degree elbow (90,390 triangles → 22 native faces), a stamped DN15 flange (73,766 → 19), and a pneumatic piston rod (2,802 → 17) are independently verified grade-A closed solids with zero free edges and invalid faces. The complete pneumatic assembly remains grade C because two source bodies still require faceted references.
 
+Further recovered real engineering cases: a four-object pneumatic FBX (13,786 triangles → 92 native CAD faces, A), a 500 L tank (37,356 → 30, A), and an MGN15 linear guide (33,804 → 132, B, with the verified inward cavity shell retained). All pass independent STEP readback. A 670,830-triangle HVAC sample timed out at 300 s and is not counted as successful.
+
 [Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
 
 

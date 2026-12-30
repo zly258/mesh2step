@@ -115,3 +115,42 @@ def test_complete_measured_meridian_without_misclassified_fragments():
     assert ff[0].params["source_fragment_count"]==0
     assert ff[0].params["source_ring_count"]==18
     assert build_measured_meridian(out[0],ff[0],m,PipelineConfig()) is not None
+
+
+def test_meridian_transaction_preserves_verified_inward_shell(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.gp import gp_Pnt
+    from mesh2step.export.step_audit import _shape_map,_map_items,audit_delivery
+    from mesh2step.core.occ_compat import as_face
+    from mesh2step.export.step_exporter import export_step
+    from mesh2step.export.delivery_recovery import try_verified_meridian_solid
+    from types import SimpleNamespace
+    import trimesh
+    outer=BRepPrimAPI_MakeBox(10.,10.,10.).Shape()
+    inner=BRepPrimAPI_MakeBox(gp_Pnt(3,3,3),2.,2.,2.).Shape()
+    comp=TopoDS_Compound();bb=BRep_Builder();bb.MakeCompound(comp)
+    for shape in (outer,inner):
+        for f in _map_items(_shape_map(shape,TopAbs_FACE)):
+            bb.Add(comp,BRepBuilderAPI_Copy(as_face(f),True,False).Shape())
+    a=trimesh.creation.box(extents=[10,10,10]);a.apply_translation([5,5,5])
+    b=trimesh.creation.box(extents=[2,2,2]);b.apply_translation([4,4,4]);b.invert()
+    source=trimesh.util.concatenate([a,b])
+    mesh=SimpleNamespace(vertices=np.asarray(source.vertices),faces=np.asarray(source.faces),preprocess_report={})
+    p=tmp_path/"raw.step";export_step(comp,p,use_xde=False)
+    raw=p.read_bytes()
+    d=audit_delivery(p,mesh,.05)
+    assert d["quality_grade"]=="C" and d["free_edges"]>0
+    # A second positive source component is not evidence of an inward cavity.
+    b.invert();positive=trimesh.util.concatenate([a,b])
+    pm=SimpleNamespace(vertices=np.asarray(positive.vertices),faces=np.asarray(positive.faces),preprocess_report={})
+    assert try_verified_meridian_solid(p,pm,PipelineConfig(),audit_delivery(p,pm,.05),["SOURCE_MEASURED_MERIDIAN: fixture"]) is None
+    assert p.read_bytes()==raw
+    final=try_verified_meridian_solid(p,mesh,PipelineConfig(),d,["SOURCE_MEASURED_MERIDIAN: fixture"])
+    assert final and final["quality_grade"]=="A"
+    assert final["num_solids"]==1 and final["num_shells"]==2 and final["num_faces"]==12
+    assert final["source_shell_identity"]["void_shells"]==1
+    assert final["verified_meridian_sew"]["source_void_shells"]==1

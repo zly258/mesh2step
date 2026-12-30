@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover exact incomplete coaxial and source-supported crossed-bore partitions, including foreign sliver triangles without deletion; reconstruct dense whole-source axial linear profiles with measured planar caps and all triangle interior witnesses. Recover polygon-rim tangent cylinders from precise neighboring planes. Extend precision meridian sewing to independently matched negative cavity shells only, retaining all native faces. Real pneumatic FBX and water tank now reach grade A; MGN15 slide reaches grade B with its source cavity intact.
+
 - Recover dense tangent interfaces from independently measured complete circular boundaries and repeated meridian rings; preserve precise source partitions during regularization. Split a bounded cylinder–torus–cylinder bend only at complete measured tangent rings. Recover partial coaxial cylindrical/conical regions under exact source geometry and complete coverage gates. Real dense PVC elbow and stamped DN15 flange move from reference-budget failure to grade A; a real piston rod moves from exact faceted C reference to A.
 
 - Rebuild complete measured annular meridian profiles as source-verified native revolutions, including dense 407,440-triangle bellows (35 faces, closed A). Recover measured circular intersections in medium-density meshes (real PVC tee C to A). Preserve uniquely matched unmeshed native analytic trims after precision sewing, without deleting conflicting faces or falsely promoting open references.

@@ -246,17 +246,26 @@ def try_verified_meridian_solid(output_step,mesh,cfg,delivery,warnings):
                 and e.get("bbox_max_difference_mm",float("inf"))<=tol)
     raw_precision=any(str(w).startswith("SOURCE_PRECISION_NATIVE_RAW:") for w in warnings)
     free_limit=4000 if raw_precision else 500
+    component_count=d.get("source_connected_components",0)
     if (cfg.safe_mode or cfg.step_export_style!="single_solid" or precision<=1e-6
             or not any(str(w).startswith("SOURCE_MEASURED_MERIDIAN:") for w in warnings)
             or any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in warnings)
             or delivery.get("quality_grade")!="C" or not delivery.get("brep_valid") or delivery.get("is_solid")
             or not 0<delivery.get("free_edges",0)<=free_limit or delivery.get("num_faces",0)>150
             or delivery.get("num_edges",0)>8000 or delivery.get("invalid_faces") or delivery.get("nonmanifold_edges")
-            or not d.get("source_watertight") or d.get("source_connected_components")!=1
+            or not d.get("source_watertight") or not 1<=component_count<=8
             or (getattr(mesh,"preprocess_report",{}) or {}).get("geometry_repair_applied")
             or not fidelity(delivery)):
         return None
     try:
+        # Multiple closed source components are admissible only for the
+        # explicit one-positive, inward-oriented-cavity case. Never
+        # interpret separate positive source objects as voids.
+        if component_count>1:
+            from ..reconstructors.void_shells import oriented_source_shells,assemble_source_voids
+            source=oriented_source_shells(mesh.vertices,mesh.faces)
+            if len(source)!=component_count or sum(x["volume"]>0 for x in source)!=1:
+                return None
         shape=BRepBuilderAPI_Copy(read_step_shape(output_step),True,False).Shape()
         faces=[as_face(f) for f in _map_items(_shape_map(shape,TopAbs_FACE))]
         if len(faces)!=delivery["num_faces"]:return None
@@ -267,11 +276,16 @@ def try_verified_meridian_solid(output_step,mesh,cfg,delivery,warnings):
         if (not a["brep_valid"] or a["free_edges"] or a["invalid_faces"] or a["nonmanifold_edges"]
                 or a["num_faces"]!=delivery["num_faces"] or a["surface_types"]!=delivery["surface_types"]):return None
         shells=list(_map_items(_shape_map(sewn,TopAbs_SHELL)))
-        if len(shells)!=1:return None
-        mk=BRepBuilderAPI_MakeSolid(as_shell(shells[0]))
-        if not mk.IsDone():return None
-        solid=mk.Solid()
-        if not BRepLib.OrientClosedSolid_s(solid) or not BRepCheck_Analyzer(solid).IsValid():return None
+        if len(shells)!=component_count:return None
+        solids=[]
+        for shell in shells:
+            mk=BRepBuilderAPI_MakeSolid(as_shell(shell))
+            if not mk.IsDone():return None
+            solid=mk.Solid()
+            if not BRepLib.OrientClosedSolid_s(solid) or not BRepCheck_Analyzer(solid).IsValid():return None
+            solids.append(solid)
+        solid=solids[0] if component_count==1 else assemble_source_voids(solids,mesh,tol)
+        if solid is None:return None
         with tempfile.TemporaryDirectory(dir=Path(output_step).parent) as folder:
             tmp=Path(folder)/"measured_meridian_closed.step"
             export_step(solid,tmp,export_style="single_solid",step_schema=cfg.step_schema)
@@ -280,11 +294,13 @@ def try_verified_meridian_solid(output_step,mesh,cfg,delivery,warnings):
                     or final.get("num_solids")!=1 or final.get("free_edges") or final.get("invalid_faces")
                     or final.get("nonmanifold_edges") or final.get("num_faces")!=a["num_faces"]
                     or final.get("surface_types")!=a["surface_types"] or not fidelity(final)
+                    or (component_count>1 and not final.get("source_shell_identity"))
                     or final.get("deviation",{}).get("volume_relative_difference",float("inf"))>.01):
                 return None
             os.replace(tmp,output_step)
             final["verified_meridian_sew"]={"precision_mm":precision,"initial_free_edges":delivery["free_edges"],
-                                            "final_free_edges":0,"preserved_native_faces":a["num_faces"]}
+                                            "final_free_edges":0,"preserved_native_faces":a["num_faces"],
+                                            "source_void_shells":component_count-1}
             return final
     except Exception:
         return None

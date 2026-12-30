@@ -10,6 +10,10 @@ import numpy as np
 
 def refine_automatic_regions(mesh, regions, fits, cfg):
     from .fitting import merge_coplanar_regions
+    from .global_measured_profile import recover_global_measured_profile
+    regions, fits=recover_global_measured_profile(mesh,regions,fits,cfg)
+    from .source_polygon_tangent import recover_polygon_tangent_regions
+    regions, fits = recover_polygon_tangent_regions(mesh,regions,fits,cfg)
     regions, fits = _recover_toroidal_fragments(mesh, regions, fits, cfg)
     if cfg.enable_compound_split:
         regions, fits = _recover_dense_measured_ring_profiles(mesh, regions, fits, cfg)
@@ -24,6 +28,7 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
             offset_tol_mm=cfg.coplanar_offset_tol_mm,
         )
     regions, fits = _split_source_plane_outliers(mesh, regions, fits, cfg)
+    fits = _prefer_source_supported_chamfer(mesh,regions,fits,cfg)
     if len(mesh.faces)>=5000 and len(regions)>=80:
         regions, fits = _recover_dense_cylindrical_strips(mesh,regions,fits,cfg)
     regions, fits = _recover_ring_supported_cylinders(mesh, regions, fits, cfg)
@@ -39,6 +44,8 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
     regions,fits=split_dominant_planar_blends(mesh,regions,fits,cfg)
     from .source_annuli import recover_fragmented_source_annuli
     regions,fits=recover_fragmented_source_annuli(mesh,regions,fits,cfg)
+    from .source_cross_bore import recover_cross_bore_source
+    regions,fits=recover_cross_bore_source(mesh,regions,fits,cfg)
     labels = np.full(len(mesh.faces), -1, dtype=np.int64)
     for region in regions:
         ids = np.asarray(region.face_indices, dtype=np.int64)
@@ -101,6 +108,59 @@ def _recover_dense_measured_ring_profiles(mesh,regions,fits,cfg):
     for a,b in np.unique(np.sort(adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)],axis=1),axis=0):
         out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
     return out,out_fits
+
+
+def _prefer_source_supported_chamfer(mesh,regions,fits,cfg):
+    """Reject a spherical interpolation of a measured linear meridian.
+
+    Two sampled coaxial rings can exactly fit both a sphere and a cone.
+    Use independently measured neighbouring axes or two complete ring
+    boundaries, then prefer a cone only when actual source interiors
+    provide better residuals and the oriented normals remain consistent.
+    """
+    from dataclasses import replace
+    from ..core.types import PrimitiveType
+    from .revolution_profile import _profile,_constrained_fit,_coaxial_boundary_axis
+    if cfg.safe_mode or cfg.enable_denoising:return fits
+    tol=min(1e-4,float(cfg.rms_threshold_mm)*.002)
+    if tol<=1e-7:return fits
+    out=dict(fits);rm={r.region_id:r for r in regions}
+    anchors=[f for f in fits.values() if f.ptype in (PrimitiveType.CYLINDER,PrimitiveType.CONE) and f.max_error<=tol]
+    for r in regions:
+        f=fits[r.region_id]
+        if f.ptype!=PrimitiveType.SPHERE or not 80<=len(r.face_indices)<=1000:continue
+        vi=np.unique(mesh.faces[r.face_indices]);v=mesh.vertices[vi];axes=[]
+        boundary=_coaxial_boundary_axis(mesh,r,tol*.5)
+        if boundary is not None:axes.append(boundary)
+        # Only nearby source-supported axes are meaningful candidates.
+        nearby=set(r.neighbor_ids)
+        for j in r.neighbor_ids:
+            if j in rm:nearby.update(rm[j].neighbor_ids)
+        for g in anchors:
+            if g.region_id not in nearby:continue
+            a=np.asarray(g.params['axis'],float);o=np.asarray(g.params['origin'],float)
+            if any(abs(a@b)>1-1e-9 and np.linalg.norm(np.cross(o-p,b))<=tol for b,p in axes):continue
+            axes.append((a,o))
+        if not axes:continue
+        tri=mesh.vertices[mesh.faces[r.face_indices]]
+        samples=np.vstack((tri.mean(1),.5*(tri[:,0]+tri[:,1]),.5*(tri[:,1]+tri[:,2]),.5*(tri[:,2]+tri[:,0])))
+        olderr=np.abs(np.linalg.norm(samples-f.params['center'],axis=1)-f.params['radius'])
+        oldrms=float(np.sqrt(np.mean(olderr**2)))
+        best=None
+        for a,o in axes[:12]:
+            q,_=_profile(v,a,o);c=q.mean(0);_,_,vt=np.linalg.svd(q-c,full_matrices=False);n=vt[-1];h=np.r_[n,n@c]
+            if np.max(np.abs(q@n-h[2]))>tol:continue
+            trial=_constrained_fit(mesh,r.face_indices,a,o,"line",h,tol)
+            if trial is None or trial.ptype!=PrimitiveType.CONE or trial.max_error>tol:continue
+            p=trial.params;qq,_=_profile(samples,p['axis'],p['origin']);alpha=p['half_angle']
+            err=np.abs((qq[:,1]-p['ref_radius']-qq[:,0]*np.tan(alpha))*np.cos(alpha))
+            rms=float(np.sqrt(np.mean(err**2)))
+            if (rms>.95*oldrms or err.max()>.95*olderr.max() or err.max()>float(cfg.rms_threshold_mm)
+                    or trial.params.get('normal_rms_deg',99)>f.params.get('normal_rms_deg',99)+.5):continue
+            if best is None or rms<best[0]:best=(rms,trial)
+        if best is not None:
+            out[r.region_id]=replace(best[1],region_id=r.region_id,params=dict(best[1].params,source_linear_chamfer=True))
+    return out
 
 
 def _split_source_plane_outliers(mesh, regions, fits, cfg):

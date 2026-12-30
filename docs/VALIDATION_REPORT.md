@@ -1081,3 +1081,32 @@ All other measured references and prior failed cases remain in the machine-reada
 ![活塞杆 / piston rod recovered, source and actual STEP](validation/images/phase7_pneumatic_rod.jpg)
 
 ![气缸 / four-body FBX final, source and actual STEP](validation/images/phase7_pneumatic_fbx_after.jpg)
+
+## Phase 8: crossed bore assembly, measured profiles and original signed cavities / 第八阶段
+
+**真实失败修复：** 不再把真实相交孔小面片或被切断的圆锥面丢弃；使用精确源圆柱支持、邻接及局部线形母线重建。大型水箱全局测量轮廓必须逐片完整分配，盘帽同圆环的平面三角片不参与圆锥；每个源三角形的质心及三条边中点均有独立误差检查。滑块六边形端头以独立相邻平面及测得切向圆柱重建，原始负向内腔严格匹配，0.001 mm 原生缝合后回读。未放宽 0.05 mm A/B 验收门槛。
+
+[实测结构化记录、真实来源、源网格/STEP哈希、逐对象或逐壳体核验、最终回归](validation/phase_0069_results.json)
+
+| Source / 数据 | Triangles | Native faces | Solids | Free edges | Grade | Max sampled mm | Seconds | Evidence |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| [气缸四件完整 FBX / pneumatic assembly](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 13,786 | 92 | 4 | 0 | A | 0.008765 | 10.18 | [actual comparison](validation/images/phase8_pneumatic_fbx_native.jpg) |
+| [气缸端部 Part 2 / cylindrical and conical patches](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 4,500 | 49 | 1 | 0 | A | 0.006344 | 4.33 | [actual comparison](validation/images/phase8_pneumatic_part2.jpg) |
+| [气缸端部 Part 4 / crossed bores](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 5,572 | 23 | 1 | 0 | A | 0.006432 | 3.56 | [actual comparison](validation/images/phase8_pneumatic_part4.jpg) |
+| [500L 水箱 / 500L tank](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/Water%20tank%20500L%20flat.step) | 37,356 | 30 | 1 | 0 | A | 0.008672 | 11.96 | [actual comparison](validation/images/phase8_tank500l_native.jpg) |
+| [MGN15 滑块 / linear guide block](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Mechanical%20Parts/Bearings/linear_bearings/LinearSlide-MGN15x-Block.step) | 33,804 | 132 | 1 | 0 | B | 0.003423 | 16.03 | [actual comparison](validation/images/phase8_linear_slide_native.jpg) |
+| [HVAC 渐缩弯管 / large HVAC transition](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step) | 670,830 | — | — | — | F | — | 300.00 | [source only](validation/images/phase8_hvac_large_timeout.jpg) |
+
+**前后验收：** 气缸完整 FBX 由 C 12,878（170.11s）→ C 10,093（144.05s）→ A 92（10.18s），四件位置/身份逐一验证。水箱由 C 713 面 / 12,171 自由边、0.08283 mm → A 30 原生面 / 零自由边。MGN15 滑块由 F 126 面 / 566 自由边、0.30764 mm → B 132 原生面 / 零自由边，保留一外壳、一真实封闭反向内腔，原始 CAD 178 面的事后双向采样最大差 0.00074 mm。HVAC 670,830 三角面三件真实源模型 300 s 超时，未交付 STEP，不计成功。GP8 仍然 C，最终本轮实测与旧 C 级结果同量级，时间受有限曲面回退预算影响。
+
+**来源归属 / Source attribution:** [FreeCAD Library CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)；源 STEP 版本固定、原作者和贡献历史见结构化记录。源 CAD 只用于网格派生与事后比对，不参与逆向拟合；FBX 来自原始实体分组，不宣称是厂商原生 FBX。
+
+**事后原 CAD 对照：** 水箱原始 30 面与重建 30 面，最大采样差 0.00250 mm，体积相对差约 5.1e-10；气缸四件的各自原 CAD 对照见 JSON。实际图右侧均为真正 STEP 回读。
+
+![气缸四件完整 FBX / pneumatic assembly, source and actual STEP](validation/images/phase8_pneumatic_fbx_native.jpg)
+
+![500L 水箱 / 500L tank, source and actual STEP](validation/images/phase8_tank500l_native.jpg)
+
+![MGN15 滑块 / linear guide block, source and actual STEP](validation/images/phase8_linear_slide_native.jpg)
+
+![HVAC 渐缩弯管 / large HVAC transition, source only](validation/images/phase8_hvac_large_timeout.jpg)
