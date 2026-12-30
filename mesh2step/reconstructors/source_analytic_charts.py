@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -787,6 +787,33 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                   "reference_grade":"C" if len(residual) else None}
         return (solid,evidence) if return_evidence else solid
 
+    def try_final_patches(specs,residual,prior,height):
+        # Source isolation changes after strip and connected-chart recovery.
+        # A second bounded attempt on the actual residual graph can reveal
+        # supported cylinders or measured heightfields that were previously
+        # mixed with unrelated source regions.
+        if not recover_final_patches or not 20<=len(residual)<=300:return None
+        from .source_residual_primitives import recover_residual_primitives
+        try:
+            more,left,extra=recover_residual_primitives(mesh,residual,tol,debug)
+            proof=[{**p,"kind":"final_residual_"+p["kind"]} for p in extra]
+            h=list(height);budget=[48];remain=[]
+            for group in sorted(_connected_indices(mesh,left),key=lambda ix:-float(mesh.face_areas[ix].sum())):
+                if len(group)<12 or budget[0]<=0:
+                    remain.extend(map(int,group));continue
+                recovered,rest,pp=_local_measured_source_charts(mesh,group,tol,budget)
+                more.extend(recovered);remain.extend(map(int,rest))
+                for (_,spec),pr in zip(recovered,pp):
+                    record={**pr,"source_stage":"final_residual"}
+                    h.append(record)
+                    proof.append({"kind":"final_residual_measured_heightfield",**pr})
+            remain=np.asarray(sorted(remain),np.int64)
+            if len(residual)-len(remain)<6 or not more:return None
+            if debug:print("FINAL_RESIDUAL_PATCHES",len(residual),len(remain),len(more),flush=True)
+            return finish(specs+more,remain,prior+proof,h)
+        except Exception as error:
+            if debug:print("FINAL_RESIDUAL_PATCH_FAILED",error,flush=True)
+            return None
     if allow_reference_residual and recover_residual and recover_measured_strips and len(residual)>=6:
         from .source_measured_extrusion import recover_residual_measured_cylindrical_strips
         old_projected=projected_proofs
@@ -799,6 +826,8 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                     expanded,remaining,updates,extra=extend_measured_heightfield_groups(mesh,specs+more,left,tol,height_charts,debug)
                     if extra:
                         updated_height=[updates.get(id(p),p) for p in height_proofs]
+                        trial=try_final_patches(expanded,remaining,residual_proofs+proof+extra,updated_height)
+                        if trial is not None:return trial
                         if recover_terminal:
                             from .source_residual_primitives import extend_terminal_source_charts
                             ex2,rem2,up2,new2,pr2=extend_terminal_source_charts(mesh,expanded,remaining,tol,dict(height_charts),debug)
@@ -811,11 +840,15 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                         trial=finish(expanded,remaining,residual_proofs+proof+extra,
                                      [updates.get(id(p),p) for p in height_proofs])
                         if trial is not None:return trial
+                trial=try_final_patches(specs+more,left,residual_proofs+proof,height_proofs)
+                if trial is not None:return trial
                 trial=finish(specs+more,left,residual_proofs+proof,height_proofs)
                 if trial is not None:return trial
         except Exception as error:
             if debug:print("SOURCE_RESIDUAL_MEASURED_STRIP_FAILED",error,flush=True)
         projected_proofs=old_projected
+    result=try_final_patches(specs,residual,residual_proofs,height_proofs)
+    if result is not None:return result
     result=finish(specs,residual,residual_proofs,height_proofs)
     if result is None and before_height is not None:
         result=finish(*before_height)

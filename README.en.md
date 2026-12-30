@@ -2,7 +2,7 @@
 
 <p align="center"><b>Reconstruct STEP B-Reps from STL and other triangle meshes for CAD reuse and reverse engineering: recover analytic surfaces where possible, reduce triangulated fragments and work offline.</b></p>
 
-<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./docs/VALIDATION_REPORT.md"><b>Real-model validation report</b></a></p>
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./docs/VALIDATION_REPORT.en.md"><b>Real-model validation report</b></a></p>
 
 <p align="center">
   <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge&logo=windows" alt="Download for Windows x64"></a>
@@ -38,7 +38,7 @@ Try [complex mechanical STL and reconstructed STEP samples (ZIP)](https://raw.gi
 
 ## Real-model validation and conversion results
 
-**[Read the complete validation report (sources, comparisons, failures and reproduction) →](./docs/VALIDATION_REPORT.md)**
+**[Read the complete validation report (sources, comparisons, failures and reproduction) →](./docs/VALIDATION_REPORT.en.md)**
 
 The report covers meshes derived from public engineering CAD, real industrial-robot STL files, FBX objects and instances, and large models. Images show the actual input mesh and independently read-back STEP. Records include CAD surface types and counts, closed solids, free edges, bidirectional sampled deviations, elapsed times and source provenance. Grades A/B pass the specified geometric and topology checks; C is reference-only (including faceted fallbacks), and F is failure. Neither C nor F is counted as success. **Sampled deviations are not a continuous full-surface error bound.**
 
@@ -47,10 +47,10 @@ The report covers meshes derived from public engineering CAD, real industrial-ro
 | NIST dense bellows | 407,440 → 35 | A · one closed solid |
 | NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
 | Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
-| [FESTO valve body](./docs/VALIDATION_REPORT.md#phase-27) | 10,786 → 201 | B · one closed solid, no reference facets |
+| [FESTO valve body](./docs/VALIDATION_REPORT.en.md#phase-27) | 10,786 → 201 | B · one closed solid, no reference facets |
 | Large three-part HVAC assembly | 670,830 → 2,225 | C · 3/3 closed, reference facets remain |
 
-<p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>
 
 Controlled synthetic engineering examples, including piping racks, drive assemblies and drilled plates, are also available: [complex-case results and downloads](./docs/showcase/complex/README.md) · [benchmark methodology](./docs/MODEL_TESTING.md).
 

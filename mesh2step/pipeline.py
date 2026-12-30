@@ -494,27 +494,32 @@ def convert_mesh_to_step(
         strip_possible=bool(cfg.enable_freeform_fallback and not large_projected and
                              500<=len(mesh.faces)<=25000 and
                              any(f.ptype==PrimitiveType.CYLINDER for f in fits.values()))
-        candidates=([(True,True,True,False,False,False)] if large_projected else [])
+        candidates=([(True,True,True,False,False,False,False)] if large_projected else [])
         if strip_possible:
-            candidates.extend([(True,True,False,True,True,True),(True,True,False,True,True,False),(True,True,False,True,False,False)])
-        candidates += [(True,True,False,False,False,False),(True,False,False,False,False,False),(False,False,False,False,False,False)]
+            candidates.extend([(True,True,False,True,True,True,True),(True,True,False,True,True,True,False),(True,True,False,True,True,False,False),(True,True,False,True,False,False,False)])
+        candidates += [(True,True,False,False,False,False,True),(True,True,False,False,False,False,False),(True,False,False,False,False,False,False),(False,False,False,False,False,False,False)]
         skip_strip_retry=False
         skip_group_retry=False
         skip_terminal_retry=False
-        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal in candidates:
+        skip_final_retry=set()
+        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal,with_final in candidates:
+            retry_key=(with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal)
+            if not with_final and retry_key in skip_final_retry:continue
             if skip_terminal_retry and with_groups and not with_terminal:continue
             if skip_group_retry and with_strips and not with_groups:continue
             if skip_strip_retry and with_residual_recovery and with_height_extension and not with_projected and not with_strips:continue
             if skip_native_height_retry and with_residual_recovery and not with_height_extension and not with_projected:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups,recover_terminal=with_terminal)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups,recover_terminal=with_terminal,recover_final_patches=with_final)
                 strip_changed=False
                 group_changed=False
                 terminal_changed=False
+                final_changed=False
                 if result is not None:
                     candidate_shape,evidence=result
                     strip_changed=any(p.get("kind") in ("measured_residual_cylindrical_strip","measured_residual_freeform_extrusion") for p in evidence.get("residual_analytic_proofs",[]))
+                    final_changed=any(str(p.get("kind","")).startswith("final_residual_") for p in evidence.get("residual_analytic_proofs",[]))
                     terminal_changed=any(str(p.get("kind","")).startswith("terminal_") for p in evidence.get("residual_analytic_proofs",[]))
                     group_changed=any(p.get("kind")=="measured_heightfield_connected_group_extension" for p in evidence.get("residual_analytic_proofs",[]))
                     changed=bool(evidence.get('residual_analytic_proofs'))
@@ -567,6 +572,9 @@ def convert_mesh_to_step(
                     continue
                 # On failed independent readback of a grouped extension,
                 # retry the original strips without group absorption.
+                if with_final:
+                    if final_changed:continue
+                    skip_final_retry.add(retry_key)
                 if with_terminal:
                     if terminal_changed:continue
                     skip_terminal_retry=True
@@ -627,6 +635,18 @@ def convert_mesh_to_step(
 
     from .export.delivery_recovery import compact_verified_planar_reference
     delivery=compact_verified_planar_reference(output_step,mesh,cfg,delivery,brep_info.setdefault("warnings",[]))
+    # A failed native/NURBS conversion of an ambiguous, large STL soup
+    # may still preserve the measured source surfaces as an honest C
+    # reference. It must not become a positive material solid.
+    if delivery.get("quality_grade")=="F":
+        from .reconstructors.signed_shell_reference import build_signed_source_shell_reference
+        candidate=build_signed_source_shell_reference(input_path,mesh,cfg,output_step,delivery)
+        if candidate is not None:
+            delivery=candidate;d=delivery["deviation"]
+            brep_info.update({"brep_rms_mm":max(d[k]["rms_mm"] for k in ("mesh_to_step","step_to_mesh")),
+                "brep_max_mm":max(d[k]["max_mm"] for k in ("mesh_to_step","step_to_mesh")),
+                "eval_mode":"signed_source_shell_reference_step_readback",
+                "warnings":["FACETED_REFERENCE: exact source shell reference, no inferred material solid; not reverse success."]})
     delivery["pre_export"] = {k: brep_info[k] for k in
                               ("brep_valid", "is_solid", "volume_mm3") if k in brep_info}
     brep_info["brep_valid"] = bool(delivery.get("brep_valid"))
