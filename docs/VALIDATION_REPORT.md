@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实阀体折回面修复（第二十三阶段）](#phase-23) · [大型机器人基座混合曲面（第二十二阶段）](#phase-22) · [大型连杆原生曲面（第二十一阶段）](#phase-21) · [最新结构化实测记录](validation/phase_0165_results.json)
+**最新阶段 / Latest:** [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [真实阀体折回面修复（第二十三阶段）](#phase-23) · [大型机器人基座混合曲面（第二十二阶段）](#phase-22) · [最新结构化实测记录](validation/phase_0170_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1594,3 +1594,32 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 ![Actual source triangular mesh, independently reloaded native STEP and actual nonplanar surfaces highlighted](validation/images/phase23_body01_native.jpg)
 
 左侧为真实源三角面，中间实际 STEP 原生拓扑边，右侧绿色为105个真实非平面CAD面。其余三件阀体04/06/07仍为C级参考，不计逆向成功。本次七件真阀体4 B、3 C（非新的独立数据集，与历史相同真实源）。真实十控制9 A/B，小GP8 C，完整69模块385通过、1跳过、0失败。
+
+
+<a id="phase-24"></a>
+
+## Phase 24: measured residual extruded curves / 第二十四阶段
+
+[真实 STEP 读回及结构化记录](validation/phase_0170_results.json)。真实 FESTO 阀体04的粗分段圆柱虽顶点拟合误差很小，但原源弦体形状不足以严格恢复名义圆柱。先保留此前验证通过的真实源曲面；在剩余真实相邻源片中，以原拟合轴作为方向假设或由至少三个真实源法向角站和法向SVD得到实际近零奇异值支持的挤出轴，以正交本地坐标完成原源域、轴向/截面投影与连续源弦误差证明，再还原原始空间位置。原被验证的6片且4站源曲线允许专用小条带证明，原普通默认门槛不变。若共享边、原生实体或实际STEP独立读回失败，回到之前候选，不丢弃源片或扩大公差。
+
+| 真实模型 | 原始网格三角面 | 上一阶段 → 本次生产CLI CAD面 | 原 → 本次源参考余片 | 原 → 本次参考面积比例 | 综合验收 mm | 实际秒 |
+|---|---:|---|---:|---:|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.000000% → 0.000000% | 0.019504939 | 196.64 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.000000% → 0.000000% | 0.035333728 | 109.11 |
+| festo_body04 | 10,786 | C 268 → C 242 | 107 → 41 | 0.824577% → 0.006247% | 0.038756390 | 279.39 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.000000% → 0.000000% | 0.019358455 | 209.37 |
+| festo_body06 | 11,720 | C 305 → C 259 | 158 → 88 | 1.496472% → 0.452727% | 0.039561876 | 251.12 |
+| festo_body07 | 10,246 | C 419 → C 419 | 252 → 252 | 1.053081% → 1.053081% | 0.047054491 | 211.01 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.000000% → 0.000000% | 0.019441676 | 67.11 |
+
+阀体04独立诊断中从268面→244面并恢复60个源片，再从244面→242面并恢复6个实测沿X条带；本次实际生产CLI 242 CAD面，1闭合实体、0自由边、0无效面。7真实连续曲线证明覆盖66原始归一源片，最大连续证明误差 0.003907239 mm，明确剩余41源片（实际面积0.006247%）为参考，**C级，不计逆向成功**。全部面类型和独立双向采样见结构化记录。真实对比图使用实际交付文件重新读回，绿色为实际非平面曲面。
+
+![Actual source triangular mesh, independently reloaded native STEP, and actual nonplanar surfaces highlighted](validation/images/phase24_body04_native.jpg)
+
+阀体06由305面降至259面，三组经过原源法向和连续测量证明的真实挤出条带覆盖70片原源三角面，剩88片（实际面积0.452727%，原1.496472%）。实际独立STEP读回1闭合实体、0自由边、0无效面，综合误差0.039561876 mm，仍为C级参考，而非逆向成功。
+
+![FESTO valve body 06 source and independently reloaded STEP](validation/images/phase24_festo_body06.jpg)
+
+真实十控制9 A/B，小GP8 C，完整69模块388通过、1跳过、0失败。原数据均与历史真实源相同，不把重复验证计作新增成功。
+
+并发计时异常原记录及原阈值隔离复测一并保留。

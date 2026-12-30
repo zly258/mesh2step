@@ -111,3 +111,59 @@ def test_projected_reference_refuses_open_or_small_source_volume():
     from mesh2step.reconstructors.source_projected_reference import build_projected_source_reference
     assert build_projected_source_reference(SimpleNamespace(faces=np.zeros((13228,3),int),vertices=np.zeros((3,3)),is_watertight=False),.035) is None
     assert build_projected_source_reference(SimpleNamespace(faces=np.zeros((100,3),int),vertices=np.zeros((3,3)),is_watertight=True),.035) is None
+
+def test_measured_oblique_chart_rotates_back_to_original_source_frame():
+    from mesh2step.reconstructors.organic_surface import _try_share_source_chart_edges
+    from mesh2step.geometry.brep_sampling import sampled_patch_matches_source
+    from scipy.spatial.transform import Rotation
+    v,t=unpaired_strip();R=Rotation.from_euler('xyz',[.23,.59,.14]).as_matrix()
+    v=v@R.T+[150.,20.,-89.]
+    proof=[];spec=measured_projected_extrusion_spec(v,t,.035,axis_vector=R[:,2],proof_records=proof)
+    assert spec is not None and np.allclose(proof[0]['axis_direction_world'],R[:,2])
+    assert proof[0]['continuous_source_bound_mm']<=.028
+    shared=_try_share_source_chart_edges([spec],np.empty((0,3),dtype=np.int64),v,.035)
+    assert shared is not None and shared[1]['brep_valid']
+    assert sampled_patch_matches_source(shared[0],v,t,.05,128)
+
+def test_six_face_measured_cylinder_residual_preserves_other_source_facets():
+    import trimesh
+    from types import SimpleNamespace
+    from mesh2step.core.types import PrimitiveType
+    from mesh2step.reconstructors.source_measured_extrusion import recover_residual_measured_cylindrical_strips
+    theta=np.linspace(-.2,.2,4);xy=10*np.c_[np.cos(theta),np.sin(theta)]
+    v=np.vstack([np.c_[xy,np.zeros(4)],np.c_[xy,np.full(4,10.)],[[20.,0.,0.],[21.,0.,0.],[20.,1.,0.]]])
+    t=np.asarray([[a,a+1,a+4] for a in range(3)]+[[a+1,a+5,a+4] for a in range(3)]+[[8,9,10]])
+    q=trimesh.Trimesh(v,t,process=False)
+    m=SimpleNamespace(vertices=q.vertices,faces=q.faces,face_normals=q.face_normals,face_areas=q.area_faces,face_adjacency=q.face_adjacency)
+    r=SimpleNamespace(region_id=6,face_indices=np.arange(6))
+    fit=SimpleNamespace(ptype=PrimitiveType.CYLINDER,max_error=.00001,params={'axis':np.array([0.,0.,1.])})
+    assert measured_projected_extrusion_spec(v,t[:6],.035,axis_index=2) is None # old default unchanged
+    specs,left,proof=recover_residual_measured_cylindrical_strips(m,np.arange(7),[r],{6:fit},.035)
+    assert len(specs)==1 and np.array_equal(left,[6])
+    assert proof[0]['source_triangles']==6 and proof[0]['continuous_source_bound_mm']<=.028
+    # A nominal fitted axis without measured curved source support is not enough.
+    fit.params['axis']=np.array([1.,0.,0.])
+    s,left,p=recover_residual_measured_cylindrical_strips(m,np.arange(7),[r],{6:fit},.035)
+    assert not s and not p and np.array_equal(left,np.arange(7))
+
+def test_freeform_residual_axis_is_measured_not_nominal():
+    import trimesh
+    from types import SimpleNamespace
+    from scipy.spatial.transform import Rotation
+    from mesh2step.reconstructors.source_measured_extrusion import recover_residual_measured_cylindrical_strips
+    theta=np.linspace(-.2,.2,4);xy=10*np.c_[np.cos(theta),np.sin(theta)]
+    v=np.vstack([np.c_[xy,np.zeros(4)],np.c_[xy,np.full(4,10.)]])
+    t=np.asarray([[a,a+1,a+4] for a in range(3)]+[[a+1,a+5,a+4] for a in range(3)])
+    R=Rotation.from_euler('xyz',[.3,.6,.2]).as_matrix()
+    q=trimesh.Trimesh(v@R.T,t,process=False)
+    m=SimpleNamespace(vertices=q.vertices,faces=q.faces,face_normals=q.face_normals,face_areas=q.area_faces,face_adjacency=q.face_adjacency)
+    s,left,p=recover_residual_measured_cylindrical_strips(m,np.arange(6),[],{},.035,include_freeform=True)
+    assert len(s)==len(p)==1 and not len(left)
+    assert p[0]['kind']=='measured_residual_freeform_extrusion'
+    assert abs(np.dot(p[0]['axis_direction_world'],R[:,2]))>.99999
+    assert p[0]['continuous_source_bound_mm']<=.028
+    # Exact coplanarity cannot be promoted to a new nonplanar chart.
+    v[:,1]=0.;q=trimesh.Trimesh(v,t,process=False)
+    m=SimpleNamespace(vertices=q.vertices,faces=q.faces,face_normals=q.face_normals,face_areas=q.area_faces,face_adjacency=q.face_adjacency)
+    s,left,p=recover_residual_measured_cylindrical_strips(m,np.arange(6),[],{},.035,include_freeform=True)
+    assert not s and not p and len(left)==6

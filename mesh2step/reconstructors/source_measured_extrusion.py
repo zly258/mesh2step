@@ -81,7 +81,7 @@ def _bounded_profile(s,xy,eps):
     return None
 
 
-def measured_projected_extrusion_spec(vertices,triangles,tolerance_mm,*,axis_index=None,proof_records=None):
+def measured_projected_extrusion_spec(vertices,triangles,tolerance_mm,*,axis_index=None,axis_vector=None,proof_records=None,allow_small_measured_strip=False):
     """Recovered open profile extruded along a measured Cartesian direction.
 
     A candidate may have varying axial end stations and real trim holes.
@@ -98,7 +98,16 @@ def measured_projected_extrusion_spec(vertices,triangles,tolerance_mm,*,axis_ind
     except ImportError:
         from OCP.collections import Array2_gp_Pnt as Array2,Array1_double as ArrR,Array1_int as ArrI
     t=np.asarray(triangles,np.int64);verts=np.asarray(vertices,float)
-    if not 8<=len(t)<=5000 or tolerance_mm<=0:return None
+    frame=None
+    if axis_vector is not None:
+        axis=np.asarray(axis_vector,float)
+        if axis.shape!=(3,) or not np.all(np.isfinite(axis)) or np.linalg.norm(axis)<1e-12:return None
+        axis=axis/np.linalg.norm(axis)
+        ref=np.eye(3)[int(np.argmin(np.abs(axis)))]
+        x=np.cross(ref,axis);x/=np.linalg.norm(x);y=np.cross(axis,x)
+        frame=np.column_stack([x,y,axis]);verts=verts@frame
+        axis_index=2
+    if not (6 if allow_small_measured_strip else 8)<=len(t)<=5000 or tolerance_mm<=0:return None
     p=verts[t];cross=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]);lens=np.linalg.norm(cross,axis=1)
     if np.any(lens<=1e-12):return None
     normals=cross/lens[:,None]
@@ -150,9 +159,14 @@ def measured_projected_extrusion_spec(vertices,triangles,tolerance_mm,*,axis_ind
             vk=ArrR(1,2);vm=ArrI(1,2);vk.SetValue(1,0);vk.SetValue(2,hi-lo);vm.SetValue(1,2);vm.SetValue(2,2)
             poles=Array2(1,len(curve.c),1,2)
             for i,xy0 in enumerate(curve.c,1):
-                xyz=np.zeros(3);xyz[dims]=xy0;xyz[ax]=lo;poles.SetValue(i,1,gp_Pnt(*xyz));xyz[ax]=hi;poles.SetValue(i,2,gp_Pnt(*xyz))
+                xyz=np.zeros(3);xyz[dims]=xy0;xyz[ax]=lo
+                poles.SetValue(i,1,gp_Pnt(*(frame@xyz if frame is not None else xyz)))
+                xyz[ax]=hi;poles.SetValue(i,2,gp_Pnt(*(frame@xyz if frame is not None else xyz)))
             surf=Geom_BSplineSurface(poles,uk,vk,um,vm,curve.k,1,False,False)
-            if proof_records is not None:proof_records.append({"source_triangles":len(t),"axis":ax,"profile_stations":len(s),"profile_poles":len(curve.c),"continuous_source_chord_error_mm":chord,"continuous_profile_error_mm":err,"continuous_source_bound_mm":chord+err})
+            if proof_records is not None:
+                proof={"source_triangles":len(t),"axis":ax,"profile_stations":len(s),"profile_poles":len(curve.c),"continuous_source_chord_error_mm":chord,"continuous_profile_error_mm":err,"continuous_source_bound_mm":chord+err}
+                if frame is not None:proof["axis_direction_world"]=axis.tolist()
+                proof_records.append(proof)
             return surf,[(np.asarray(loops[i]),ul[i]) for i in order]
     return None
 
@@ -204,3 +218,69 @@ def recover_projected_extrusion_charts(mesh,indices,tolerance_mm,*,max_attempts=
         if attempts>=max_attempts or len(found)>=128:break
     if debug:print('PROJECTED_EXTRUSION_SUBSETS',len(ix),len(found),sum(len(g) for g,_ in found),attempts,flush=True)
     return found,ix[available[ix]],proofs
+
+
+def recover_residual_measured_cylindrical_strips(mesh,residual,regions,fits,tol,debug=False,include_freeform=False):
+    """Measure remaining source strips on verified fitted cylindrical axes.
+
+    The fitted cylinder provides only a direction hypothesis. Coarse
+    mesh chord deviation can prohibit an actual analytic cylinder. A
+    continuously proven trimmed measured spline may represent the
+    original source instead without inventing a nominal circular form.
+    """
+    from .source_analytic_charts import _connected_indices
+    from ..core.types import PrimitiveType
+    residual=np.asarray(residual,np.int64);n=len(mesh.faces)
+    if not 6<=len(residual)<=2000:return [],residual,[]
+    active=np.zeros(n,bool);active[residual]=True
+    found=[];proofs=[];attempts=0
+    for r in regions:
+        fit=fits[r.region_id]
+        if fit.ptype!=PrimitiveType.CYLINDER or fit.max_error>tol*.25:continue
+        ix=r.face_indices[active[r.face_indices]]
+        if len(ix)<6:continue
+        axis=np.asarray(fit.params['axis'],float).copy();length=np.linalg.norm(axis)
+        if length<1e-12 or not np.isfinite(length):continue
+        axis/=length
+        for g in _connected_indices(mesh,ix):
+            if not 6<=len(g)<=500 or attempts>=80:continue
+            attempts+=1
+            nn=mesh.face_normals[g]
+            if np.max(np.abs(nn@axis))>.025:continue
+            # At least three distinct original angular stations, real
+            # curvature rather than a plane split into small triangles.
+            stations=[]
+            for q in nn:
+                if not any(float(q@p)>.99995 for p in stations):stations.append(q)
+                if len(stations)>=3:break
+            if len(stations)<3:continue
+            pp=[]
+            try:spec=measured_projected_extrusion_spec(mesh.vertices,mesh.faces[g],tol,axis_vector=axis,proof_records=pp,allow_small_measured_strip=True)
+            except Exception:spec=None
+            if spec is None or not pp:continue
+            found.append((g,spec));active[g]=False;proofs.append({'kind':'measured_residual_cylindrical_strip','region_id':int(r.region_id),**pp[0]})
+    if include_freeform:
+        # A residual curved strip in a freeform region can still have a
+        # measured extrusion direction from original facet normals. Require
+        # at least three actual angular stations and a small third singular
+        # value, then use exactly the same continuous source proof.
+        for g in _connected_indices(mesh,residual[active[residual]]):
+            if not 6<=len(g)<=500 or attempts>=100:continue
+            attempts+=1
+            nn=mesh.face_normals[g];stations=[]
+            for q in nn:
+                if not any(float(q@p)>.99995 for p in stations):stations.append(q)
+                if len(stations)>=3:break
+            if len(stations)<3:continue
+            _,sv,V=np.linalg.svd(nn,full_matrices=False)
+            if sv[1]<.02*sv[0] or sv[2]>.01*sv[0]:continue
+            axis=V[-1]
+            if np.max(np.abs(nn@axis))>.02:continue
+            pp=[]
+            try:spec=measured_projected_extrusion_spec(mesh.vertices,mesh.faces[g],tol,axis_vector=axis,proof_records=pp,allow_small_measured_strip=True)
+            except Exception:spec=None
+            if spec is None or not pp:continue
+            found.append((g,spec));active[g]=False
+            proofs.append({'kind':'measured_residual_freeform_extrusion','axis_singular_values':sv.tolist(),**pp[0]})
+    if debug:print("SOURCE_RESIDUAL_MEASURED_STRIP",len(found),sum(len(g) for g,_ in found),flush=True)
+    return found,residual[active[residual]],proofs

@@ -486,14 +486,28 @@ def convert_mesh_to_step(
         skip_native_height_retry=False
         large_projected=bool(cfg.enable_freeform_fallback and 12000<=len(mesh.faces)<=25000 and
                              any(len(r.face_indices)>10000 for r in regions))
-        candidates=([(True,True,True)] if large_projected else [])+[(True,True,False),(True,False,False),(False,False,False)]
-        for with_residual_recovery,with_height_extension,with_projected in candidates:
+        # A continuously re-proven measured residual strip is an
+        # alternate, not a replacement of previously good native charts.
+        # If its final actual STEP readback fails, retry the unchanged
+        # ordinary chart candidate. If no strip was accepted the retry
+        # would be identical and is skipped.
+        strip_possible=bool(cfg.enable_freeform_fallback and not large_projected and
+                             500<=len(mesh.faces)<=25000 and
+                             any(f.ptype==PrimitiveType.CYLINDER for f in fits.values()))
+        candidates=([(True,True,True,False)] if large_projected else [])
+        if strip_possible:candidates.append((True,True,False,True))
+        candidates += [(True,True,False,False),(True,False,False,False),(False,False,False,False)]
+        skip_strip_retry=False
+        for with_residual_recovery,with_height_extension,with_projected,with_strips in candidates:
+            if skip_strip_retry and with_residual_recovery and with_height_extension and not with_projected and not with_strips:continue
             if skip_native_height_retry and with_residual_recovery and not with_height_extension and not with_projected:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips)
+                strip_changed=False
                 if result is not None:
                     candidate_shape,evidence=result
+                    strip_changed=any(p.get("kind") in ("measured_residual_cylindrical_strip","measured_residual_freeform_extrusion") for p in evidence.get("residual_analytic_proofs",[]))
                     changed=bool(evidence.get('residual_analytic_proofs'))
                     extended_height=any(p.get('kind')=='measured_heightfield_extension' for p in evidence.get('residual_analytic_proofs',[]))
                     residual=int(evidence.get("faceted_source_triangles",0))
@@ -542,6 +556,9 @@ def convert_mesh_to_step(
                 # replace the previously available native/mixed search.
                 if with_projected:
                     continue
+                if with_strips:
+                    if strip_changed:continue
+                    skip_strip_retry=True
                 if result is None or not changed:
                     break
                 if with_height_extension and not extended_height:

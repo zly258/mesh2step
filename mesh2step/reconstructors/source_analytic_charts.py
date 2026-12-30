@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -782,6 +782,18 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                   "reference_grade":"C" if len(residual) else None}
         return (solid,evidence) if return_evidence else solid
 
+    if allow_reference_residual and recover_residual and recover_measured_strips and len(residual)>=6:
+        from .source_measured_extrusion import recover_residual_measured_cylindrical_strips
+        old_projected=projected_proofs
+        try:
+            more,left,proof=recover_residual_measured_cylindrical_strips(mesh,residual,regions,fits,tol,debug,include_freeform=True)
+            if more:
+                projected_proofs=old_projected+proof
+                trial=finish(specs+more,left,residual_proofs+proof,height_proofs)
+                if trial is not None:return trial
+        except Exception as error:
+            if debug:print("SOURCE_RESIDUAL_MEASURED_STRIP_FAILED",error,flush=True)
+        projected_proofs=old_projected
     result=finish(specs,residual,residual_proofs,height_proofs)
     if result is None and before_height is not None:
         result=finish(*before_height)
