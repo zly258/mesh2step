@@ -1,6 +1,7 @@
 <h1 align="center">Mesh2STEP</h1>
 
-<p align="center"><b>Reconstruct STEP B-Reps from STL and other triangle meshes for CAD reuse and reverse engineering: recover analytic surfaces where possible, reduce triangulated fragments and work offline.</b></p>
+<p align="center"><b>Turn STL, OBJ and FBX meshes into CAD-ready STEP B-Reps, not just another collection of triangles.</b></p>
+<p align="center">Free and open source · Offline · Mechanical parts and industrial assemblies · Windows desktop and CLI</p>
 
 <p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./docs/VALIDATION_REPORT.en.md"><b>Real-model validation report</b></a></p>
 
@@ -10,49 +11,50 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 License"></a>
 </p>
 
-<p align="center"><a href="./docs/images/mesh2step-social-preview-en.png"><img src="./docs/images/mesh2step-social-preview-en.png" width="820" alt="Engineering-scale piping rack: actual STL mesh to STEP B-Rep assembly"></a></p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md#phase-30"><img src="./docs/validation/images/phase30_festo_body07.jpg" width="820" alt="Actual FESTO valve body, source triangle mesh and independently reloaded STEP"></a></p>
+<p align="center"><b>Real valve: 10,246 source triangles → 204 CAD faces, one closed solid, no reference facets.</b></p>
 
-Have an STL or OBJ model that your CAD software treats as thousands of triangles? Mesh2STEP reconstructs usable **STEP B-Rep geometry** from mesh files so you can measure, inspect and work with the resulting geometry in CAD. It runs on your computer, with no cloud upload required for conversion.
+Have a scan, equipment mesh or legacy STL that is hard to reuse in CAD? Mesh2STEP uses Open CASCADE (OCP) to reconstruct surfaces and solids, then independently reads back the exported STEP to check the actual result. It is not simply a triangle-to-planar-face exporter.
 
-**STL · OBJ · PLY · OFF · GLB/GLTF · 3MF · FBX → STEP (AP214 by default; AP203/AP242 optional).**
+**STL · OBJ · PLY · OFF · GLB/GLTF · 3MF · FBX → STEP (AP214 / AP203 / AP242)**
 
-## What you can do
+## Why try it?
 
-- Reconstruct planes, cylinders, cones, spheres and tori instead of exporting every triangle as a separate planar face.
-- Rebuild mechanical features, curved shapes and multi-body geometry.
-- Preview and inspect geometry with a 3D viewport, sections, deviation heatmaps and QA reports.
-- Convert a file or a folder using the desktop application or CLI.
-- Process models locally, without a paid subscription or account.
+- **Mechanical reverse engineering:** recover analytic surfaces, mechanical features, complex curves and multi-body geometry to reduce mesh fragmentation.
+- **Large and multi-body models:** use measured closed components, FBX object hierarchy and instance placement, reconstructing components where supported by the source.
+- **Surface-first recovery:** analytic surfaces, measured source-supported NURBS, then explicitly classified reference facets. Reference geometry is not presented as successful recovery.
+- **Inspectable results:** 3D preview, sections, deviation heatmaps, free edges and independent STEP QA reports.
+- **Free, offline and batch-friendly:** no model upload or subscription; folder conversion, isolated workers, timeout and cancellation.
 
-Mesh2STEP reconstructs B-Rep geometry; it does **not** recover the original CAD feature tree, dimensions or constraints. Accuracy and watertightness depend on input mesh quality and geometry complexity.
+## Actual conversion results
+
+**[Complete validation report: sources, actual comparisons, failures and reproduction →](./docs/VALIDATION_REPORT.en.md)**
+
+| Representative real engineering source | Source triangles → STEP faces | Independent acceptance |
+|---|---:|---|
+| NIST dense bellows | 407,440 → 35 | A · closed analytic solid |
+| NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
+| Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
+| [FESTO valve bodies](./docs/VALIDATION_REPORT.en.md#phase-30) | 10,246 → 204 (example) | All seven B; no reference facets |
+| Large three-part HVAC assembly | 670,830 → 2,225 | C · reference only, not full recovery |
+
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/phase6_bellows_407440_recovered.jpg" width="820" alt="NIST dense bellows, actual source mesh and STEP comparison"></a></p>
+<p align="center">Dense bellows: over 400,000 source triangles reconstructed as 35 CAD faces.</p>
+
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="820" alt="NIST scanner multi-body assembly, actual source mesh and independently reloaded STEP"></a></p>
+<p align="center">Multi-body assembly: component closure, original placement and geometry are checked separately.</p>
+
+The report covers public engineering CAD-derived meshes, original industrial robot STL files, FBX and large models. **A/B** meet specified acceptance gates; **C/F are not successes**. Sampled bidirectional deviations are not a continuous full-surface error bound. These are main-branch development and regression results; published Windows packages may not yet include the latest algorithms.
 
 ## Get started in 3 steps
 
-1. [Download the latest Windows portable 7z release](https://github.com/zly258/mesh2step/releases/latest) (Windows 10/11 x64).
-2. Extract the archive and launch `Mesh2STEP.exe`.
-3. Open your mesh, reconstruct it, inspect the result and export STEP.
+1. [Download the portable Windows release](https://github.com/zly258/mesh2step/releases/latest) (Windows 10/11 x64).
+2. Extract the `.7z` archive and launch `Mesh2STEP.exe`.
+3. Open mesh → reconstruct → inspect solids and deviations → export STEP.
 
-> The validation report below covers **main-branch development and regression results**. Published Windows packages may not yet include later improvements; these metrics should not be treated as acceptance results for a released package.
+**No model of your own?** Try [complex mechanical samples (STL + STEP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) or [111-solid piping rack](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip) locally; [more controlled engineering examples](./docs/showcase/complex/README.md).
 
-Try [complex mechanical STL and reconstructed STEP samples (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) or the [111-solid piping rack (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip).
-
-## Real-model validation and conversion results
-
-**[Read the complete validation report (sources, comparisons, failures and reproduction) →](./docs/VALIDATION_REPORT.en.md)**
-
-The report covers meshes derived from public engineering CAD, real industrial-robot STL files, FBX objects and instances, and large models. Images show the actual input mesh and independently read-back STEP. Records include CAD surface types and counts, closed solids, free edges, bidirectional sampled deviations, elapsed times and source provenance. Grades A/B pass the specified geometric and topology checks; C is reference-only (including faceted fallbacks), and F is failure. Neither C nor F is counted as success. **Sampled deviations are not a continuous full-surface error bound.**
-
-| Representative real data | Source triangles → STEP faces | Independent validation |
-|---|---:|---|
-| NIST dense bellows | 407,440 → 35 | A · one closed solid |
-| NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
-| Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
-| [FESTO valve body](./docs/VALIDATION_REPORT.en.md#phase-29) | 11,720 → 173 | B · one closed solid, no reference facets |
-| Large three-part HVAC assembly | 670,830 → 2,225 | C · 3/3 closed, reference facets remain |
-
-<p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>
-
-Controlled synthetic engineering examples, including piping racks, drive assemblies and drilled plates, are also available: [complex-case results and downloads](./docs/showcase/complex/README.md) · [benchmark methodology](./docs/MODEL_TESTING.md).
+> Mesh2STEP reconstructs B-Rep geometry, not the original CAD feature history, driving dimensions or constraints. Accuracy and closure depend on source mesh quality and geometry complexity.
 
 ## Run from source and alternative downloads
 
@@ -63,7 +65,7 @@ pip install -r requirements.txt
 
 python -m mesh2step ui                              # launch desktop workbench
 python -m mesh2step convert input.stl output.stp    # single file
-python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
+python -m mesh2step batch ./stl_dir -o ./stp_out       # batch folder
 ```
 
 **Requirements**: Python 3.10–3.12; core dependencies `cadquery-ocp`, `trimesh`, `numpy`, `scipy`; the GUI also needs `PySide6` and `vtk`. The new showcase was tested with OCP 8; see [compatibility notes](./docs/showcase/README.md).
@@ -75,7 +77,7 @@ python -m mesh2step batch ./stl_dir ./stp_out       # batch folder
 | Capability | Engineering value |
 |---|---|
 | Analytic primitive fitting & global regularization | Detects planes, cylinders, cones, spheres, tori and ruled/revolved/extruded/swept features, with orthogonal/coaxial/equal-radius regularization (RMS rollback protection). |
-| Complex industrial feature reconstruction | Intersecting-cylinder boolean reconstruction (tees / oblique intersections), helical/elbow pipe sweeps via `MakePipeShell`, and assembly instance deduplication (265-part assembly, 69.1% reuse). |
+| Complex industrial feature reconstruction | Intersecting-cylinder boolean reconstruction (tees / oblique intersections), helical/elbow pipe sweeps via `MakePipeShell`, and assembly instance deduplication (preserves measured source instance placement). |
 | Organic multi-patch NURBS fallback | Normal-consistent 6D segmentation + shared C² boundary seams + boundary-weighted MLS bicubic NURBS fitting attempts to reconstruct smooth patches and sew them into a solid. |
 | Isolated sandbox process | OCCT runs in a subprocess: native crashes on malformed/self-intersecting meshes are isolated; timeout and cancellation supported. |
 | Native desktop workbench | System-native Qt controls, VTK 3D viewport, live sectioning, STEP deviation heatmap, free-edge highlight and self-contained HTML QC report. |
@@ -114,7 +116,7 @@ Each GitHub Release keeps exactly one `.7z` asset (`Mesh2STEP_v<version>_win64.7
 |---|---|---|
 | Architecture | Six-layer architecture and end-to-end data flow | [docs/ARCHITECTURE.en.md](./docs/ARCHITECTURE.en.md) / [中文](./docs/ARCHITECTURE.md) |
 | Algorithms | Full pipeline mathematics, data structures, fallbacks and performance | [docs/ALGORITHMS.md](./docs/ALGORITHMS.md) |
-| Model testing | 48-model test matrix, metrics, reproduction and gates | [docs/MODEL_TESTING.md](./docs/MODEL_TESTING.md) |
+| Model testing | Model test matrix, metrics, reproduction and gates | [docs/MODEL_TESTING.md](./docs/MODEL_TESTING.md) |
 | Benchmarks | Per-model parse rate, BRep deviation, timing and root-cause fixes | [docs/benchmarks.md](./docs/benchmarks.md) |
 | Release process | Release asset governance and checklist | [docs/RELEASE_PROCESS.md](./docs/RELEASE_PROCESS.md) |
 | Changelog | Algorithm upgrades, UI and packaging changes per version | [CHANGELOG.md](./CHANGELOG.md) |
