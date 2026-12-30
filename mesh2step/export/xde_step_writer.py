@@ -290,7 +290,62 @@ def read_xde_occurrences(path: str | Path):
         except Exception:pass
 
 
-def audit_source_occurrence_shape(shape, vertices, triangles, tolerance):
+class _OccurrenceTessellationCache:
+    """Small readback-native cache; never identify a source by similarity.
+
+    A cached tessellation belongs to the exact same OCCT TShape and
+    orientation. Only a proper rigid location transform may reuse it.
+    Every source occurrence still runs its own geometry and topology audit.
+    """
+    def __init__(self,max_entries=16,max_triangles=250000):
+        self.entries=[]
+        self.max_entries=max_entries
+        self.max_triangles=max_triangles
+        self.triangle_count=0
+
+    @staticmethod
+    def _placement(shape):
+        import numpy as np
+        tr=shape.Location().Transformation()
+        r=np.array([[tr.Value(i,j) for j in (1,2,3)] for i in (1,2,3)],dtype=float)
+        t=np.array([tr.Value(i,4) for i in (1,2,3)],dtype=float)
+        if (not np.isfinite(r).all() or not np.isfinite(t).all()
+                or not np.allclose(r.T@r,np.eye(3),rtol=0.,atol=1e-10)
+                or abs(np.linalg.det(r)-1.)>1e-10):
+            return None
+        return r,t
+
+    def lookup(self, shape, chord, angle, face_count):
+        import numpy as np
+        cur=self._placement(shape)
+        if cur is None:return None
+        for prior,key,count,placement,tv,tf,witnesses in self.entries:
+            if (key!=(chord,angle) or count!=face_count
+                    or shape.Orientation()!=prior.Orientation()
+                    or not shape.IsPartner(prior)):
+                continue
+            r,t=cur
+            pr,pt=placement
+            rotation=r@pr.T;translation=t-rotation@pt
+            return (tv@rotation.T+translation,tf,witnesses@rotation.T+translation)
+        return None
+
+    def remember(self,shape,chord,angle,face_count,tv,tf,witnesses):
+        import numpy as np
+        placement=self._placement(shape)
+        if (placement is None or len(tf)>self.max_triangles
+                or len(witnesses)!=face_count or not len(tf)):
+            return
+        if self.lookup(shape,chord,angle,face_count) is not None:return
+        while self.entries and (len(self.entries)>=self.max_entries or self.triangle_count+len(tf)>self.max_triangles):
+            self.triangle_count-=len(self.entries.pop(0)[5])
+        if self.max_entries<1 or self.triangle_count+len(tf)>self.max_triangles:return
+        self.entries.append((shape,(chord,angle),face_count,placement,
+                             np.array(tv,copy=True),np.array(tf,copy=True),np.array(witnesses,copy=True)))
+        self.triangle_count+=len(tf)
+
+
+def audit_source_occurrence_shape(shape, vertices, triangles, tolerance, *, tessellation_cache=None):
     """Independently check a read-back component and its actual source.
 
     Every native face must tessellate. Include interior face witnesses,
@@ -310,19 +365,30 @@ def audit_source_occurrence_shape(shape, vertices, triangles, tolerance):
     volume_error=None
     if source["is_volume"]:
         volume_error=abs(float(a["volume_mm3"])-source["volume_mm3"])/source["volume_mm3"]
-    deflection=max(.0005,min(.005,tolerance/10))
+    # Large source components use the same initial verified chord-height
+    # allowance as the standalone STEP audit. The allowance remains added
+    # to the measured error; no acceptance-threshold relaxation.
+    dense=len(f)>=100000
+    deflection=max(.0005,min(.01,tolerance/5)) if dense else max(.0005,min(.005,tolerance/10))
     retries=[deflection]
-    fine=max(.0002,min(.001,tolerance/50))
+    fine=max(.0002,min(.005,tolerance/10)) if dense else max(.0002,min(.001,tolerance/50))
     if fine<deflection and a["num_faces"]<=1500:retries.append(fine)
     last=None;stage=None
     for d in retries:
         try:
             # Do not mutate the independently read shape with the previous
             # tessellation. Boundary/face witnesses must belong to this pass.
-            copied=BRepBuilderAPI_Copy(shape,True,False).Shape() if a["num_faces"]<=1500 else shape
-            witnesses=[]
-            tv,tf=_extract_brep_triangulation(copied,linear_deflection=d,
-                    angular_deflection=.12 if d==deflection else .08,face_witnesses=witnesses)
+            angle=(.18 if dense else .12) if d==deflection else (.12 if dense else .08)
+            cached=tessellation_cache.lookup(shape,d,angle,a["num_faces"]) if tessellation_cache is not None else None
+            if cached is not None:
+                tv,tf,cw=cached
+                witnesses=list(cw)
+            else:
+                copied=BRepBuilderAPI_Copy(shape,True,False).Shape() if a["num_faces"]<=1500 else shape
+                witnesses=[]
+                tv,tf=_extract_brep_triangulation(copied,linear_deflection=d,angular_deflection=angle,face_witnesses=witnesses)
+                if tessellation_cache is not None:
+                    tessellation_cache.remember(shape,d,angle,a["num_faces"],tv,tf,witnesses)
             if not len(tf) or len(witnesses)!=a["num_faces"]:
                 raise ValueError("incomplete native face tessellation witnesses")
             reverse=_component_surface_witnesses(tv,tf,count=128)
@@ -340,6 +406,7 @@ def audit_source_occurrence_shape(shape, vertices, triangles, tolerance):
                    "free_edges":a["free_edges"],"invalid_faces":a.get("invalid_faces",0),
                    "source_is_volume":source["is_volume"],"source_volume_mm3":source["volume_mm3"],
                    "step_volume_mm3":a["volume_mm3"],"volume_relative_difference":volume_error,
+                   "native_tessellation_reused":cached is not None,
                    "verified":valid}
             if valid or worst>tolerance+d or err>tolerance:break
         except Exception as exc:
@@ -354,11 +421,12 @@ def audit_xde_occurrences(path, expected, tolerance):
     coincident bodies cannot mask one another's missing or changed geometry.
     """
     matches=[];errors=[];readback=read_xde_occurrences(path);seen=set()
+    cache=_OccurrenceTessellationCache()
     for key,shape in readback:
         if key not in expected or key in seen:
             errors.append({"path":list(key),"reason":"unexpected_or_duplicate_occurrence"});continue
         seen.add(key)
-        row=audit_source_occurrence_shape(shape,*expected[key],tolerance)
+        row=audit_source_occurrence_shape(shape,*expected[key],tolerance,tessellation_cache=cache)
         matches.append({"path":list(key),**row})
         if not row["verified"]:errors.append({"path":list(key),"reason":"geometry_or_topology_mismatch"})
     for key in set(expected)-seen:errors.append({"path":list(key),"reason":"missing_occurrence"})

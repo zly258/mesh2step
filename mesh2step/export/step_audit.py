@@ -780,12 +780,19 @@ def audit_delivery(path, mesh=None, tolerance_mm=0.05) -> dict[str, Any]:
         else:
             result["deviation"]["volume_relative_difference"] = None
         errs = result["deviation"]
+        source_conformance=preprocessing.get("source_topology_conformance") or {}
+        conformance_allowance=float(source_conformance.get("bounded_geometry_change_mm",0.))
+        if not np.isfinite(conformance_allowance) or conformance_allowance<0 or conformance_allowance>min(1e-5,tolerance_mm*.001):
+            raise ValueError("unbounded source topology conformance")
+        if source_conformance:
+            errs["source_topology_conformance_allowance_mm"]=conformance_allowance
+            errs["reference"]="source edge subdivisions with bounded serialization roundoff; no filled source boundary"
         if not m["is_volume"]:
             result["quality_reasons"].append("source is not a closed oriented volume")
         # Conservative sampled gate; metrics remain distinct from proof of manufacturing accuracy.
         if not all(math.isfinite(x) for x in [float(forward.max()),float(reverse.max()),errs["bbox_max_difference_mm"]]):
             result["quality_reasons"].append("nonfinite deviation")
-        elif max(forward.max(), reverse.max()) + deflection > tolerance_mm:
+        elif max(forward.max(), reverse.max()) + deflection + conformance_allowance > tolerance_mm:
             result["quality_reasons"].append("sampled bidirectional deviation exceeds tolerance")
         if errs["bbox_max_difference_mm"] > tolerance_mm:
             result["quality_reasons"].append("bounding box exceeds tolerance")

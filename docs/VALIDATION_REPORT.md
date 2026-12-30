@@ -1160,3 +1160,31 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 ![NIST 光谱仪连杆｜输入网格和实际 STEP](validation/images/phase10_linkage_production.jpg)
 
 ![完整三件 HVAC FBX｜实际生产 STEP 回读，C 参考](validation/images/phase10_hvac_full_production.jpg)
+
+## Phase 11: source topology conformance and genuine repeated occurrences / 第十一阶段
+
+[真实来源、输入/STEP 哈希、全量回读记录、失败清单和回归](validation/phase_0082_results.json)
+
+**源拓扑 T 形接缝规范化。** 对真实网格中的单边和反向完整共线源边链，仅在所有自由边都能唯一配对、已共享边所构成的源主体连通时，对原有三角面作原顶点细分。不能填充真实开口、不能连接不同源物体、不能新增顶点；实际面积、带符号体积、绕序与边界覆盖独立核验。序列化舍入误差上限额外计入严格 0.05 mm 交付允许误差，不扩大阈值。无效或不完整匹配原样保留。
+
+**真实 FBX 实例复用。** 只有 STEP 回读后同一 OCCT 原生 TShape、同一绕序、同一精度的真正刚体实例可复用已有细分和原生面见证点。每个实例仍独立核验源身份、位置、双向误差、体积和原生拓扑。大对象初始回读与单体一致的 0.01 mm 挠度，仍计入误差上限；大整套超过聚合预算时按所有完整对象的独立回读证据标注，任何 C 件仍使整体为 C。
+
+| 数据 / Source | 源三角面 | STEP faces | Solids | Free edges | Grade | Max sampled mm | Seconds |
+|---|---:|---:|---:|---:|---|---:|---:|
+| FESTO 原始 12 个实际实例（4 个真实原型） | 36,924 | 444 | 12 | 0 | B | 0.008862 | 11.63 |
+| FESTO 独立派生九件接头 | 28,104 | 366 | 9 | 0 | B | 0.009689 | 18.92 |
+| FESTO 接头 35 | 3,220 | 37 | 1 | 0 | A | 0.008907 | 1.80 |
+| FESTO 阀体 02，源接缝规范化后 | 4,838 | 4846 | 1 | 0 | C | 0.000000 | 58.67 |
+| HVAC 完整三件 FBX，重复验证 | 670,830 | 2,225 | 3 | 0 | C | 0.025972 | 633.68 |
+
+源数据为 [FreeCAD Library FESTO 公开 STEP](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)，原文件 38 实体 / 1,995 CAD 面；[贡献记录](https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d)（berserkdesign），[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。上述两套 FBX 都是从公开 CAD 测试源派生，**不是整个原 38 件装配、也不是厂商原生 FBX**：12 件试验严格取自原 STEP 真实四个共享原型的原始 12 个位置、旋转与节点 ID，不人工复制/放大。12 个对象全部闭合、回读身份通过，8 个确实复用缓存细分；同一个真实 STEP 独立回读 A/B 交替试验中，未缓存 4.22/5.84 s、缓存 3.95/2.82 s，四次最大逐件误差均 0.008214 mm。并发负载不同，计时仅作实测证据。
+
+阀体 02 旧算法 C 3,081 面 / 0 实体 / 1,241 自由边，新算法 C 4,846 面 / 1 闭合实体 / 0 自由边；16 条原始 T 形自由边精确配对，原源顶点新增数 0，填孔数 0，新增 8 个源面细分，实际序列化最大误差 0.00000568 mm。此结果仍为精确面片参考，不是真正的曲面逆向成功。其它真实阀体 01、04、06、07、09 源接缝规范化后仍是 C 开放曲面；31,110 三角面阀体 05 的 80 个源自由边虽全部规范化成零自由边，但后续建模 240 s 超时为 F，**不能计成功**。继续优化缺失的真实曲面与共享边。HVAC 整套仍 C：2163 个原始精确三角残余，实测整套 682.83→633.68 s，逐件最大采样差 0.025972 mm，额外 0.01 mm 细分允许量；完整逐件证据现写入最终报告。对 2163 源片余区的连续误差证明试验未通过，未用假平滑 NURBS 替代。
+
+全量回归：66 个模块 349 项通过、1 项跳过，10 个真实控制包括 9 个 A/B（其中新九件试验）及 GP8 C；未出现已验证 A/B 等级退化。所有比较图均为实际原输入及真实 STEP 回读，仓库不附原始模型或 STEP 输出。
+
+![FESTO 12 actual original occurrences](validation/images/phase11_festo_instances.jpg)
+
+![FESTO fitting actual analytic STEP](validation/images/phase11_festo_fitting35.jpg)
+
+![FESTO source-conformed housing C reference](validation/images/phase11_festo_body02.jpg)

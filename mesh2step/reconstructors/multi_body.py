@@ -569,7 +569,7 @@ def _bounded_closed_occurrence_reference(identity, component_count, tolerance):
     return True
 
 
-def _accept_verified_occurrence_assembly(delivery, identity, body_reports, component_count, tolerance):
+def _accept_verified_occurrence_assembly(delivery, identity, body_reports, component_count, tolerance, *, reference_only=False):
     """Certify a large assembly by exhaustive per-occurrence witnesses.
 
     The 500k aggregate sampling cap must not reject a complete assembly
@@ -593,7 +593,8 @@ def _accept_verified_occurrence_assembly(delivery, identity, body_reports, compo
         or max(p["mesh_to_step_max_mm"],p["step_to_mesh_max_mm"])+p["tessellation_deflection_mm"]>tolerance
         for p in parts):
         return False
-    if any(b.get("part_delivery_grade") not in ("A","B") or b.get("preprocessing",{}).get("geometry_repair_applied")
+    permitted=("A","B","C") if reference_only else ("A","B")
+    if any(b.get("part_delivery_grade") not in permitted or b.get("preprocessing",{}).get("geometry_repair_applied")
            or b.get("inward_source_reference") for b in body_reports):
         return False
     src_volume=sum(float(p["source_volume_mm3"]) for p in parts)
@@ -609,9 +610,14 @@ def _accept_verified_occurrence_assembly(delivery, identity, body_reports, compo
         "brep_tessellation_deflection_mm":max(p["tessellation_deflection_mm"] for p in parts),
         "source_watertight":True,"source_connected_components":component_count,
         "source_volume_mm3":src_volume,"volume_relative_difference":abs(native_volume-src_volume)/src_volume}
-    delivery["quality_grade"]="B" if any(b["part_delivery_grade"]=="B" for b in body_reports) else "A"
-    delivery["quality_reasons"]=[]
-    delivery["occurrence_only_assembly_acceptance"]=True
+    if reference_only:
+        delivery["quality_grade"]="C"
+        delivery["quality_reasons"]=["Complete independently verified occurrences include reference-grade geometry; not reverse success."]
+        delivery["occurrence_only_reference_verification"]=True
+    else:
+        delivery["quality_grade"]="B" if any(b["part_delivery_grade"]=="B" for b in body_reports) else "A"
+        delivery["quality_reasons"]=[]
+        delivery["occurrence_only_assembly_acceptance"]=True
     return True
 
 
@@ -1169,9 +1175,14 @@ def split_and_reconstruct_assembly(
     if xde_occurrences and not delivery.get(source_audit_key,{}).get("verified",False):
         if not delivery.get("bounded_closed_occurrence_reference"):
             delivery["quality_grade"]="F"
-    elif (source_ref is None and xde_occurrences and not filtered_noise and not degraded and not inward_indices):
-        _accept_verified_occurrence_assembly(delivery,delivery.get(source_audit_key,{}),body_reports,
-                                             len(raw_components),float(cfg.rms_threshold_mm))
+    elif (source_ref is None and xde_occurrences and not filtered_noise and not inward_indices):
+        reference_only=bool(degraded or any(b.get("part_delivery_grade")=="C" for b in body_reports))
+        # Missing/unrepresented/reduced regions are not bounded native/facet
+        # references. Never make a blanket geometry-complete claim for them.
+        unsafe_degraded=any(str(w).startswith(("FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in degraded)
+        if not unsafe_degraded:
+            _accept_verified_occurrence_assembly(delivery,delivery.get(source_audit_key,{}),body_reports,
+                    len(raw_components),float(cfg.rms_threshold_mm),reference_only=reference_only)
     stage_done("assembly_readback_audit")
     total_elapsed = time.perf_counter() - t0
 

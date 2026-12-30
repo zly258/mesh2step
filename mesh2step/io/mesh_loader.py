@@ -433,7 +433,20 @@ def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
         scale = length_scale_for_unit(path, cfg.input_unit)
         if scale not in (None, 1.0):
             tris = tris * float(scale)
-        return _build_meshdata_from_triangles_fast(tris, cfg)
+        md=_build_meshdata_from_triangles_fast(tris, cfg)
+        if (md is not None and len(md.faces)<=100000 and not md.is_watertight and not cfg.fill_holes
+                and not cfg.enable_spike_removal and not cfg.enable_denoising):
+            from .source_conformance import conform_source_t_junctions
+            fixed=conform_source_t_junctions(md.vertices,md.faces,tolerance_mm=cfg.rms_threshold_mm)
+            if fixed is not None:
+                f,proof=fixed
+                conformed=_build_meshdata_from_vf_fast(md.vertices,f,cfg,weld=False)
+                if conformed is not None and conformed.is_watertight:
+                    conformed.preprocess_report={"geometry_repair_applied":False,
+                        "source_faces":len(md.faces),"result_faces":len(f),"source_watertight":False,
+                        "result_watertight":True,"unit":"mm","source_topology_conformance":proof}
+                    return conformed
+        return md
     except Exception:
         return None
 
@@ -962,6 +975,11 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
             source=trimesh.Trimesh(vertices=np.array(base.vertices,copy=True),
                                   faces=np.array(base.faces,copy=True),process=False)
             repaired,report,sv,sf=_optional_geometry_repair(source,cfg)
+            source_conformance=(base.preprocess_report or {}).get("source_topology_conformance")
+            if source_conformance:
+                report["source_topology_conformance"]=source_conformance
+                report["source_watertight"]=False
+                report["source_faces"]=source_conformance["source_faces"]
             if not report["geometry_repair_applied"]:
                 base.preprocess_report=report
                 return base
@@ -984,6 +1002,7 @@ def load_and_preprocess(path: str | Path, cfg: PipelineConfig | None = None) -> 
             "result_faces": len(fast_data.faces), "source_watertight": fast_data.is_watertight,
             "result_watertight": fast_data.is_watertight, "unit": "mm",
             "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding",
+            **(fast_data.preprocess_report or {})
         }
         return fast_data
 

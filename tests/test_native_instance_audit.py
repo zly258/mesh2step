@@ -33,3 +33,27 @@ def test_native_audit_does_not_double_count_same_location():
     assert audit_independent_rigid_instances(_comp([p,p,_moved(p,10)])) is None
     q=BRepPrimAPI_MakeBox(2,3,4).Shape()
     assert audit_independent_rigid_instances(_comp([p,q])) is None
+
+
+def test_per_occurrence_tessellation_cache_preserves_geometry_and_rejects_wrong_source():
+    import trimesh
+    from mesh2step.export.xde_step_writer import audit_source_occurrence_shape,_OccurrenceTessellationCache
+    from mesh2step.geometry.brep_sampling import _extract_brep_triangulation
+    p=BRepPrimAPI_MakeBox(2,3,4).Shape()
+    q=_moved(p,10,.3)
+    def source(shape):
+        v,f=_extract_brep_triangulation(shape)
+        m=trimesh.Trimesh(vertices=v,faces=f)
+        m.fix_normals()
+        return np.asarray(m.vertices),np.asarray(m.faces)
+    v,f=source(p);v2,f2=source(q)
+    cache=_OccurrenceTessellationCache()
+    a=audit_source_occurrence_shape(p,v,f,.05,tessellation_cache=cache)
+    b=audit_source_occurrence_shape(q,v2,f2,.05,tessellation_cache=cache)
+    assert a['verified'] and not a['native_tessellation_reused']
+    assert b['verified'] and b['native_tessellation_reused']
+    assert not audit_source_occurrence_shape(q,v,f,.05,tessellation_cache=cache)['verified']
+    assert cache.lookup(q,.005,.12,6) is not None
+    other=BRepPrimAPI_MakeBox(2,3,4).Shape()
+    assert cache.lookup(other,.005,.12,6) is None
+    assert cache.lookup(q.Reversed(),.005,.12,6) is None

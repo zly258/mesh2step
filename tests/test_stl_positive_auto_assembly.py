@@ -47,3 +47,20 @@ def test_bounded_closed_reference_is_not_strict_occurrence_acceptance():
     assert not _bounded_closed_occurrence_reference(identity,1,.05)
     row["free_edges"]=0;row["mesh_to_step_max_mm"]=.5
     assert not _bounded_closed_occurrence_reference(identity,1,.05)
+
+
+def test_complete_large_reference_proof_does_not_promote_to_success():
+    from mesh2step.reconstructors.multi_body import _accept_verified_occurrence_assembly
+    q={"brep_valid":True,"is_solid":True,"num_solids":1,"free_edges":0,"invalid_faces":0,"volume_mm3":100.}
+    row={"verified":True,"source_is_volume":True,"num_solids":1,"valid_solids":1,"free_edges":0,"invalid_faces":0,
+         "num_faces":10,"native_face_witness_count":10,"volume_relative_difference":.001,
+         "bbox_max_error_mm":.01,"mesh_to_step_max_mm":.02,"step_to_mesh_max_mm":.03,
+         "tessellation_deflection_mm":.01,"source_volume_mm3":100.1,"step_volume_mm3":100.}
+    identity={"verified":True,"expected":1,"actual":1,"matches":[row]}
+    bodies=[{"part_delivery_grade":"C"}]
+    assert not _accept_verified_occurrence_assembly(q,identity,bodies,1,.05)
+    assert _accept_verified_occurrence_assembly(q,identity,bodies,1,.05,reference_only=True)
+    assert q["quality_grade"]=="C" and q["occurrence_only_reference_verification"]
+    assert not q.get("occurrence_only_assembly_acceptance",False)
+    row["mesh_to_step_max_mm"]=.06
+    assert not _accept_verified_occurrence_assembly(q,identity,bodies,1,.05,reference_only=True)
