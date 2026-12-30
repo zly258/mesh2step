@@ -593,3 +593,100 @@ def extend_shared_owner_terminal_packets(mesh,specs,residual,tol,measured,debug=
             break
     if debug:print('SHARED_OWNER_TERMINAL_PACKETS',len(residual),len(left),len(proofs),attempts,flush=True)
     return out,np.asarray(sorted(left),np.int64),updates,proofs
+
+
+def extend_terminal_connected_packets(mesh,specs,residual,tol,measured,debug=False):
+    """Reprove small remaining source-connected packets against measured charts.
+
+    Each candidate packet must be edge-connected into the original chart.
+    Permit at most two further source-adjacency layers with near-identical
+    measured normals. A numerically thin source triangle may try an existing
+    actual cylinder only; every vertex, UV triangle and continuous source
+    chord still has to pass the cylinder's complete proof.
+    """
+    from OCP.Geom import Geom_CylindricalSurface
+    from .organic_surface import _fit_source_heightfield_patch
+    from .source_analytic_charts import _cylinder_spec
+    from ..geometry.fitting import _fit_cylinder
+    if not 0<len(residual)<=32:return specs,residual,{},[]
+    v=mesh.vertices;t=mesh.faces;n=len(t);normals=mesh.face_normals;areas=mesh.face_areas
+    out=list(specs);left=set(map(int,residual));owner=np.full(n,-1,np.int64);adj=[[] for _ in range(n)]
+    for a,b in mesh.face_adjacency:adj[a].append(b);adj[b].append(a)
+    for i,(ix,s) in enumerate(out):owner[ix]=i
+    original={i:measured.get(id(s[0])) for i,(_,s) in enumerate(out)}
+    longest=lambda j:float(np.max(np.linalg.norm(np.roll(v[t[j]],-1,axis=0)-v[t[j]],axis=1)))
+    slivers={j for j in left if 0<2*areas[j]/max(longest(j),1e-30)<=tol*.1}
+    diag=float(np.linalg.norm(np.ptp(v,axis=0)))
+    updates={};proofs=[];tested=set();attempts=0
+    for _ in range(3):
+        proposals=[]
+        for i,(ix,spec) in enumerate(out):
+            is_cyl=isinstance(spec[0],Geom_CylindricalSurface)
+            if not is_cyl and original[i] is None:continue
+            if len(ix)>500 or (is_cyl and len(ix)<8):continue
+            contact={}
+            for k in ix:
+                for j in adj[k]:
+                    if j in left:contact.setdefault(j,[]).append(float(normals[j]@normals[k]))
+            seed={j for j,dots in contact.items() if min(dots)>=.985 or (is_cyl and j in slivers and min(dots)>=.5)}
+            if not seed:continue
+            extended=set(seed)
+            for _ in range(2):
+                expanded={j for k in extended for j in adj[k] if j in left and float(normals[j]@normals[k])>=.997}
+                extended|=expanded
+            packets={tuple(sorted(map(int,seed))),tuple(sorted(map(int,extended)))};packets|={(j,) for j in seed}
+            for packet in packets:
+                if not 1<=len(packet)<=8 or len(ix)+len(packet)>500:continue
+                if any(j in slivers and j not in seed for j in packet):continue
+                # Prefer analytic continuation over heightfield when both
+                # cover comparable area, but prioritize genuinely broad source.
+                proposals.append((float(areas[list(packet)].sum()),is_cyl,i,packet))
+        changed=False
+        for _,cyl,i,packet in sorted(proposals,key=lambda q:(-q[0],-q[1],-len(q[3]),q[2],q[3])):
+            if attempts>=64:break
+            if not set(packet)<=left:continue
+            ix,spec=out[i];key=(i,len(ix),packet)
+            if key in tested:continue
+            tested.add(key);combined=np.asarray(sorted(set(map(int,ix))|set(packet)),np.int64)
+            # Only directly measured adjacency can attach a packet.
+            connected=set(j for j in packet if any(owner[k]==i for k in adj[j]))
+            for _ in range(2):connected|={j for k in connected for j in adj[k] if j in packet and normals[j]@normals[k]>=.997}
+            if connected!=set(packet):continue
+            new=None;pp=[]
+            if cyl:
+                attempts+=1;s=spec[0]
+                origin=np.asarray(s.Location().Coord());axis=np.asarray(s.Axis().Direction().Coord());radius=float(s.Radius())
+                p={"origin":origin,"axis":axis,"radius":radius}
+                try:new=_cylinder_spec(v,t[combined],p,tol)
+                except Exception:new=None
+                method="original_measured_cylinder"
+                if new is None:
+                    pts=v[np.unique(t[combined])]
+                    try:
+                        fit=_fit_cylinder(pts,v[t[combined]].mean(1),normals[combined],areas[combined],diag)
+                        if fit is not None and fit.max_error<=tol*.8:
+                            f=fit.params;ax=np.asarray(f['axis']);org=np.asarray(f['origin'])
+                            mean=pts.mean(0);oldp=origin+float((mean-origin)@axis)*axis;newp=org+float((mean-org)@ax)*ax
+                            if abs(float(ax@axis))>=.9998 and np.linalg.norm(oldp-newp)<=tol*2 and abs(float(f['radius'])-radius)<=tol*2:
+                                new=_cylinder_spec(v,t[combined],f,tol)
+                                method="refit_measured_cylinder"
+                    except Exception:new=None
+                if new is not None:proof={"kind":method,"source_triangles":len(combined),"added_source_triangles":len(packet),"sliver_source_triangles":sum(j in slivers for j in packet)}
+            else:
+                ns=normals[combined];mean=(ns*areas[combined,None]).sum(0)
+                for axis_index in (None,-1,int(np.argmax(np.abs(mean)))):
+                    if attempts>=64:break
+                    attempts+=1;pp=[]
+                    try:r=_fit_source_heightfield_patch(t[combined],v,tol,grid_n=40,with_source_trim=True,multi_trim=True,dense=True,axis_index=axis_index,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+                    except Exception:r=None
+                    if r is not None and r[1] is not None and pp:
+                        new=r[1];p=pp[0];updated={**original[i],**p,'source_triangles':len(combined),'added_source_triangles':len(combined)-len(specs[i][0]),'previous_source_triangles':len(specs[i][0])};updates[id(original[i])]=updated
+                        proof={'kind':'measured_connected_terminal_heightfield','source_triangles':len(combined),'added_source_triangles':len(packet),'continuous_height_bound_mm':p['continuous_height_bound_mm']}
+                        break
+            if new is not None:
+                out[i]=(combined,new);owner[list(packet)]=i;left.difference_update(packet)
+                proofs.append(proof);changed=True
+                if debug:print('TERMINAL_PACKET',i,packet,proof,flush=True)
+        if not changed or not left or attempts>=64:break
+    if debug:print('TERMINAL_CONNECTED_PACKETS',len(residual),len(left),len(proofs),attempts,flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,proofs

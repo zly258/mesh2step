@@ -290,3 +290,36 @@ def test_shared_owner_terminal_packets_need_actual_contacts_and_complete_source_
     assert len(ext)==1 and ext[0]['added_source_triangles']==2
     assert updates[id(old)]['continuous_height_bound_mm']<=.035
     assert old['source_triangles']==count-2
+
+
+def test_terminal_connected_packets_allow_only_real_connected_cylinder_sources():
+    from mesh2step.reconstructors.source_residual_primitives import extend_terminal_connected_packets
+    m=side_mesh(circle(8,96))
+    ix=np.arange(20)
+    fit={'origin':np.zeros(3),'axis':np.array([0,0,1.]),'radius':8.}
+    spec=_cylinder_spec(m.vertices,m.faces[ix],fit,.035)
+    assert spec is not None
+    initial_vertices=m.vertices.copy();initial_faces=m.faces.copy()
+    out,left,updates,proof=extend_terminal_connected_packets(m,[(ix,spec)],np.array([20,21,22,23,100,101]),.035,{})
+    assert np.array_equal(left,[100,101])
+    assert np.array_equal(out[0][0],np.arange(24))
+    assert sum(p['added_source_triangles'] for p in proof)==4
+    assert all(p['kind']=='original_measured_cylinder' for p in proof)
+    assert not updates and np.array_equal(initial_vertices,m.vertices) and np.array_equal(initial_faces,m.faces)
+
+
+def test_terminal_cylinder_slivers_require_actual_trim_proof():
+    from mesh2step.reconstructors.source_residual_primitives import extend_terminal_connected_packets
+    theta=np.r_[np.arange(10)*.02,.1801,.2,.22]
+    m=side_mesh(8.*np.c_[np.cos(theta),np.sin(theta)])
+    ix=np.arange(18);residual=np.array([18,19])
+    fit={'origin':np.zeros(3),'axis':np.array([0,0,1.]),'radius':8.}
+    spec=_cylinder_spec(m.vertices,m.faces[ix],fit,.035)
+    assert spec is not None
+    out,left,_,proof=extend_terminal_connected_packets(m,[(ix,spec)],residual,.035,{})
+    assert not len(left) and np.array_equal(out[0][0],np.arange(20))
+    assert sum(p['sliver_source_triangles'] for p in proof)==2
+    # A real source fold with an opposed actual normal must never be absorbed.
+    altered=SimpleNamespace(**vars(m));altered.face_normals=m.face_normals.copy();altered.face_normals[residual]*=-1.
+    out,left,_,proof=extend_terminal_connected_packets(altered,[(ix,spec)],residual,.035,{})
+    assert np.array_equal(left,residual) and not proof

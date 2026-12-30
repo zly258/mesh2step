@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False,recover_frontier=False,recover_shared_terminal_packets=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False,recover_frontier=False,recover_shared_terminal_packets=False,recover_connected_terminal_packets=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -817,6 +817,17 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                 ext,final,updates,p4=extend_heightfield_frontier(mesh,specs+more+a+b,left3,tol,measured,debug)
                 new_proof=[{**p,"kind":"frontier_residual_"+p["kind"]} for p in p2+p3+p4]
                 if new_proof:
+                    if recover_connected_terminal_packets and 0<len(final)<=32:
+                        from .source_residual_primitives import extend_terminal_connected_packets
+                        h1=[updates.get(id(p),p) for p in h]
+                        m2={}
+                        for (_,before),(_,after) in zip(specs+more+a+b,ext):
+                            old=measured.get(id(before[0]))
+                            if old is not None:m2[id(after[0])]=updates.get(id(old),old)
+                        ex3,end3,up3,p6=extend_terminal_connected_packets(mesh,ext,final,tol,m2,debug)
+                        if p6:
+                            trial=finish(ex3,end3,prior+proof+new_proof+[{**p,"kind":"frontier_residual_"+p["kind"]} for p in p6],[up3.get(id(p),p) for p in h1])
+                            if trial is not None:return trial
                     if recover_shared_terminal_packets and 2<=len(final)<=12:
                         from .source_residual_primitives import extend_shared_owner_terminal_packets
                         h1=[updates.get(id(p),p) for p in h]

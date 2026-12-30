@@ -6,7 +6,7 @@
 
 **Initial historical baseline:** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)
 
-**Latest:** [Measured surface boundaries and zero-reference valve recovery (Phase 29)](#phase-29) · [Complete source-shell references (Phase 28)](#phase-28) · [Phase 27](#phase-27) · [Phase 26](#phase-26) · [Machine-readable results](validation/phase_0202_results.json)
+**Latest:** [All seven real valve bodies reach grade B (Phase 30)](#phase-30) · [Measured surface boundaries (Phase 29)](#phase-29) · [Complete source-shell references (Phase 28)](#phase-28) · [Machine-readable results](validation/phase_0205_results.json)
 
 Historical initial scope: 58 source/test records, including density variants, one collected source without a verified result, and one isolated industrial NURBS patch; 42 actual comparison images and 16 source-only images. The 30 core records comprised 6 A, 2 B and 22 C; the initial 44 modules passed (a single concurrent timing failure passed unchanged in isolation). FBX separation passed 45 modules and 11 parser-specific tests. CAD-derived mesh files are not original manufacturer mesh releases.
 
@@ -1823,3 +1823,27 @@ These three actual runs used the previously published main 8c8d34d. Original CAD
 **[main_blocka_new](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)** · [NIST source terms](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md). Original CAD 159 faces, independently tessellated source 62,738 triangles; STEP readback 587 CAD faces, 0 solids, 5826 free edges, 3 invalid faces; combined error — mm; 82.19 s; grade F. Reverse acceptance not passed; diagnostic evidence only.Invalid STEP could not be fully tessellated; source view only.
 
 ![Actual source mesh and acceptance evidence](validation/images/phase29_main_blocka_new.jpg)
+
+<a id="phase-30"></a>
+
+## Phase 30: measured terminal source packets and all seven valve bodies
+
+[Structured actual validation record](validation/phase_0205_results.json) Small terminal packets are proposed solely from measured shared source edges. Their complete existing cylinder or measured height-field charts are rebuilt and independently verified, including source coverage, UV trim and continuous geometric bounds. Numerically thin source triangles only qualify against an already supported actual cylinder with full vertex and chord proof, never a normal-only guess. Global acceptance thresholds are unchanged.
+
+| Real model | Raw mesh triangles | Phase 29 → current CAD faces | Source reference facets | Combined error mm | Seconds |
+|---|---:|---|---|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.019504939 | 129.76 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.035333728 | 82.97 |
+| festo_body04 | 10,786 | B 201 → B 201 | 0 → 0 | 0.038756390 | 172.34 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.019358455 | 138.42 |
+| festo_body06 | 11,720 | B 173 → B 173 | 0 → 0 | 0.039561876 | 155.76 |
+| festo_body07 | 10,246 | C 219 → B 204 | 15 → 0 | 0.044069507 | 115.12 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.019441676 | 75.23 |
+
+Valve body 07: 219→204 CAD faces, 15→0 source reference facets, 8 new terminal packet proofs. Complete coverage of 10,254 normalized source triangles; combined error 0.044069507 mm, relative volume difference 0.001604%. One valid closed solid, zero free edges and zero invalid faces. 51 cylinders, 9 cones, 57 B-spline surfaces, and 87 planes. All seven real valve bodies are independently verified grade B.
+
+![Actual source mesh and independent STEP readback](validation/images/phase30_festo_body07.jpg)
+
+All 70 modules: 402 passed, 1 skipped, zero failed. All ten real controls retain their grades. test_fbx_and_perf.py (concurrent failure) passed complete isolated module reruns without changing assertions; initial outcomes are in the structured record.
+
+The previously documented NIST complex machined block remains unaccepted; successful valve cases do not erase other failures: [prior real-source diagnostics](#phase-29).
