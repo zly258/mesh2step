@@ -167,3 +167,32 @@ def test_freeform_residual_axis_is_measured_not_nominal():
     m=SimpleNamespace(vertices=q.vertices,faces=q.faces,face_normals=q.face_normals,face_areas=q.area_faces,face_adjacency=q.face_adjacency)
     s,left,p=recover_residual_measured_cylindrical_strips(m,np.arange(6),[],{},.035,include_freeform=True)
     assert not s and not p and len(left)==6
+
+def test_loft_exact_witness_checks_trimmed_face_not_support_plane():
+    from types import SimpleNamespace
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Pln, gp_Pnt, gp_Dir
+    from mesh2step.reconstructors.brep_builder import _loft_has_gross_exact_source_witness
+    plane=gp_Pln(gp_Pnt(0.,0.,0.),gp_Dir(0.,0.,1.))
+    left=BRepBuilderAPI_MakeFace(plane,0.,1.,0.,1.).Face()
+    right=BRepBuilderAPI_MakeFace(plane,1.,2.,0.,1.).Face()
+    # Genuine connected, trimmed planar input, 50 triangles, not just
+    # vertices on the unbounded support plane. The distant right portion
+    # is missing from a candidate containing only the left trim.
+    v=np.array([(i/2.5,j/5.,0.) for j in range(6) for i in range(6)])
+    f=[]
+    for j in range(5):
+        for i in range(5):
+            a=j*6+i;f.extend([(a,a+1,a+7),(a,a+7,a+6)])
+    mesh=SimpleNamespace(vertices=v,faces=np.asarray(f))
+    region=SimpleNamespace(face_indices=np.arange(len(f)))
+    assert _loft_has_gross_exact_source_witness([left],region,mesh,.1)
+    assert not _loft_has_gross_exact_source_witness([left,right],region,mesh,.1)
+    mesh.vertices[:,2]=.09
+    assert not _loft_has_gross_exact_source_witness([left,right],region,mesh,.1)
+    mesh.vertices[:,2]=.25
+    assert _loft_has_gross_exact_source_witness([left,right],region,mesh,.1)
+    # The early gate is not a source acceptance gate, and stays off for
+    # unsupported patch sizes so ordinary independent sampling continues.
+    region.face_indices=region.face_indices[:8]
+    assert not _loft_has_gross_exact_source_witness([left],region,mesh,.1)

@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [真实阀体折回面修复（第二十三阶段）](#phase-23) · [大型机器人基座混合曲面（第二十二阶段）](#phase-22) · [最新结构化实测记录](validation/phase_0170_results.json)
+**最新阶段 / Latest:** [真实机器人重建加速（第二十五阶段）](#phase-25) · [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [真实阀体折回面修复（第二十三阶段）](#phase-23) · [最新结构化实测记录](validation/phase_0174_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1623,3 +1623,28 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 真实十控制9 A/B，小GP8 C，完整69模块388通过、1跳过、0失败。原数据均与历史真实源相同，不把重复验证计作新增成功。
 
 并发计时异常原记录及原阈值隔离复测一并保留。
+
+
+<a id="phase-25"></a>
+
+## Phase 25: exact trim rejection and actual production timing / 第二十五阶段
+
+[结构化实测记录](validation/phase_0174_results.json)。真实工业机器人 GP180 基座（[原始网格，BSD-3-Clause，单位m](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/base_link.stl)，13,228片）。先用原源的确定性空间极值及少量原三角面质心，对候选多截面放样的实际裁剪面计算原生点到形状的最小距离。只有一个真实源测点到**所有**候选裁剪面的距离超过现有预检误差的两倍时才提前拒绝；不满足该拒绝条件或出现计算异常时，保留原全量候选采样和独立STEP双向最终验收。该单向拒绝证据不能作为接受证据，也不放松几何阈值。
+
+同一机器、同一原始文件、相同单位和配置，串行分别执行阶段24生产代码与本次生产候选各一次，期间未运行其它模型/回归任务。实际转化耗时 **279.84s → 156.44s（节省 44.1%，单次实测 1.79 倍）**。初始重建阶段 162.11s → 32.66s。相同真实源、实际STEP读回保持8904个面、1闭合实体、0自由边、0无效面、面类型统计、12284参考源片、综合采样误差 0.014229563 mm 和参考面积比不变，仍判 **C级，不计逆向成功**。速度比为本模型单次实测，不能代表所有模型。
+
+![Actual source GP180 mesh and independently reloaded STEP, curved surfaces highlighted](validation/images/phase22_gp180_base_native.jpg)
+
+七件真实阀体保持原有实际结果；同一数据集复测，不计新增成功。
+
+| 真实阀体 | 实际等级 | STEP面 | 参考余片 | 综合验收mm |
+|---|---|---:|---:|---:|
+| festo_body01 | B | 178 | 0 | 0.019504939 |
+| festo_body02 | B | 134 | 0 | 0.035333728 |
+| festo_body04 | C | 242 | 41 | 0.038756390 |
+| festo_body05 | B | 264 | 0 | 0.019358455 |
+| festo_body06 | C | 259 | 88 | 0.039561876 |
+| festo_body07 | C | 419 | 252 | 0.047054491 |
+| festo_body09 | B | 214 | 0 | 0.019441676 |
+
+十真实control保持9 A/B、小GP8 C；完整69模块389通过、1跳过、0失败。

@@ -80,7 +80,47 @@ def _planar_area_matches_source(face_area: float, source_area: float) -> bool:
             and abs(abs(float(face_area))-source_area)<=max(1e-12,.18*source_area))
 
 
-def _region_candidate_matches_source(shapes, region, mesh, cfg, strict_surface=False, source_supported_feature=False) -> bool:
+def _loft_has_gross_exact_source_witness(shapes,region,mesh,tolerance_mm):
+    """Reject only a measured source point far from every actual trimmed loft face.
+
+    The native point-to-shape distance is a one-sided rejection witness,
+    not acceptance of the loft. Keep the full independent patch sampling
+    and final STEP audit for every candidate without such a witness.
+    """
+    if not shapes or len(shapes)>8 or not 32<=len(region.face_indices)<=2500:return False
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+    try:
+        src=mesh.faces[region.face_indices]
+        vertices=mesh.vertices[np.unique(src)]
+        centers=mesh.vertices[src].mean(1)
+        points=np.vstack((vertices,centers))
+        choices=[]
+        for j in range(3):
+            choices.extend([int(points[:,j].argmin()),int(points[:,j].argmax())])
+        choices.extend((len(vertices)+np.linspace(0,len(centers)-1,min(8,len(centers))).astype(int)).tolist())
+        seen=set()
+        for i in choices:
+            if i in seen:continue
+            seen.add(i);vertex=BRepBuilderAPI_MakeVertex(gp_Pnt(*points[i])).Vertex()
+            dist=[]
+            for face in shapes:
+                check=BRepExtrema_DistShapeShape(vertex,face)
+                if not check.IsDone() or not check.NbSolution():dist=[];break
+                value=float(check.Value())
+                if not np.isfinite(value):dist=[];break
+                dist.append(value)
+            # Twice the existing conservative patch rejection threshold:
+            # an exact witness far outside engineering tolerance cannot
+            # be rescued by spending seconds on finer tessellation.
+            if dist and min(dist)>2*tolerance_mm:return True
+    except Exception:
+        return False
+    return False
+
+
+def _region_candidate_matches_source(shapes, region, mesh, cfg, strict_surface=False, source_supported_feature=False, exact_loft_witness=False) -> bool:
     """Cheap rejection gate before adding guessed sweep/loft/revolved surfaces.
 
     This is not a precision acceptance test; final independent STEP
@@ -112,6 +152,8 @@ def _region_candidate_matches_source(shapes, region, mesh, cfg, strict_surface=F
                     exp.Next()
                 if spline:break
             if not spline:return True
+        if exact_loft_witness and _loft_has_gross_exact_source_witness(shapes,region,mesh,max(.05,2*cfg.rms_threshold_mm)):
+            return False
         from ..geometry.brep_sampling import sampled_patch_matches_source
         return sampled_patch_matches_source(shapes,mesh.vertices,mesh.faces[region.face_indices],
                                              max(.05,2*cfg.rms_threshold_mm),
@@ -425,7 +467,7 @@ def _build_solid_from_regions(
                     region_faces_map[reg.region_id] = rev_faces
                     continue
                 mloft_faces = _try_build_multi_section_loft_faces(reg, mesh, refined_verts)
-                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg):
+                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg,exact_loft_witness=True):
                     faces.extend(mloft_faces)
                     region_faces_map[reg.region_id] = mloft_faces
                     continue
@@ -565,7 +607,7 @@ def _build_solid_from_regions(
                     region_faces_map[reg.region_id] = rev_faces
                     continue
                 mloft_faces = _try_build_multi_section_loft_faces(reg, mesh, refined_verts)
-                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg):
+                if _region_candidate_matches_source(mloft_faces, reg, mesh, cfg,exact_loft_witness=True):
                     faces.extend(mloft_faces)
                     region_faces_map[reg.region_id] = mloft_faces
                     continue
