@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [大型真实机器人连杆原生曲面与参考面片（第二十一阶段）](#phase-21) · [真实阀体零参考面片（第二十阶段）](#phase-20) · [大型整件及局部 NURBS（第十八阶段）](#phase-18) · [最新结构化实测记录](validation/phase_0160_results.json)
+**最新阶段 / Latest:** [大型真实机器人基座混合曲面（第二十二阶段）](#phase-22) · [大型连杆原生曲面（第二十一阶段）](#phase-21) · [真实阀体零参考面片（第二十阶段）](#phase-20) · [最新结构化实测记录](validation/phase_0163_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1548,3 +1548,24 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 绿色仅为实际 STEP 文件中的非平面B样条/圆柱面；灰色包含平面CAD面及精确参考面片，不把全部灰色解释为原生解析成功。完整曲面闭合并不代表原始参数化设计已恢复。该大型零件仍为 **C**，不能计为逆向成功或制造级认证。
 
 全量回归 69 模块，380 项通过、1 项跳过、0失败；十项真实控制保持9 A/B，GP8小腕关节控制仍C。三个真实FESTO阀体维持B134/B264/B214且零残片（复用第20/19阶段图）。 并发计时专项曾失败，保持原测试阈值完整模块隔离复测通过，结构化记录保留首次失败及复测。
+
+
+<a id="phase-22"></a>
+
+## Phase 22: source-global measured curved extrusion reference / 第二十二阶段
+
+[真实 STEP 读回及结构化记录](validation/phase_0163_results.json)
+
+使用真实 ROS-Industrial Yaskawa GP180 基座（BSD-3-Clause，原始 m，转换归一 mm），[固定来源](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/base_link.stl)。该高度碎片化网格的原始分割区域为790；旧路线能保全精确闭合平面参考，却难以恢复跨区域的真实圆角等曲面。新路线仅在原分析、原生曲面重建失败且源确为12k～25k单个正闭合体时尝试。先从原拓扑排除大块实测精确共面片，在其余真实相邻源区域中证明实际曲率及连续挤出曲线，再以精确共面组和残余原三角片重建闭合参考。没有丢弃源片、猜测开孔、虚构圆柱或补造实体；原生或A/B结果不走此参考救援，实际读回若不达标保留此前的精确参考路线。候选的实际面数必须比完整精确共面分组的理论下限更少（至少1%），不以更复杂的样条替代更紧凑的精确参考。
+
+| 模型 | 源三角面 | 阶段18 | 本次实际生产CLI | 实体 / 自由边 / 无效面 | 最大采样偏差 mm | 偏差+弦高+源允许误差 mm |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GP180 base | 13,228 | C 10,526 CAD面 | C 8,904 CAD面 | 1 / 0 / 0 | 0.004229563 | 0.014229563 |
+
+实际 STEP 包含 92 个源支持 B 样条面，共覆盖 944 个实测源三角面（源物理面积 4.744367%）。连续曲线误差上限最大 0.010682840 mm。其余 12,284 源片为精确参考（含共面合并），源面积 95.255633%。真实体积相对偏差 0.072371%。本次生产CLI耗时 377.70s；历史阶段18实际耗时 292.20s。非隔离同机受控计时，不能保证速度提升。此前另一个真实ABB连杆的源曲率证据不足，安全拒绝该alternate，未声称成功。
+
+![Original source mesh, actual independently reloaded STEP and nonplanar B-Spline highlights](validation/images/phase22_gp180_base_native.jpg)
+
+绿色为实际读回 STEP 中的非平面CAD面，灰色为平面及精确参考。该基座仍属于 **C**，不能计入逆向成功。
+
+全量回归 69 模块、382 通过、1 跳过、0失败。真实十控制9 A/B、小GP8 C；另外三个真实阀体 B134/B264/B214 保持零余片、大GP8连杆 C17698 保持不退化。

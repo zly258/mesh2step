@@ -438,6 +438,50 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
     coarse_conflict=any(max(c.get("max_source_chord_deviation_mm",0.),
                             c.get("max_source_interior_deviation_mm",0.))>2*cfg.rms_threshold_mm
                         for c in conflicts)
+    # A highly fragmented measured source can still support genuinely
+    # curved extrusions across arbitrary segmentation-region boundaries.
+    # This bounded closed-volume alternative is considered only after
+    # the ordinary analytic/NURBS delivery has failed and before the
+    # exact planar reference. It remains explicitly C.
+    if (allow_recovery and not reference_accepted and large_exact_closed
+            and reference_needed and not repaired and not cfg.safe_mode
+            and cfg.enable_freeform_fallback and cfg.step_export_style=="single_solid"):
+        import os,tempfile
+        from ..reconstructors.source_projected_reference import build_projected_source_reference
+        try:
+            result=build_projected_source_reference(mesh,cfg.rms_threshold_mm*.7)
+            if result is not None:
+                shape,info=result
+                with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                    reference=Path(root)/"projected_source_reference.step"
+                    export_step(shape,reference,export_style="single_solid",step_schema=cfg.step_schema)
+                    qa,errs=audit_candidate(reference)
+                    worst=max(errs.get("mesh_to_step",{}).get("max_mm",float("inf")),
+                              errs.get("step_to_mesh",{}).get("max_mm",float("inf")))
+                    if (qa.get("is_solid") and qa.get("brep_valid") and qa.get("num_solids")==1
+                            and qa.get("free_edges")==0 and qa.get("invalid_faces")==0
+                            and errs.get("source_watertight") and errs.get("source_connected_components")==1
+                            and qa.get("num_faces")==info["native_faces"]
+                            and info["source_triangle_coverage"]==len(mesh.faces)
+                            and info["projected_source_triangles"]>=500
+                            and info["projected_source_area_ratio"]>=.035
+                            and qa.get("surface_types",{}).get("GeomAbs_BSplineSurface",0)==info["projected_charts"]
+                            and qa["num_faces"]<.99*info["exact_planar_group_lower_bound"]
+                            and worst+errs.get("brep_tessellation_deflection_mm",float("inf"))
+                            +errs.get("source_topology_conformance_allowance_mm",0.)<=cfg.rms_threshold_mm
+                            and errs.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                            and errs.get("volume_relative_difference",float("inf"))<=.01):
+                        initial=delivery;os.replace(reference,output_step)
+                        delivery=qa;delivery["initial_invalid_readback"]=initial
+                        delivery["source_resolution_conflicts"]=conflicts
+                        delivery["projected_source_reference"]=info
+                        delivery["source_reference_recovery"]=True
+                        delivery["quality_grade"]="C"
+                        delivery.setdefault("quality_reasons",[]).append("measured projected extrusion with exact source reference residual; not native success")
+                        warnings.append("FACETED_REFERENCE: independently verified measured projected curves with complete source reference residual; reference only.")
+                        reference_accepted=True
+        except Exception as exc:
+            warnings.append("Projected source reference declined: "+str(exc))
     if (allow_recovery and not reference_accepted and not repaired and not cfg.safe_mode
             and (reference_needed or optional_closed_reference) and (coarse_conflict or large_exact_closed)
             and cfg.step_export_style=="single_solid" and closed_original

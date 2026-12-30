@@ -91,3 +91,23 @@ def test_required_failed_continuous_proof_does_not_make_native_face(monkeypatch)
     assert failed is None
     allowed=fit_measured_heightfield(source,source[:8],.035,source_triangles=tri,proof_limit_mm=.03)
     assert allowed is not None and allowed[-1] is None
+
+
+def test_measured_curvature_gate_does_not_accept_planar_as_new_spline():
+    import trimesh
+    from types import SimpleNamespace
+    v,t=unpaired_strip()
+    v[:,1]=0.
+    q=trimesh.Trimesh(v,t,process=False)
+    mesh=SimpleNamespace(vertices=q.vertices,faces=q.faces,face_normals=q.face_normals,
+                         face_areas=q.area_faces,face_adjacency=q.face_adjacency)
+    specs,res,proofs=recover_projected_extrusion_charts(mesh,np.arange(len(t)),.035,require_measured_curvature=True)
+    assert not specs and not proofs
+    assert np.array_equal(res,np.arange(len(t)))
+
+
+def test_projected_reference_refuses_open_or_small_source_volume():
+    from types import SimpleNamespace
+    from mesh2step.reconstructors.source_projected_reference import build_projected_source_reference
+    assert build_projected_source_reference(SimpleNamespace(faces=np.zeros((13228,3),int),vertices=np.zeros((3,3)),is_watertight=False),.035) is None
+    assert build_projected_source_reference(SimpleNamespace(faces=np.zeros((100,3),int),vertices=np.zeros((3,3)),is_watertight=True),.035) is None

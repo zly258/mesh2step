@@ -157,7 +157,7 @@ def measured_projected_extrusion_spec(vertices,triangles,tolerance_mm,*,axis_ind
     return None
 
 
-def recover_projected_extrusion_charts(mesh,indices,tolerance_mm,*,max_attempts=240,debug=False):
+def recover_projected_extrusion_charts(mesh,indices,tolerance_mm,*,max_attempts=240,debug=False,require_measured_curvature=False):
     """Open measured extrusion subsets within a larger connected source region.
 
     Axis/facing bins are merely a bounded search for candidates; their
@@ -190,6 +190,10 @@ def recover_projected_extrusion_charts(mesh,indices,tolerance_mm,*,max_attempts=
                     key=(axis,tuple(sorted(map(int,part))))
                     if key in seen:continue
                     seen.add(key);attempts+=1
+                    if require_measured_curvature:
+                        n=normals[part];mean=(n*areas[part,None]).sum(0)
+                        length=np.linalg.norm(mean)
+                        if length>1e-12 and np.min(n@(mean/length))>np.cos(np.deg2rad(.5)):continue
                     pp=[]
                     try:spec=measured_projected_extrusion_spec(mesh.vertices,mesh.faces[part],tolerance_mm,axis_index=axis,proof_records=pp)
                     except Exception:spec=None
