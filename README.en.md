@@ -11,7 +11,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 License"></a>
 </p>
 
-<p align="center"><a href="./docs/VALIDATION_REPORT.en.md#phase-31"><img src="./docs/images/mesh2step-social-preview-en.png" width="820" alt="Mesh2STEP poster: actual source mesh and independently reloaded STEP"></a></p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md#nist"><img src="./docs/images/mesh2step-social-preview-en.png" width="820" alt="Mesh2STEP poster: actual source mesh and independently reloaded STEP"></a></p>
 <p align="center"><b>Actual conversion showcase: measured engineering parts, dense surfaces and multi-body assemblies.</b></p>
 
 Have a scan, equipment mesh or legacy STL that is hard to reuse in CAD? Mesh2STEP uses Open CASCADE (OCP) to reconstruct surfaces and solids, then independently reads back the exported STEP to check the actual result. It is not simply a triangle-to-planar-face exporter.
@@ -32,13 +32,13 @@ Have a scan, equipment mesh or legacy STL that is hard to reuse in CAD? Mesh2STE
 
 | Representative real engineering source | Source triangles → STEP faces | Independent acceptance |
 |---|---:|---|
-| [NIST complex machined block](./docs/VALIDATION_REPORT.en.md#phase-31) | 62,738 → 344 | B · closed solid, no reference facets |
+| [NIST complex machined block](./docs/VALIDATION_REPORT.en.md#nist) | 62,738 → 344 | B · closed solid, no reference facets |
 | NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
 | Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
-| [FESTO valve bodies](./docs/VALIDATION_REPORT.en.md#phase-30) | 10,246 → 204 (example) | Seven B; eighth valve remains C (see report) |
+| [FESTO valve bodies](./docs/VALIDATION_REPORT.en.md#valves) | 10,246 → 204 (example) | Seven B; eighth valve remains C (see report) |
 | Large three-part HVAC assembly | 670,830 → 2,225 | C · reference only, not full recovery |
 
-<p align="center"><a href="./docs/VALIDATION_REPORT.en.md#phase-27"><img src="./docs/validation/images/phase27_festo_body04.jpg" width="820" alt="FESTO valve body: actual mesh, STEP and recovered CAD surfaces"></a></p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.en.md#valves"><img src="./docs/validation/images/phase27_festo_body04.jpg" width="820" alt="FESTO valve body: actual mesh, STEP and recovered CAD surfaces"></a></p>
 <p align="center">FESTO valve body: 10,786 source triangles → 201 CAD faces, including 137 curved surfaces (green).</p>
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="820" alt="NIST scanner multi-body assembly, actual source mesh and independently reloaded STEP"></a></p>
@@ -54,11 +54,10 @@ Not every mesh can be recovered as a usable CAD solid. These actual non-successf
 
 | Real test source | Actual result | Cause or limitation |
 |---|---|---|
-| [Yaskawa GP8 wrist](./docs/VALIDATION_REPORT.en.md#phase-30) (636 triangles) | C · 415 CAD faces | 405 exact source reference triangles; insufficient sampling for full surface recovery |
+| [FESTO valve body 03](./docs/VALIDATION_REPORT.en.md#valves) (24,032 normalized triangles) | C · 246 CAD faces | 38 source reference facets; closed but incomplete surface recovery |
+| [Yaskawa GP8 wrist](./docs/VALIDATION_REPORT.en.md#mechanical) (636 triangles) | C · 415 CAD faces | 405 exact source reference triangles; insufficient sampling for full surface recovery |
 | [ABB IRB6640 Link 3](./docs/VALIDATION_REPORT.en.md) (46,175 triangles) | F · historical stress test, about 180 s | No independently validated STEP; [source-only view](./docs/validation/images/abb_irb6640_link_3.jpg) |
-| [GP50 Link 1](./docs/VALIDATION_REPORT.en.md#phase-28) (14,614 triangles) | C · 11 reference shells, zero solids | Ambiguous nested, intersecting and signed source shells; material solids must not be inferred |
-
-An earlier run of the NIST machined block was F (zero solids, 5,826 free edges); measured-source reconstruction and independent acceptance later reached B. [Historical failure](./docs/VALIDATION_REPORT.en.md#phase-29) / [actual recovery](./docs/VALIDATION_REPORT.en.md#phase-31). Earlier results remain visible after fixes.
+| [GP50 Link 1](./docs/VALIDATION_REPORT.en.md#additional-benchmarks) (14,614 triangles) | C · 11 reference shells, zero solids | Ambiguous nested, intersecting and signed source shells; material solids must not be inferred |
 
 Missing geometry, sparse facets, scan noise, self-intersections and complex assemblies affect recovery. **C is reference geometry, not a manufacturing-grade solid; F means acceptance failed.** Large inputs may hit resource or time limits. Verify dimensions, holes, cavities, fillets and topology in CAD before engineering use; selected examples are not a universal success rate.
 
