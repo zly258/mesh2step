@@ -988,7 +988,10 @@ def test_missing_face_tessellation_cannot_pass_source_delivery_gate(tmp_path, mo
     calls=[0]
     def hide_one_face(face,loc):
         calls[0]+=1
-        return None if calls[0]==2 else original(face,loc)
+        # A persistently missing face cannot become accepted through
+        # finer retries. A transient coarse failure may be resolved only
+        # when the entire native face set is independently tessellated.
+        return None if calls[0]%2==0 else original(face,loc)
     monkeypatch.setattr(brep_sampling,"_get_triangulation",hide_one_face)
     result=audit_delivery(p,m)
     assert result["is_solid"] and result["brep_valid"]
@@ -1170,3 +1173,33 @@ def test_closed_shell_mass_discrepancy_requires_strict_source_readback(tmp_path,
     else:
         assert verified["quality_grade"]=="A" and verified["is_solid"]
         assert verified["closed_shell_source_roundtrip"]["roundtrip_sampled_max_mm"]<1e-6
+
+def test_missing_coarse_tessellation_retries_finer_and_covers_every_face(tmp_path,monkeypatch):
+    from mesh2step.geometry import brep_sampling
+    source=trimesh.creation.box(extents=[3,4,5]);source.apply_translation([1.5,2,2.5])
+    p=tmp_path/"box.step";export_step(BRepPrimAPI_MakeBox(3,4,5).Shape(),p,use_xde=False)
+    original=brep_sampling._extract_brep_triangulation
+    calls=[]
+    def mock(shape,linear_deflection=.05,**kw):
+        calls.append(linear_deflection)
+        if len(calls)==1:raise ValueError("OCCT tessellation missing a face; source comparison is incomplete")
+        return original(shape,linear_deflection=linear_deflection,**kw)
+    monkeypatch.setattr(brep_sampling,"_extract_brep_triangulation",mock)
+    a=audit_delivery(p,source,.05)
+    assert a["quality_grade"]=="A" and a["deviation"]["native_face_witness_count"]==6
+    assert calls[0]==.01 and calls[1]<calls[0]
+    assert a["tessellation_retries"][0]["deflection_mm"]==.01
+    assert a["deviation"]["brep_tessellation_deflection_mm"]==calls[1]
+
+def test_persistent_missing_native_face_is_never_verified(tmp_path,monkeypatch):
+    from mesh2step.geometry import brep_sampling
+    source=trimesh.creation.box(extents=[3,4,5]);source.apply_translation([1.5,2,2.5])
+    p=tmp_path/"box.step";export_step(BRepPrimAPI_MakeBox(3,4,5).Shape(),p,use_xde=False)
+    calls=[]
+    def missing(shape,linear_deflection=.05,**kw):
+        calls.append(linear_deflection)
+        raise ValueError("OCCT tessellation missing a face; source comparison is incomplete")
+    monkeypatch.setattr(brep_sampling,"_extract_brep_triangulation",missing)
+    a=audit_delivery(p,source,.05)
+    assert a["quality_grade"] not in ("A","B")
+    assert "deviation" not in a and len(calls)==3

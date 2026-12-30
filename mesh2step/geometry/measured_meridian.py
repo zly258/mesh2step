@@ -132,7 +132,10 @@ def recover_measured_meridian_fragments(mesh,regions,fits,cfg):
             dot=np.einsum("ij,ij->i",mesh.face_normals[rr.face_indices],normals(mesh.face_centroids[rr.face_indices]))
             if dot.min()<max(.5,min_dot-.03):continue
             group.add(nb);pending.extend(rr.neighbor_ids)
-        if len(group)==1:continue
+        # A denser tessellation can preserve the complete measured
+        # noncircular meridian in one region rather than create neighbouring
+        # misclassified fragments. It still requires the same two measured
+        # full-circle ends, exact source ring coverage and native patch gate.
         ff=np.sort(np.concatenate([rm[i].face_indices for i in group]));reg=_region(mesh,ff)
         if len(reg.boundary_loops)!=2:continue
         ends=[]

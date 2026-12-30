@@ -401,6 +401,30 @@ def _roundtrip_repair(out, clean_shape):
         return False
 
 
+
+def _native_identity_groups(children):
+    """Group only actual instances of the same native TShape.
+
+    Independently reconstructed shapes may have similar samples and
+    dimensions but different small holes, radii or face trims. Approximate
+    grouping is not a valid STEP export transformation. Explicitly
+    verified source-mesh instances are separately provided by the assembly
+    reconstruction caller; this route groups only native identity.
+    """
+    from OCP.gp import gp_Trsf
+    groups=[]
+    for i,child in enumerate(children):
+        placed=False
+        for j,instances in groups:
+            proto=children[j]
+            if not child.IsPartner(proto) or child.Orientation()!=proto.Orientation():
+                continue
+            tr=child.Location().Transformation().Multiplied(proto.Location().Transformation().Inverted())
+            if tr.IsNegative() or abs(tr.ScaleFactor()-1.)>1e-12:continue
+            instances.append((i,tr));placed=True;break
+        if not placed:groups.append((i,[(i,gp_Trsf())]))
+    return groups
+
 def export_step(
     shape: TopoDS_Shape,
     output_path: str | Path,
@@ -447,7 +471,7 @@ def export_step(
         try:
             from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_SHELL, TopAbs_SOLID
             from OCP.TopoDS import TopoDS_Iterator
-            from ..reconstructors.component_analyzer import group_identical_components, infer_component_semantics
+            from ..reconstructors.component_analyzer import infer_component_semantics
             from .xde_step_writer import CATEGORY_COLORS, XdePartSpec, export_xde_step
 
             if export_style == "editable_regions":
@@ -483,7 +507,24 @@ def export_step(
                         if children:
                             break
                 if 2 <= len(children) <= 400:
-                    groups = group_identical_components(children, tol_mm=0.01)
+                    # An open reference is a compound of actual native
+                    # faces/shells, not multiple interchangeable parts.
+                    # Approximate component clustering (even .01 mm)
+                    # can enlarge a microscopic cap or substitute a
+                    # different support cylinder. Such surfaces must
+                    # be exported as their original geometry. Only
+                    # independent valid closed solids enter instancing.
+                    closed_bodies=all(c.ShapeType()==TopAbs_SOLID and BRepCheck_Analyzer(c).IsValid()
+                                      for c in children)
+                    if not closed_bodies:
+                        if export_style=="single_solid":
+                            # Preserve original compound without XDE
+                            # instance transforms or approximate prototypes.
+                            raise ValueError("open/surface compound must use native STEP")
+                        from OCP.gp import gp_Trsf
+                        groups=[(i,[(i,gp_Trsf())]) for i in range(len(children))]
+                    else:
+                        groups=_native_identity_groups(children)
                     specs = []
                     for proto_idx, inst_list in groups:
                         proto_shape = children[proto_idx]

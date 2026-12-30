@@ -25,6 +25,7 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
     if len(mesh.faces)>=5000 and len(regions)>=80:
         regions, fits = _recover_dense_cylindrical_strips(mesh,regions,fits,cfg)
     regions, fits = _recover_ring_supported_cylinders(mesh, regions, fits, cfg)
+    regions, fits = _recover_precise_ring_cylinder_fragments(mesh,regions,fits,cfg)
     regions, fits = _recover_spherical_fragments(mesh, regions, fits, cfg)
     if cfg.recover_coarse_cylinders:
         regions, fits = _merge_coarse_cylinder_bands(mesh, regions, fits, cfg)
@@ -515,6 +516,110 @@ def _recover_ring_supported_cylinders(mesh,regions,fits,cfg):
     for i,(r,f) in enumerate(staged):
         rr=replace(r,region_id=i,neighbor_ids=set())
         labels[rr.face_indices]=i;out.append(rr);out_fits[i]=replace(f,region_id=i)
+    adj=labels[mesh.face_adjacency];boundary=adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)]
+    for a,b in np.unique(np.sort(boundary,axis=1),axis=0):
+        out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
+    return out,out_fits
+
+def _recover_precise_ring_cylinder_fragments(mesh,regions,fits,cfg):
+    """Merge tiny false plane assignments into independently ring-supported cylinders.
+
+    Only exact source vertices, consistent source normals, bounded source
+    chord error and evidence against a genuine planar assignment admit a
+    fragment. Preserve actual planar ledges and ambiguous intersections.
+    """
+    from dataclasses import replace
+    from ..core.types import PrimitiveType,PrimitiveFit
+    from .revolution_profile import _region
+    from .complex_topology import _connected_components_in_subset
+    tol=min(1e-6,float(cfg.rms_threshold_mm)*.001)
+    if len(mesh.faces)<10000 or tol<=0:return regions,fits
+    rm={r.region_id:r for r in regions}
+    cylinders={r.region_id for r in regions if
+        fits[r.region_id].ptype==PrimitiveType.CYLINDER and
+        fits[r.region_id].params.get("source_end_ring_supported") and
+        fits[r.region_id].max_error<=tol}
+    if not cylinders:return regions,fits
+    def equivalent(a,b):
+        x,y=fits[a].params,fits[b].params
+        ax=np.asarray(x["axis"]);bx=np.asarray(y["axis"])
+        return (abs(float(ax@bx))>1-1e-10 and
+                abs(float(x["radius"])-float(y["radius"]))<=tol and
+                np.linalg.norm(np.cross(np.asarray(x["origin"])-np.asarray(y["origin"]),ax))<=tol and
+                bool(x["outward"])==bool(y["outward"]))
+    assigned={}
+    for r in regions:
+        rid=r.region_id;f=fits[rid]
+        # Sparse exact coplanar trim faces are legitimate. A cylinder
+        # hypothesis must fit markedly better than the local plane.
+        if f.ptype!=PrimitiveType.PLANE or not 3<=len(r.face_indices)<=32 or f.max_error<=5*tol:continue
+        candidates=sorted(r.neighbor_ids&cylinders)
+        if not candidates:continue
+        ids=r.face_indices;t=mesh.vertices[mesh.faces[ids]];cent=t.mean(axis=1)
+        samples=np.stack((cent,.5*(t[:,0]+t[:,1]),.5*(t[:,1]+t[:,2]),.5*(t[:,2]+t[:,0])),axis=1)
+        accepted=[]
+        for nb in candidates:
+            b=fits[nb];p=b.params;o=np.asarray(p["origin"]);a=np.asarray(p["axis"]);R=float(p["radius"])
+            def radial(x):
+                q=x-o
+                return q-(q@a)[...,None]*a
+            vr=np.linalg.norm(radial(t),axis=2)
+            if np.max(np.abs(vr-R))>tol:continue
+            cr=radial(cent);cl=np.linalg.norm(cr,axis=1)
+            if np.any(cl<1e-12):continue
+            d=np.einsum("ij,ij->i",mesh.face_normals[ids],cr/cl[:,None])
+            if not p["outward"]:d=-d
+            if np.min(d)<.98:continue
+            if np.max(np.abs(np.linalg.norm(radial(samples),axis=2)-R))>min(.005,float(cfg.rms_threshold_mm)*.25,R*.02):continue
+            accepted.append(nb)
+        if accepted and all(equivalent(accepted[0],n) for n in accepted):
+            assigned[rid]=accepted[0]
+    if not assigned:return regions,fits
+    # Only grow from certified fragments. Include neighbouring cylinder
+    # patches on precisely the same support, never across disconnected
+    # material or onto a different axis.
+    pool=set(assigned)|set(assigned.values());pending=list(pool)
+    while pending:
+        rid=pending.pop()
+        seed=assigned.get(rid,rid)
+        for n in rm[rid].neighbor_ids:
+            if n in pool:continue
+            if n in cylinders and equivalent(seed,n):
+                pool.add(n);pending.append(n)
+    groups=[]
+    remaining=set(pool)
+    while remaining:
+        start=min(remaining);remaining.remove(start);g={start};q=[start]
+        seed=assigned.get(start,start)
+        while q:
+            for n in rm[q.pop()].neighbor_ids:
+                if n in remaining and equivalent(seed,assigned.get(n,n)):
+                    remaining.remove(n);g.add(n);q.append(n)
+        groups.append(g)
+    replacements={};used=set()
+    for g in groups:
+        if not any(n in assigned for n in g):continue
+        seed=next(n for n in sorted(g) if n in cylinders)
+        base=fits[seed];p=base.params;o=np.asarray(p["origin"]);a=np.asarray(p["axis"]);R=float(p["radius"])
+        ff=np.sort(np.concatenate([rm[n].face_indices for n in g]))
+        comps=list(_connected_components_in_subset(mesh,ff))
+        if len(comps)!=1 or len(comps[0])!=len(ff):continue
+        reg=_region(mesh,ff)
+        if not reg.boundary_loops:continue
+        v=mesh.vertices[np.unique(mesh.faces[ff])]-o
+        e=np.abs(np.linalg.norm(v-(v@a)[:,None]*a,axis=1)-R)
+        if np.max(e)>tol:continue
+        fit=PrimitiveFit(-1,PrimitiveType.CYLINDER,dict(p),float(np.sqrt(np.mean(e*e))),float(e.max()),1.)
+        replacements[min(g)]=(reg,fit);used.update(g)
+    if not replacements:return regions,fits
+    staged=[]
+    for r in regions:
+        if r.region_id in replacements:staged.append(replacements[r.region_id])
+        elif r.region_id not in used:staged.append((r,fits[r.region_id]))
+    labels=np.full(len(mesh.faces),-1,dtype=np.int64);out=[];out_fits={}
+    for i,(r,f) in enumerate(staged):
+        rr=replace(r,region_id=i,neighbor_ids=set());labels[rr.face_indices]=i
+        out.append(rr);out_fits[i]=replace(f,region_id=i)
     adj=labels[mesh.face_adjacency];boundary=adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)]
     for a,b in np.unique(np.sort(boundary,axis=1),axis=0):
         out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))

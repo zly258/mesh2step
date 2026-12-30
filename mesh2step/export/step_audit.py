@@ -674,10 +674,42 @@ def audit_delivery(path, mesh=None, tolerance_mm=0.05) -> dict[str, Any]:
             else:
                 result["quality_reasons"].append("raw pre-repair reference unavailable")
         deflection = max(0.001, min(0.01, tolerance_mm / 5))
+        tessellation_retries=[]
         face_witnesses=[] if result["num_faces"]<=300 else None
-        bv, bf = _extract_brep_triangulation(shape,linear_deflection=deflection,face_witnesses=face_witnesses)
+        try:
+            bv,bf=_extract_brep_triangulation(shape,linear_deflection=deflection,face_witnesses=face_witnesses)
+        except ValueError as exc:
+            # A coarse OCCT display mesh can omit a genuine narrow
+            # annular face although the STEP's exact topology is valid.
+            # Retry from a fresh readback at finer resolution, never
+            # ignore a missing face or substitute an invented triangle.
+            bb=np.asarray(result["bbox_mm"],float)
+            bounded=(result["brep_valid"] and result["num_faces"]<=300
+                     and len(mesh.faces)<=500000 and np.linalg.norm(bb[3:]-bb[:3])<=100.)
+            def recoverable(e):
+                return "missing a face" in str(e) or "zero-area tessellation" in str(e)
+            if not bounded or not recoverable(exc):raise
+            last=exc
+            for fine in (max(.0005,min(.001,tolerance_mm/50)),max(.00005,min(.0001,tolerance_mm/500))):
+                if fine>=deflection:continue
+                tessellation_retries.append({"deflection_mm":deflection,"error":str(last)})
+                shape=read_step_shape(path)
+                face_witnesses=[] if result["num_faces"]<=300 else None
+                try:
+                    bv,bf=_extract_brep_triangulation(shape,linear_deflection=fine,
+                                                     face_witnesses=face_witnesses)
+                    deflection=fine
+                    break
+                except ValueError as retry:
+                    if not recoverable(retry):raise
+                    last=retry;deflection=fine
+            else:
+                raise last
+            result["tessellation_retries"]=tessellation_retries
         if not len(bf):
             raise ValueError("STEP tessellation empty")
+        if face_witnesses is not None and len(face_witnesses)!=result["num_faces"]:
+            raise ValueError("Native face witness count differs from STEP face count")
         m = mesh_source_metrics(mesh.vertices,mesh.faces)
         source_samples=_sample_surface(mesh.vertices,mesh.faces)
         source_detail=_spatial_triangle_witnesses(mesh.vertices,mesh.faces)

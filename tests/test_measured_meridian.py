@@ -104,3 +104,14 @@ def test_closed_meridian_transaction_checks_actual_readback(tmp_path,monkeypatch
     result=recovery.try_verified_meridian_solid(p,mesh,PipelineConfig(),d,["SOURCE_MEASURED_MERIDIAN: test"])
     assert result["quality_grade"]=="A" and result["verified_meridian_sew"]["preserved_native_faces"]==6
     assert p.read_bytes()==b"candidate"
+
+def test_complete_measured_meridian_without_misclassified_fragments():
+    from dataclasses import replace
+    m,regs,fits=example()
+    r=replace(_region(m,np.arange(len(m.faces))),region_id=0,neighbor_ids=set())
+    out,ff=recover_measured_meridian_fragments(m,[r],{0:fits[0]},PipelineConfig())
+    assert len(out)==1
+    assert ff[0].params["source_measured_meridian"]
+    assert ff[0].params["source_fragment_count"]==0
+    assert ff[0].params["source_ring_count"]==18
+    assert build_measured_meridian(out[0],ff[0],m,PipelineConfig()) is not None

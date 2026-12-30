@@ -222,11 +222,13 @@ def try_verified_meridian_solid(output_step,mesh,cfg,delivery,warnings):
                   e.get("step_to_mesh",{}).get("max_mm",float("inf")))
         return (np.isfinite(worst) and worst+e.get("brep_tessellation_deflection_mm",float("inf"))<=tol
                 and e.get("bbox_max_difference_mm",float("inf"))<=tol)
+    raw_precision=any(str(w).startswith("SOURCE_PRECISION_NATIVE_RAW:") for w in warnings)
+    free_limit=4000 if raw_precision else 500
     if (cfg.safe_mode or cfg.step_export_style!="single_solid" or precision<=1e-6
             or not any(str(w).startswith("SOURCE_MEASURED_MERIDIAN:") for w in warnings)
             or any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in warnings)
             or delivery.get("quality_grade")!="C" or not delivery.get("brep_valid") or delivery.get("is_solid")
-            or not 0<delivery.get("free_edges",0)<=500 or delivery.get("num_faces",0)>150
+            or not 0<delivery.get("free_edges",0)<=free_limit or delivery.get("num_faces",0)>150
             or delivery.get("num_edges",0)>8000 or delivery.get("invalid_faces") or delivery.get("nonmanifold_edges")
             or not d.get("source_watertight") or d.get("source_connected_components")!=1
             or (getattr(mesh,"preprocess_report",{}) or {}).get("geometry_repair_applied")

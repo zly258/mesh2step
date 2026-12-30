@@ -51,3 +51,35 @@ def test_unexplained_source_face_aborts_partition():
     out,fit=_recover_ring_supported_cylinders(m,r,f,PipelineConfig())
     assert len(out)==len(r)
     assert not fit[0].params.get("source_end_ring_supported")
+
+def test_precise_ring_fragments_absorb_only_source_certified_cylinder():
+    from dataclasses import replace
+    from mesh2step.geometry.region_refinement import _recover_precise_ring_cylinder_fragments
+    mesh,regs,fits=_fixture()
+    regs,fits=_recover_ring_supported_cylinders(mesh,regs,fits,PipelineConfig())
+    cyl=next(r for r in regs if fits[r.region_id].ptype==PrimitiveType.CYLINDER)
+    cap=next(r for r in regs if fits[r.region_id].ptype==PrimitiveType.PLANE and cyl.region_id in r.neighbor_ids)
+    parts=[];new_fits={}
+    # An adjacent pair of actual non-coplanar chord strips near one end.
+    # Preserve exact vertices and normals; only corrupt region labels.
+    split_cyl=np.sort(cyl.face_indices)[:4]
+    split_cap=np.sort(cap.face_indices)[:3]
+    for r in regs:
+        f=fits[r.region_id]
+        split=split_cyl if r.region_id==cyl.region_id else split_cap if r.region_id==cap.region_id else None
+        ids=np.setdiff1d(r.face_indices,split) if split is not None else r.face_indices
+        parts.append((_region(mesh,ids),f))
+        if split is not None:
+            parts.append((_region(mesh,split),PrimitiveFit(-1,PrimitiveType.PLANE,{},.001,.001,1.)))
+    labels=np.full(len(mesh.faces),-1,dtype=int);out=[]
+    for i,(r,f) in enumerate(parts):
+        rr=replace(r,region_id=i,neighbor_ids=set())
+        labels[rr.face_indices]=i;out.append(rr);new_fits[i]=replace(f,region_id=i)
+    for a,b in labels[mesh.face_adjacency]:
+        if a!=b:out[a].neighbor_ids.add(int(b));out[b].neighbor_ids.add(int(a))
+    refined,rr=_recover_precise_ring_cylinder_fragments(mesh,out,new_fits,PipelineConfig())
+    cyl_part=next(r for r in refined if np.all(np.isin(split_cyl,r.face_indices)))
+    true_plane=next(r for r in refined if np.all(np.isin(split_cap,r.face_indices)))
+    assert rr[cyl_part.region_id].ptype==PrimitiveType.CYLINDER
+    assert rr[true_plane.region_id].ptype==PrimitiveType.PLANE
+    assert np.array_equal(np.sort(np.concatenate([a.face_indices for a in refined])),np.arange(len(mesh.faces)))

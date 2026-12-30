@@ -1123,6 +1123,25 @@ def _build_solid_from_regions(
         )
         return comp_fast, fast_valid, False, float(abs(vol_props.Mass())), warnings
 
+    if (_source_precision_trim and cfg.step_export_style=="single_solid"
+            and mesh.is_watertight and 10000<=len(mesh.faces)<=350000
+            and 12<=len(faces)<=150 and not direct_solids
+            and any(fits[r.region_id].params.get("source_measured_meridian") for r in active_regions)
+            and not any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED",
+                                           "FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in warnings)):
+        # Preserve exact measured, individually built trims until native
+        # STEP serialization and independent source fidelity verification.
+        # A pre-readback sewing pass can corrupt small periodic faces or
+        # mutate their supports. Only the verified final-file solid
+        # transaction may promote this open compound to A/B.
+        from ..export.step_audit import audit_shape
+        bb_raw=BRep_Builder();raw=TopoDS_Compound();bb_raw.MakeCompound(raw)
+        for f in faces:bb_raw.Add(raw,f)
+        q=audit_shape(raw)
+        if (q["brep_valid"] and q["num_faces"]==len(faces) and
+                not q["invalid_faces"] and not q["nonmanifold_edges"] and q["num_edges"]<=8000):
+            warnings.append("SOURCE_PRECISION_NATIVE_RAW: preserve measured native trims before independently verified solid sewing.")
+            return raw,True,False,0.,warnings
     if faces:
         sewed, solids, open_shells, free_faces = _run_sewing_pass(_eff_base_tol)
     else:
