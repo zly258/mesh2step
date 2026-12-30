@@ -501,9 +501,16 @@ def convert_mesh_to_step(
         skip_strip_retry=False
         skip_group_retry=False
         skip_terminal_retry=False
+        candidates=[(*flags,frontier,shared) for flags in candidates for frontier,shared in (((True,True),(True,False),(False,False)) if flags[-1] else ((False,False),))]
+        skip_shared_retry=set()
+        skip_frontier_retry=set()
         skip_final_retry=set()
-        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal,with_final in candidates:
+        for with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal,with_final,with_frontier,with_shared in candidates:
             retry_key=(with_residual_recovery,with_height_extension,with_projected,with_strips,with_groups,with_terminal)
+            frontier_key=(*retry_key,with_final)
+            shared_key=(*frontier_key,with_frontier)
+            if not with_shared and shared_key in skip_shared_retry:continue
+            if not with_frontier and frontier_key in skip_frontier_retry:continue
             if not with_final and retry_key in skip_final_retry:continue
             if skip_terminal_retry and with_groups and not with_terminal:continue
             if skip_group_retry and with_strips and not with_groups:continue
@@ -511,14 +518,18 @@ def convert_mesh_to_step(
             if skip_native_height_retry and with_residual_recovery and not with_height_extension and not with_projected:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups,recover_terminal=with_terminal,recover_final_patches=with_final)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected,recover_measured_strips=with_strips,recover_heightfield_groups=with_groups,recover_terminal=with_terminal,recover_final_patches=with_final,recover_frontier=with_frontier,recover_shared_terminal_packets=with_shared)
                 strip_changed=False
                 group_changed=False
                 terminal_changed=False
                 final_changed=False
+                frontier_changed=False
+                shared_changed=False
                 if result is not None:
                     candidate_shape,evidence=result
                     strip_changed=any(p.get("kind") in ("measured_residual_cylindrical_strip","measured_residual_freeform_extrusion") for p in evidence.get("residual_analytic_proofs",[]))
+                    shared_changed=any(p.get("kind")=="frontier_residual_shared_owner_terminal_packet" for p in evidence.get("residual_analytic_proofs",[]))
+                    frontier_changed=any(str(p.get("kind","")).startswith("frontier_residual_") for p in evidence.get("residual_analytic_proofs",[]))
                     final_changed=any(str(p.get("kind","")).startswith("final_residual_") for p in evidence.get("residual_analytic_proofs",[]))
                     terminal_changed=any(str(p.get("kind","")).startswith("terminal_") for p in evidence.get("residual_analytic_proofs",[]))
                     group_changed=any(p.get("kind")=="measured_heightfield_connected_group_extension" for p in evidence.get("residual_analytic_proofs",[]))
@@ -572,6 +583,12 @@ def convert_mesh_to_step(
                     continue
                 # On failed independent readback of a grouped extension,
                 # retry the original strips without group absorption.
+                if with_shared:
+                    if shared_changed:continue
+                    skip_shared_retry.add(shared_key)
+                if with_frontier:
+                    if frontier_changed:continue
+                    skip_frontier_retry.add(frontier_key)
                 if with_final:
                     if final_changed:continue
                     skip_final_retry.add(retry_key)

@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False,recover_frontier=False,recover_shared_terminal_packets=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -797,7 +797,7 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
         try:
             more,left,extra=recover_residual_primitives(mesh,residual,tol,debug)
             proof=[{**p,"kind":"final_residual_"+p["kind"]} for p in extra]
-            h=list(height);budget=[48];remain=[]
+            h=list(height);budget=[48];remain=[];measured=dict(height_charts)
             for group in sorted(_connected_indices(mesh,left),key=lambda ix:-float(mesh.face_areas[ix].sum())):
                 if len(group)<12 or budget[0]<=0:
                     remain.extend(map(int,group));continue
@@ -805,11 +805,31 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                 more.extend(recovered);remain.extend(map(int,rest))
                 for (_,spec),pr in zip(recovered,pp):
                     record={**pr,"source_stage":"final_residual"}
-                    h.append(record)
+                    h.append(record);measured[id(spec[0])]=record
                     proof.append({"kind":"final_residual_measured_heightfield",**pr})
             remain=np.asarray(sorted(remain),np.int64)
             if len(residual)-len(remain)<6 or not more:return None
             if debug:print("FINAL_RESIDUAL_PATCHES",len(residual),len(remain),len(more),flush=True)
+            if recover_frontier and 1<=len(remain)<=120:
+                from .source_residual_primitives import recover_connected_residual_cylinders,extend_heightfield_frontier
+                a,left2,p2=recover_residual_primitives(mesh,remain,tol,debug)
+                b,left3,p3=recover_connected_residual_cylinders(mesh,left2,tol,debug)
+                ext,final,updates,p4=extend_heightfield_frontier(mesh,specs+more+a+b,left3,tol,measured,debug)
+                new_proof=[{**p,"kind":"frontier_residual_"+p["kind"]} for p in p2+p3+p4]
+                if new_proof:
+                    if recover_shared_terminal_packets and 2<=len(final)<=12:
+                        from .source_residual_primitives import extend_shared_owner_terminal_packets
+                        h1=[updates.get(id(p),p) for p in h]
+                        m2={}
+                        for (_,before),(_,after) in zip(specs+more+a+b,ext):
+                            old=measured.get(id(before[0]))
+                            if old is not None:m2[id(after[0])]=updates.get(id(old),old)
+                        ext2,final2,up2,p5=extend_shared_owner_terminal_packets(mesh,ext,final,tol,m2,debug)
+                        if p5:
+                            trial=finish(ext2,final2,prior+proof+new_proof+[{**p,"kind":"frontier_residual_"+p["kind"]} for p in p5],[up2.get(id(p),p) for p in h1])
+                            if trial is not None:return trial
+                    trial=finish(ext,final,prior+proof+new_proof,[updates.get(id(p),p) for p in h])
+                    if trial is not None:return trial
             return finish(specs+more,remain,prior+proof,h)
         except Exception as error:
             if debug:print("FINAL_RESIDUAL_PATCH_FAILED",error,flush=True)

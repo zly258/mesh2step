@@ -6,7 +6,7 @@
 
 **初始历史基线：** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)
 
-**最新阶段：** [真实残余曲面与完整源参考壳（第二十八阶段）](#phase-28) · [真实阀体零参考片（第二十七阶段）](#phase-27) · [第二十六阶段](#phase-26) · [第二十五阶段性能复测](#phase-25) · [结构化实测记录](validation/phase_0194_results.json)
+**最新阶段：** [源曲面边界重证与无参考片阀体（第二十九阶段）](#phase-29) · [完整源参考壳（第二十八阶段）](#phase-28) · [第二十七阶段](#phase-27) · [第二十六阶段](#phase-26) · [结构化实测记录](validation/phase_0202_results.json)
 
 历史初始范围：58 条源/测试记录（含密度变体、一个尚未验收源、一个局部工业 NURBS 源片），42 张实测对比图和16张仅源图。核心30条记录6A、2B、22C；初始44模块回归通过（并发计时失败原阈值隔离复测通过）。FBX 分件通过45模块回归与11项解析器专项。原始 CAD 派生网格非厂商直接发布网格。
 
@@ -1781,3 +1781,45 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 ![基线失败，仅源图](validation/images/phase28_gp50_link1_baseline.jpg)
 
 ![生产实测对比](validation/images/phase28_gp50_link1_candidate.jpg)
+
+<a id="phase-29"></a>
+
+## 第二十九阶段：真实源片连通分组与曲面边界重证
+
+[结构化真实验证记录](validation/phase_0202_results.json)。 依据真实源网格的邻接关系和法向量奇异值分解识别剩余圆柱；相邻曲面边界逐小组扩展，每次完整重证源片覆盖、连续误差与裁剪。独立 STEP 验收门槛不变。仍残留参考片的 C 级不计逆向成功。
+
+| 真实模型 | 原始网格三角面 | 阶段28 → 本次 CAD 面 | 源参考片 | 参考面积比例 | 综合偏差 mm | 实际秒 |
+|---|---:|---|---|---|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019504939 | 247.85 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.00000000% → 0.00000000% | 0.035333728 | 107.25 |
+| festo_body04 | 10,786 | B 201 → B 201 | 0 → 0 | 0.00000000% → 0.00000000% | 0.038756390 | 279.54 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019358455 | 138.50 |
+| festo_body06 | 11,720 | C 195 → B 173 | 23 → 0 | 0.07019347% → 0.00000000% | 0.039561876 | 309.71 |
+| festo_body07 | 10,246 | C 295 → C 219 | 109 → 15 | 0.57903998% → 0.04089062% | 0.044069507 | 238.95 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019441676 | 54.90 |
+
+阀体06：195→173 CAD 面，23→0 源参考片；13 项新增源拓扑实测证明，综合偏差 0.039561876 mm。等级 B。无源参考片，独立验收通过。
+
+![实际源网格与 STEP 读回](validation/images/phase29_festo_body06.jpg)
+
+阀体07：295→219 CAD 面，109→15 源参考片；35 项新增源拓扑实测证明，综合偏差 0.044069507 mm。等级 C。仍含真实参考片，不计逆向成功。
+
+![实际源网格与 STEP 读回](validation/images/phase29_festo_body07.jpg)
+
+完整 70 模块：400 通过、1 跳过、0 失败。十项真实控制等级均保持。 并发运行的 test_crash_resilience.py（并发超时） 在低负载下完整隔离复测通过，未修改测试断言；原并发结果保存在结构化记录中。
+
+### 新增真实工程源数据诊断
+
+此三项实际运行在此前发布的 main 8c8d34d 上，原 CAD 只用于生成测试网格及事后独立对比，并未参与逆向拟合；未验证的偏差以空值表示。
+
+**[festo_body03](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)** · CC BY 3.0 (FreeCAD Library)。原 CAD 194 面，导出原始测试网格 24,042 三角面，独立回读 STEP 246 面、1 实体、0 自由边、0 无效面，综合偏差 0.041251747 mm，137.65 秒，等级 C。未通过逆向验收；仅保留测试证据。
+
+![真实源网格及验收证据](validation/images/phase29_festo_body03.jpg)
+
+**[flange_pt201_11](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/flange_pt201_11.hh.sat.stp)** · [NIST 数据许可条款](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md)。原 CAD 67 面，导出原始测试网格 9,924 三角面，独立回读 STEP 77 面、1 实体、0 自由边、0 无效面，综合偏差 0.020586538 mm，43.63 秒，等级 B。通过独立验收。
+
+![真实源网格及验收证据](validation/images/phase29_flange_pt201_11.jpg)
+
+**[main_blocka_new](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)** · [NIST 数据许可条款](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md)。原 CAD 159 面，导出原始测试网格 62,738 三角面，独立回读 STEP 587 面、0 实体、5826 自由边、3 无效面，综合偏差 — mm，82.19 秒，等级 F。未通过逆向验收；仅保留测试证据。未能完整三角化无效 STEP，仅展示真实源网格。
+
+![真实源网格及验收证据](validation/images/phase29_main_blocka_new.jpg)

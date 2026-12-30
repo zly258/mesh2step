@@ -245,3 +245,48 @@ def test_terminal_narrow_source_triangle_reproves_trim_without_deletion():
     m.face_normals[k]*=-1
     a,left,updates,new,ext=extend_terminal_source_charts(m,[(ix,spec)],np.array([k]),.035,{id(spec[0]):proof[0]})
     assert np.array_equal(left,[k]) and not ext
+
+
+def test_connected_normal_svd_only_claims_measured_cylinder_stations():
+    from mesh2step.reconstructors.source_residual_primitives import recover_connected_residual_cylinders
+    m=side_mesh(circle(8,96))
+    ix=np.r_[np.arange(16),np.arange(80,96)]
+    specs,left,proofs=recover_connected_residual_cylinders(m,ix,.035)
+    assert not len(left) and len(proofs)==2
+    assert np.array_equal(np.sort(np.concatenate([k for k,_ in specs])),ix)
+    assert all(p['observed_normal_stations']>=4 and abs(p['radius_mm']-8)<1.e-5 for p in proofs)
+
+
+def test_connected_normal_svd_rejects_coarse_and_degenerate_surface():
+    from mesh2step.reconstructors.source_residual_primitives import recover_connected_residual_cylinders
+    for m in (side_mesh(circle(8,8)),side_mesh([(0,0),(1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(7,0)])):
+        ix=np.arange(len(m.faces))
+        specs,left,proofs=recover_connected_residual_cylinders(m,ix,.035)
+        assert not specs and not proofs and np.array_equal(left,ix)
+
+
+def test_shared_owner_terminal_packets_need_actual_contacts_and_complete_source_proof():
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.reconstructors.source_residual_primitives import extend_shared_owner_terminal_packets
+    n=9
+    u,v=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    vertices=np.c_[u.ravel(),v.ravel(),(.1*u*u+.05*v*v+.02*u*v).ravel()]
+    triangles=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n
+            triangles.extend([(a,b,b+1),(a,b+1,a+1)])
+    count=len(triangles);missing=[2*(2*(n-1)+2),2*(5*(n-1)+5)]
+    extra=vertices[np.asarray(triangles[missing[0]])]+[5,0,0]
+    vertices=np.vstack((vertices,extra));triangles=np.asarray(triangles+[tuple(range(n*n,n*n+3))],np.int64)
+    t=trimesh.Trimesh(vertices,triangles,process=False)
+    m=SimpleNamespace(vertices=t.vertices,faces=t.faces,face_normals=t.face_normals,face_areas=t.area_faces,face_adjacency=t.face_adjacency)
+    keep=np.setdiff1d(np.arange(count),missing);proof=[]
+    r=_fit_source_heightfield_patch(m.faces[keep],m.vertices,.035,grid_n=40,with_source_trim=True,multi_trim=True,dense=True,proof_records=proof,force_measured_small=True,require_continuous_proof=True)
+    assert r is not None and r[1] is not None and proof
+    old=proof[0];s=r[1]
+    out,left,updates,ext=extend_shared_owner_terminal_packets(m,[(keep,s)],np.asarray(missing+[count]),.035,{id(s[0]):old})
+    assert np.array_equal(left,[count]) and np.array_equal(out[0][0],np.arange(count))
+    assert len(ext)==1 and ext[0]['added_source_triangles']==2
+    assert updates[id(old)]['continuous_height_bound_mm']<=.035
+    assert old['source_triangles']==count-2

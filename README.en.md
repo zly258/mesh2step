@@ -47,7 +47,7 @@ The report covers meshes derived from public engineering CAD, real industrial-ro
 | NIST dense bellows | 407,440 → 35 | A · one closed solid |
 | NIST scanner assembly | 116,742 → 98 | B · 5/5 solids |
 | Original FESTO occurrences (4 prototypes) | 36,924 → 444 | B · 12/12 solids |
-| [FESTO valve body](./docs/VALIDATION_REPORT.en.md#phase-27) | 10,786 → 201 | B · one closed solid, no reference facets |
+| [FESTO valve body](./docs/VALIDATION_REPORT.en.md#phase-29) | 11,720 → 173 | B · one closed solid, no reference facets |
 | Large three-part HVAC assembly | 670,830 → 2,225 | C · 3/3 closed, reference facets remain |
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.en.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>

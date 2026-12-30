@@ -429,3 +429,167 @@ def extend_terminal_source_charts(mesh,specs,residual,tol,measured,debug=False):
             break
     if debug:print('TERMINAL_SOURCE_CHARTS',len(proofs),sum(p['added_source_triangles'] for p in proofs),flush=True)
     return out,np.asarray(sorted(left),np.int64),updates,new_height,proofs
+
+
+def recover_connected_residual_cylinders(mesh,residual,tol,debug=False):
+    """Measured normal-plane and radial witnesses on isolated source groups.
+
+    On a tiny connected strip, pairwise normal cross-product voting can
+    be too sparse. A well-separated measured normal SVD plus an actual
+    cylinder fit and complete continuous source-domain proof supply an
+    independent, conservative alternative. Flat or nearly degenerate
+    angular stations cannot establish a cylinder.
+    """
+    from .source_analytic_charts import _cylinder_partition
+    from ..geometry.fitting import _fit_cylinder
+    residual=np.asarray(residual,np.int64)
+    if not 6<=len(residual)<=120:return [],residual,[]
+    n=len(mesh.faces);v=mesh.vertices;t=mesh.faces;normals=mesh.face_normals;areas=mesh.face_areas
+    diag=float(np.linalg.norm(np.ptp(v,axis=0)))
+    out=[];left=[];proof=[]
+    for ix in _groups(residual,np.asarray(mesh.face_adjacency),n):
+        if not 6<=len(ix)<=48:
+            left.extend(ix);continue
+        nn=normals[ix];rep=[]
+        for no in nn:
+            if not any(float(no@r)>.99995 for r in rep):rep.append(no)
+        if len(rep)<4:
+            left.extend(ix);continue
+        try:
+            _,sv,vh=np.linalg.svd(nn,full_matrices=False)
+            if sv[1]<.025*sv[0] or sv[2]>.25*sv[1]:
+                left.extend(ix);continue
+            fit=_fit_cylinder(v[np.unique(t[ix])],v[t[ix]].mean(1),nn,areas[ix],diag)
+            if fit is None or fit.max_error>tol*.25:
+                left.extend(ix);continue
+            f=fit.params;ax=np.asarray(f['axis'])
+            if abs(float(ax@vh[-1]))<.995 or np.max(np.abs(nn@ax))>.035:
+                left.extend(ix);continue
+            rel=v[t[ix]].mean(1)-f['origin'];rad=rel-(rel@ax)[:,None]*ax;rn=np.linalg.norm(rad,axis=1)
+            if np.min(rn)<1.e-9:
+                left.extend(ix);continue
+            dot=np.einsum('ij,ij->i',rad/rn[:,None],nn)
+            if not (np.min(dot)>.95 or np.max(dot)<-.95):
+                left.extend(ix);continue
+            specs=_cylinder_partition(mesh,ix,f,tol)
+            if specs is None or len(specs)>=len(ix)*.5:
+                left.extend(ix);continue
+            out.extend(specs)
+            proof.append({'kind':'normal_svd_connected_cylinder','source_triangles':len(ix),
+                'source_area_mm2':float(areas[ix].sum()),'radius_mm':float(f['radius']),
+                'observed_normal_stations':len(rep),'max_vertex_residual_mm':float(fit.max_error),
+                'normal_svd_ratio':float(sv[2]/sv[1]),'axis_agreement':abs(float(ax@vh[-1]))})
+        except Exception:
+            left.extend(ix)
+    if debug:print('RESIDUAL_SVD_CYLINDERS',len(residual),len(left),len(proof),flush=True)
+    return out,np.asarray(sorted(left),np.int64),proof
+
+
+def extend_heightfield_frontier(mesh,specs,residual,tol,measured,debug=False):
+    """Try bounded physically connected frontier packets, not entire groups.
+
+    A residual connected group may span several measured surfaces. Each
+    packet consists solely of source facets directly sharing an edge
+    with the same previously proven height chart, with strong normal
+    agreement. Reprove the entire combined source chart and trim.
+    """
+    from .organic_surface import _fit_source_heightfield_patch
+    if not 0<len(residual)<=120 or not measured:return specs,residual,{},[]
+    n=len(mesh.faces);edges=np.asarray(mesh.face_adjacency);adj=[[] for _ in range(n)]
+    for a,b in edges:adj[a].append(b);adj[b].append(a)
+    normals=mesh.face_normals;areas=mesh.face_areas
+    out=list(specs);left=set(map(int,residual));owner=np.full(n,-1,np.int64)
+    original={i:measured.get(id(s[0])) for i,(_,s) in enumerate(out)}
+    for i,(ix,s) in enumerate(out):owner[ix]=i
+    updates={};proof=[];tested=set();attempts=0
+    for _ in range(4):
+        proposals=[]
+        for i,(ix,s) in enumerate(out):
+            if original[i] is None or len(ix)>500:continue
+            contacts={}
+            for k in ix:
+                for j in adj[k]:
+                    if j in left:contacts.setdefault(j,[]).append(float(normals[j]@normals[k]))
+            eligible=[j for j,x in contacts.items() if min(x)>=(.97 if len(x)>=2 else .995)]
+            if not eligible:continue
+            for packet in _groups(np.asarray(sorted(eligible),np.int64),edges,n):
+                if 1<=len(packet)<=8:
+                    proposals.append((float(areas[packet].sum()),i,tuple(sorted(map(int,packet)))))
+                if len(packet)>1:
+                    proposals.extend((float(areas[j]),i,(int(j),)) for j in packet)
+        changed=False
+        for _,i,packet in sorted(proposals,key=lambda q:(-q[0],-len(q[2]),q[1],q[2])):
+            if attempts>=48:break
+            if any(j not in left for j in packet):continue
+            ix,s=out[i]
+            if len(ix)+len(packet)>500:continue
+            key=(i,len(ix),packet)
+            if key in tested:continue
+            tested.add(key)
+            # Revalidate the actual contact after earlier packet updates.
+            cd=[float(normals[j]@normals[k]) for j in packet for k in adj[j] if owner[k]==i]
+            if not cd or min(cd)<.97:continue
+            combined=np.asarray(sorted(set(map(int,ix))|set(packet)),np.int64)
+            ns=normals[combined];mean=(ns*areas[combined,None]).sum(0)
+            for axis in (None,-1,int(np.argmax(np.abs(mean)))):
+                if attempts>=48:break
+                attempts+=1;pp=[]
+                try:
+                    r=_fit_source_heightfield_patch(mesh.faces[combined],mesh.vertices,tol,grid_n=40,
+                       with_source_trim=True,multi_trim=True,dense=True,axis_index=axis,
+                       proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+                except Exception:r=None
+                if r is None or r[1] is None or not pp:continue
+                p=pp[0];updated={**original[i],**p,'source_triangles':len(combined),
+                    'added_source_triangles':len(combined)-len(specs[i][0]),
+                    'previous_source_triangles':len(specs[i][0])}
+                updates[id(original[i])]=updated
+                out[i]=(combined,r[1]);owner[list(packet)]=i;left.difference_update(packet);changed=True
+                proof.append({'kind':'measured_heightfield_frontier_packet','source_triangles':len(combined),
+                    'added_source_triangles':len(packet),'continuous_height_bound_mm':p['continuous_height_bound_mm'],
+                    'source_contact_edges':len(cd),'minimum_normal_dot':min(cd)})
+                break
+        if not changed or not left or attempts>=48:break
+    if debug:print('RESIDUAL_HEIGHTFIELD_FRONTIER',len(residual),len(left),len(proof),attempts,flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,proof
+
+
+def extend_shared_owner_terminal_packets(mesh,specs,residual,tol,measured,debug=False):
+    """A terminal trim may need two separate edge packets in one re-fit.
+
+    Each source triangle must directly touch the same independently proved
+    height chart. Try the complete packet jointly, including existing
+    chart triangles. Never infer cross-gap triangles or discard facets.
+    """
+    from .organic_surface import _fit_source_heightfield_patch
+    if not 2<=len(residual)<=12:return specs,residual,{},[]
+    out=list(specs);left=set(map(int,residual));n=len(mesh.faces)
+    owner=np.full(n,-1,np.int64);adj=[[] for _ in range(n)]
+    for i,(ix,_) in enumerate(out):owner[ix]=i
+    for a,b in mesh.face_adjacency:adj[a].append(b);adj[b].append(a)
+    normals=mesh.face_normals;areas=mesh.face_areas
+    proposals={}
+    for j in left:
+        for k in adj[j]:
+            i=int(owner[k])
+            if i>=0 and measured.get(id(out[i][1][0])) is not None:
+                proposals.setdefault(i,{}).setdefault(j,[]).append(float(normals[j]@normals[k]))
+    updates={};proofs=[];attempts=0
+    for i,contacts in sorted(proposals.items(),key=lambda item:-sum(areas[j] for j in item[1])):
+        packet=sorted(j for j,dots in contacts.items() if j in left and min(dots)>=.985)
+        if not 2<=len(packet)<=8:continue
+        ix,spec=out[i];old=measured.get(id(spec[0]))
+        if len(ix)+len(packet)>500:continue
+        combined=np.sort(np.r_[ix,packet]);ns=normals[combined];mean=(ns*areas[combined,None]).sum(0)
+        for axis in (None,-1,int(np.argmax(np.abs(mean)))):
+            if attempts>=24:break
+            attempts+=1;pp=[]
+            try:r=_fit_source_heightfield_patch(mesh.faces[combined],mesh.vertices,tol,grid_n=40,with_source_trim=True,multi_trim=True,dense=True,axis_index=axis,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+            except Exception:r=None
+            if r is None or r[1] is None or not pp:continue
+            p=pp[0];updates[id(old)]={**old,**p,'source_triangles':len(combined),'added_source_triangles':len(packet),'previous_source_triangles':len(ix)}
+            out[i]=(combined,r[1]);owner[packet]=i;left.difference_update(packet)
+            proofs.append({'kind':'shared_owner_terminal_packet','source_triangles':len(combined),'added_source_triangles':len(packet),'continuous_height_bound_mm':p['continuous_height_bound_mm'],'minimum_normal_dot':min(min(contacts[j]) for j in packet)})
+            break
+    if debug:print('SHARED_OWNER_TERMINAL_PACKETS',len(residual),len(left),len(proofs),attempts,flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,proofs

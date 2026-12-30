@@ -6,7 +6,7 @@
 
 **Initial historical baseline:** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)
 
-**Latest:** [Residual surface and complete source-shell references (Phase 28)](#phase-28) · [Zero-reference valve recovery (Phase 27)](#phase-27) · [Phase 26](#phase-26) · [Phase 25 performance](#phase-25) · [Machine-readable results](validation/phase_0194_results.json)
+**Latest:** [Measured surface boundaries and zero-reference valve recovery (Phase 29)](#phase-29) · [Complete source-shell references (Phase 28)](#phase-28) · [Phase 27](#phase-27) · [Phase 26](#phase-26) · [Machine-readable results](validation/phase_0202_results.json)
 
 Historical initial scope: 58 source/test records, including density variants, one collected source without a verified result, and one isolated industrial NURBS patch; 42 actual comparison images and 16 source-only images. The 30 core records comprised 6 A, 2 B and 22 C; the initial 44 modules passed (a single concurrent timing failure passed unchanged in isolation). FBX separation passed 45 modules and 11 parser-specific tests. CAD-derived mesh files are not original manufacturer mesh releases.
 
@@ -1781,3 +1781,45 @@ Original ROS industrial robot visualization STL files, normalized from upstream 
 ![Failed baseline, source only](validation/images/phase28_gp50_link1_baseline.jpg)
 
 ![Actual production comparison](validation/images/phase28_gp50_link1_candidate.jpg)
+
+<a id="phase-29"></a>
+
+## Phase 29: connected source residuals and measured surface frontier proofs
+
+[Structured actual validation record](validation/phase_0202_results.json). Measured source adjacency and normal singular-value decomposition identify small residual cylinders. Adjacent surface-frontier packets are expanded only with complete source coverage, continuous error and trim recomputed. Independent STEP acceptance is unchanged; grade C with explicit reference remnants never counts as reverse success.
+
+| Real model | Raw mesh triangles | Phase 28 → current CAD faces | Source reference facets | Reference area fraction | Combined error mm | Seconds |
+|---|---:|---|---|---|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019504939 | 247.85 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.00000000% → 0.00000000% | 0.035333728 | 107.25 |
+| festo_body04 | 10,786 | B 201 → B 201 | 0 → 0 | 0.00000000% → 0.00000000% | 0.038756390 | 279.54 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019358455 | 138.50 |
+| festo_body06 | 11,720 | C 195 → B 173 | 23 → 0 | 0.07019347% → 0.00000000% | 0.039561876 | 309.71 |
+| festo_body07 | 10,246 | C 295 → C 219 | 109 → 15 | 0.57903998% → 0.04089062% | 0.044069507 | 238.95 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019441676 | 54.90 |
+
+Valve 06: 195→173 CAD faces; 23→0 source reference facets; 13 new measured source-topology proofs, combined error 0.039561876 mm. Grade B. No source reference facets and independent acceptance passed.
+
+![Actual source mesh and STEP readback](validation/images/phase29_festo_body06.jpg)
+
+Valve 07: 295→219 CAD faces; 109→15 source reference facets; 35 new measured source-topology proofs, combined error 0.044069507 mm. Grade C. Reference facets remain; not a successful reverse reconstruction.
+
+![Actual source mesh and STEP readback](validation/images/phase29_festo_body07.jpg)
+
+All 70 modules: 400 passed, 1 skipped, zero failed. All ten real controls retain their grades. test_crash_resilience.py (concurrent timeout) passed complete isolated module reruns under low load, without changing assertions. Initial concurrent outcomes are retained in the structured record.
+
+### Additional real engineering source diagnostics
+
+These three actual runs used the previously published main 8c8d34d. Original CAD was used solely to derive test meshes and to perform post-conversion comparison, never for fitting; unavailable deviations remain null.
+
+**[festo_body03](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)** · CC BY 3.0 (FreeCAD Library). Original CAD 194 faces, independently tessellated source 24,042 triangles; STEP readback 246 CAD faces, 1 solids, 0 free edges, 0 invalid faces; combined error 0.041251747 mm; 137.65 s; grade C. Reverse acceptance not passed; diagnostic evidence only.
+
+![Actual source mesh and acceptance evidence](validation/images/phase29_festo_body03.jpg)
+
+**[flange_pt201_11](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/flange_pt201_11.hh.sat.stp)** · [NIST source terms](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md). Original CAD 67 faces, independently tessellated source 9,924 triangles; STEP readback 77 CAD faces, 1 solids, 0 free edges, 0 invalid faces; combined error 0.020586538 mm; 43.63 s; grade B. Independent acceptance passed.
+
+![Actual source mesh and acceptance evidence](validation/images/phase29_flange_pt201_11.jpg)
+
+**[main_blocka_new](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)** · [NIST source terms](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md). Original CAD 159 faces, independently tessellated source 62,738 triangles; STEP readback 587 CAD faces, 0 solids, 5826 free edges, 3 invalid faces; combined error — mm; 82.19 s; grade F. Reverse acceptance not passed; diagnostic evidence only.Invalid STEP could not be fully tessellated; source view only.
+
+![Actual source mesh and acceptance evidence](validation/images/phase29_main_blocka_new.jpg)
