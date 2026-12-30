@@ -1,0 +1,4503 @@
+{
+  "scope": "Phase 7 actual public metric community CAD-derived mesh benchmarks. All A/B independently verified. C reference and F failure excluded. Raw model files not redistributed. Derived FBX, not vendor FBX. Input preparation and engineering-grade limits disclosed.",
+  "cases": [
+    {
+      "name": "pvc_elbow_before",
+      "title": "PVC 90° 弯头 / elbow initial",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%2090d%20Elbow%2032mm.step",
+      "source_path": "Pipes and tubes/PVC 90d Elbow 32mm.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Javier Castellanos",
+        "commit": "13d7ff5be0d68af9acbdd6ab93b6c0ab223f6bb6"
+      },
+      "source_history": [
+        {
+          "author": "BERSERK",
+          "commit": "5d1105126aec8cbfa5e017241179ec72ab657fea",
+          "message": "File and folder organization\n\nTrying to give a more readable organization for those who can and want (I include myself) to contribute to the parts library\nThat movement seems important to me because there are repeated objects that are outside its area",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/5d1105126aec8cbfa5e017241179ec72ab657fea"
+        }
+      ],
+      "source_cad_sha256": "3bd297829ca3d8895a43006648cabbf6022fde21092868355e5cd4b9c7dc8502",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 22,
+        "num_edges": 41,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 25717.234533451337,
+        "surface_area_mm2": 20524.719332276134,
+        "bbox_mm": [
+          -36.0,
+          -36.0000001,
+          -19.0000001,
+          33.00000000000001,
+          33.00000000000001,
+          19.00000010000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 6,
+          "GeomAbs_Cylinder": 8,
+          "GeomAbs_Torus": 8
+        },
+        "triangular_planar_faces": 1
+      },
+      "source_sha256": "a50c52824bb98ccfc65c3696d0fecf5637d5e99f996534bdbfbc1f1079da43f3",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 90390,
+      "note": "Original main 79249fd. No usable STEP and no success.",
+      "image": "images/phase7_pvc_elbow_before.jpg",
+      "grade": "F",
+      "num_faces": null,
+      "num_solids": null,
+      "free_edges": null,
+      "invalid_faces": null,
+      "max_sampled_mm": null,
+      "elapsed_sec": 54.52,
+      "failure": {
+        "case": "pvc_elbow32",
+        "rc": 1,
+        "wall_seconds": 54.52,
+        "report_error": "Expecting value: line 1 column 1 (char 0)",
+        "error": "ReferenceBudgetExceeded: Topology-preserving reference exceeds face budget; reduce mesh externally"
+      },
+      "image_kind": "source_only"
+    },
+    {
+      "name": "pvc_elbow",
+      "title": "PVC 90° 弯头 / elbow recovered",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%2090d%20Elbow%2032mm.step",
+      "source_path": "Pipes and tubes/PVC 90d Elbow 32mm.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Javier Castellanos",
+        "commit": "13d7ff5be0d68af9acbdd6ab93b6c0ab223f6bb6"
+      },
+      "source_history": [
+        {
+          "author": "BERSERK",
+          "commit": "5d1105126aec8cbfa5e017241179ec72ab657fea",
+          "message": "File and folder organization\n\nTrying to give a more readable organization for those who can and want (I include myself) to contribute to the parts library\nThat movement seems important to me because there are repeated objects that are outside its area",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/5d1105126aec8cbfa5e017241179ec72ab657fea"
+        }
+      ],
+      "source_cad_sha256": "3bd297829ca3d8895a43006648cabbf6022fde21092868355e5cd4b9c7dc8502",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 22,
+        "num_edges": 41,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 25717.234533451337,
+        "surface_area_mm2": 20524.719332276134,
+        "bbox_mm": [
+          -36.0,
+          -36.0000001,
+          -19.0000001,
+          33.00000000000001,
+          33.00000000000001,
+          19.00000010000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 6,
+          "GeomAbs_Cylinder": 8,
+          "GeomAbs_Torus": 8
+        },
+        "triangular_planar_faces": 1
+      },
+      "source_sha256": "a50c52824bb98ccfc65c3696d0fecf5637d5e99f996534bdbfbc1f1079da43f3",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 90390,
+      "note": "Dense source supported native curve partition. All source triangles assigned. Original CAD only for posthoc comparison.",
+      "image": "images/phase7_pvc_elbow.jpg",
+      "grade": "A",
+      "num_faces": 22,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 6.948456510000142,
+      "max_sampled_mm": 0.01651620375397165,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 22,
+        "num_edges": 58,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 25717.23378402831,
+        "surface_area_mm2": 20524.71938148547,
+        "bbox_mm": [
+          -36.000000262345,
+          -36.000000024675,
+          -19.000000109445,
+          33.0,
+          33.0,
+          19.000000109445
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 6,
+          "GeomAbs_Torus": 8,
+          "GeomAbs_Cylinder": 8
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 90390,
+          "result_faces": 90390,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1128,
+            "rms_mm": 0.0020005991769666866,
+            "p95_mm": 0.004029266680975571,
+            "p99_mm": 0.005707718052768363,
+            "max_mm": 0.015250427384628843
+          },
+          "step_to_mesh": {
+            "samples": 1150,
+            "rms_mm": 0.0021665189538786836,
+            "p95_mm": 0.004133559672533924,
+            "p99_mm": 0.00934646426946488,
+            "max_mm": 0.01651620375397165
+          },
+          "native_face_witness_count": 22,
+          "source_spatial_triangle_witness_count": 610,
+          "step_spatial_triangle_witness_count": 610,
+          "bbox_max_difference_mm": 0.0012494227994928053,
+          "source_watertight": true,
+          "source_volume_mm3": 25710.478284174285,
+          "volume_relative_difference": 0.00026275278815733475,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 25717.240932618326
+        }
+      },
+      "warnings": [],
+      "step_sha256": "84647e9d480b5f944e3a59046980a2e25563da598edde799f46d189fd253be4d",
+      "original_cad_posthoc_compare": {
+        "parts": [
+          {
+            "source_solid": 0,
+            "recovered_solid": 0,
+            "original_cad_faces": 22,
+            "recovered_step_faces": 22,
+            "original_to_recovered_max_mm": 0.003451209803688884,
+            "recovered_to_original_max_mm": 0.0031249553907753357,
+            "volume_relative_difference": 2.9140887047696766e-08,
+            "bbox_max_difference_mm": 2.623449972816161e-07,
+            "tessellation_deflection_mm": 0.002
+          }
+        ]
+      }
+    },
+    {
+      "name": "dn15_flange_before",
+      "title": "DN15 冲压法兰 / stamped flange initial",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/DN15_Stamped_Flange.step",
+      "source_path": "Pipes and tubes/DN15_Stamped_Flange.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Tarzanete",
+        "commit": "4e7648b4dc613df58a0a437cc8255fa7b6d2884a"
+      },
+      "source_history": [
+        {
+          "author": "BERSERK",
+          "commit": "5d1105126aec8cbfa5e017241179ec72ab657fea",
+          "message": "File and folder organization\n\nTrying to give a more readable organization for those who can and want (I include myself) to contribute to the parts library\nThat movement seems important to me because there are repeated objects that are outside its area",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/5d1105126aec8cbfa5e017241179ec72ab657fea"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Piping/DN15_Stamped_Flange.step"
+        },
+        {
+          "author": "Tarzanete",
+          "commit": "4e7648b4dc613df58a0a437cc8255fa7b6d2884a",
+          "message": "Added Piping objects\n\nAdded DN15 (1/2\") items (stamped flange and threaded tee)",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/4e7648b4dc613df58a0a437cc8255fa7b6d2884a",
+          "path": "Piping/DN15_Stamped_Flange.step"
+        }
+      ],
+      "source_cad_sha256": "f19ee0e81d9dfac1e491cae243c698e7f74932d8a5521d83e4e62f8baf35f5e5",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 19,
+        "num_edges": 37,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 28560.330197322717,
+        "surface_area_mm2": 20367.10373819692,
+        "bbox_mm": [
+          -47.5,
+          0.0,
+          -47.5000001,
+          47.5000001,
+          11.500000000000002,
+          47.5
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 5,
+          "GeomAbs_Torus": 5,
+          "GeomAbs_Cone": 1,
+          "GeomAbs_Cylinder": 8
+        },
+        "triangular_planar_faces": 0
+      },
+      "source_sha256": "79c9471cb79ce235babd005e4fd43ac03aff8c8d4b8e7c4da5343d126a55b9c8",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 73766,
+      "note": "Original main 79249fd. No usable STEP and no success.",
+      "image": "images/phase7_dn15_flange_before.jpg",
+      "grade": "F",
+      "num_faces": null,
+      "num_solids": null,
+      "free_edges": null,
+      "invalid_faces": null,
+      "max_sampled_mm": null,
+      "elapsed_sec": null,
+      "failure": {
+        "case": "flange_dn15",
+        "wall_seconds": null,
+        "rc": 1,
+        "error": "ReferenceBudgetExceeded: Topology-preserving reference exceeds face budget; reduce mesh externally"
+      },
+      "image_kind": "source_only"
+    },
+    {
+      "name": "dn15_flange",
+      "title": "DN15 冲压法兰 / stamped flange recovered",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/DN15_Stamped_Flange.step",
+      "source_path": "Pipes and tubes/DN15_Stamped_Flange.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Tarzanete",
+        "commit": "4e7648b4dc613df58a0a437cc8255fa7b6d2884a"
+      },
+      "source_history": [
+        {
+          "author": "BERSERK",
+          "commit": "5d1105126aec8cbfa5e017241179ec72ab657fea",
+          "message": "File and folder organization\n\nTrying to give a more readable organization for those who can and want (I include myself) to contribute to the parts library\nThat movement seems important to me because there are repeated objects that are outside its area",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/5d1105126aec8cbfa5e017241179ec72ab657fea"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Piping/DN15_Stamped_Flange.step"
+        },
+        {
+          "author": "Tarzanete",
+          "commit": "4e7648b4dc613df58a0a437cc8255fa7b6d2884a",
+          "message": "Added Piping objects\n\nAdded DN15 (1/2\") items (stamped flange and threaded tee)",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/4e7648b4dc613df58a0a437cc8255fa7b6d2884a",
+          "path": "Piping/DN15_Stamped_Flange.step"
+        }
+      ],
+      "source_cad_sha256": "f19ee0e81d9dfac1e491cae243c698e7f74932d8a5521d83e4e62f8baf35f5e5",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 19,
+        "num_edges": 37,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 28560.330197322717,
+        "surface_area_mm2": 20367.10373819692,
+        "bbox_mm": [
+          -47.5,
+          0.0,
+          -47.5000001,
+          47.5000001,
+          11.500000000000002,
+          47.5
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 5,
+          "GeomAbs_Torus": 5,
+          "GeomAbs_Cone": 1,
+          "GeomAbs_Cylinder": 8
+        },
+        "triangular_planar_faces": 0
+      },
+      "source_sha256": "79c9471cb79ce235babd005e4fd43ac03aff8c8d4b8e7c4da5343d126a55b9c8",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 73766,
+      "note": "Dense source supported native curve partition. All source triangles assigned. Original CAD only for posthoc comparison.",
+      "image": "images/phase7_dn15_flange.jpg",
+      "grade": "A",
+      "num_faces": 19,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 10.353507288999936,
+      "max_sampled_mm": 0.0454785247950401,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 19,
+        "num_edges": 53,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 28560.331640205783,
+        "surface_area_mm2": 20367.104285496185,
+        "bbox_mm": [
+          -47.49999998433376,
+          -1.064180000203251e-07,
+          -47.500000109750005,
+          47.500000235166254,
+          11.500000053012998,
+          47.50000010975001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 5,
+          "GeomAbs_Cylinder": 8,
+          "GeomAbs_Torus": 5,
+          "GeomAbs_Cone": 1
+        },
+        "triangular_planar_faces": 1,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 73766,
+          "result_faces": 73766,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.002,
+          "mesh_to_step": {
+            "samples": 1165,
+            "rms_mm": 0.0042522276361388715,
+            "p95_mm": 0.004356551824439053,
+            "p99_mm": 0.009157281481192703,
+            "max_mm": 0.0454785247950401
+          },
+          "step_to_mesh": {
+            "samples": 2368,
+            "rms_mm": 0.004053453043034377,
+            "p95_mm": 0.004589778262186774,
+            "p99_mm": 0.020228095789620197,
+            "max_mm": 0.043630655856663154
+          },
+          "native_face_witness_count": 19,
+          "source_spatial_triangle_witness_count": 648,
+          "step_spatial_triangle_witness_count": 648,
+          "bbox_max_difference_mm": 0.00497816426540254,
+          "source_watertight": true,
+          "source_volume_mm3": 28558.621912451392,
+          "coarse_tessellation": {
+            "deflection_mm": 0.01,
+            "mesh_to_step": {
+              "samples": 1165,
+              "rms_mm": 0.004728381482456883,
+              "p95_mm": 0.004129843410496609,
+              "p99_mm": 0.027230954136338633,
+              "max_mm": 0.04962603897380726
+            },
+            "step_to_mesh": {
+              "samples": 1184,
+              "rms_mm": 0.004447946231677461,
+              "p95_mm": 0.0043135563346180655,
+              "p99_mm": 0.021431613998601298,
+              "max_mm": 0.043630655856663154
+            }
+          },
+          "refinement_steps": [
+            {
+              "deflection_mm": 0.01,
+              "mesh_to_step": {
+                "samples": 1165,
+                "rms_mm": 0.004728381482456883,
+                "p95_mm": 0.004129843410496609,
+                "p99_mm": 0.027230954136338633,
+                "max_mm": 0.04962603897380726
+              },
+              "step_to_mesh": {
+                "samples": 1184,
+                "rms_mm": 0.004447946231677461,
+                "p95_mm": 0.0043135563346180655,
+                "p99_mm": 0.021431613998601298,
+                "max_mm": 0.043630655856663154
+              }
+            }
+          ],
+          "volume_relative_difference": 5.986730590965029e-05,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 28560.332412977594
+        }
+      },
+      "warnings": [],
+      "step_sha256": "f4f48e7f9e2b1053a694bb9c28fff0e08d9086a868bd57685127fab0f8bcbd4d",
+      "original_cad_posthoc_compare": {
+        "parts": [
+          {
+            "source_solid": 0,
+            "recovered_solid": 0,
+            "original_cad_faces": 19,
+            "recovered_step_faces": 19,
+            "original_to_recovered_max_mm": 0.007635298414706291,
+            "recovered_to_original_max_mm": 0.009784204584819404,
+            "volume_relative_difference": 5.052053164288685e-08,
+            "bbox_max_difference_mm": 1.351662533011222e-07,
+            "tessellation_deflection_mm": 0.002
+          }
+        ]
+      }
+    },
+    {
+      "name": "gearmotor_flat",
+      "title": "减速电机 / gearmotor flattened STL",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electrical%20Parts/Motors/DC%20motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step",
+      "source_path": "Electrical Parts/Motors/DC motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Charles Fox (OpenScout upload; original author unlisted)",
+        "commit": "6ca91d1dc7aeedc40d40b4d37e65163b332941db"
+      },
+      "source_history": [
+        {
+          "author": "Charles Fox",
+          "commit": "6ca91d1dc7aeedc40d40b4d37e65163b332941db",
+          "message": "add common parts used in OpenScout robots",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6ca91d1dc7aeedc40d40b4d37e65163b332941db"
+        }
+      ],
+      "source_cad_sha256": "fe7343ace714992975bc9c34d6944295a9d80f0cf627771c5ce108a13d54360c",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 97,
+        "num_edges": 233,
+        "num_solids": 6,
+        "valid_solids": 6,
+        "num_shells": 6,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 22372.629191693435,
+        "surface_area_mm2": 10948.005473233161,
+        "bbox_mm": [
+          -11.25,
+          -14.700000000000022,
+          -16.0,
+          11.25,
+          33.3,
+          40.0
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 35,
+          "GeomAbs_Plane": 60,
+          "GeomAbs_Torus": 2
+        },
+        "triangular_planar_faces": 0
+      },
+      "source_sha256": "234ba217ea3cf7e626ce2704ad3bafe11e6f8979ee7fde1389abcd98c3d5a909",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 11974,
+      "note": "Flattening touching positive source objects merges their topology: only 3 of 6 source components correspond to output solids. Reference only.",
+      "image": "images/phase7_gearmotor_flat.jpg",
+      "grade": "C",
+      "num_faces": 199,
+      "num_solids": 3,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 9.108280644999468,
+      "max_sampled_mm": 0.007553315180683174,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 199,
+        "num_edges": 1081,
+        "num_solids": 3,
+        "valid_solids": 3,
+        "num_shells": 3,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 22370.451421201917,
+        "surface_area_mm2": 10947.035605362533,
+        "bbox_mm": [
+          -11.25587877385,
+          -14.699999879824,
+          -16.000000101676562,
+          11.255878798995598,
+          33.301882982153,
+          39.999999999981
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 167,
+          "GeomAbs_Cylinder": 30,
+          "GeomAbs_Torus": 2
+        },
+        "triangular_planar_faces": 2,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "source is not a closed oriented volume",
+          "source volume unavailable or differs by more than 1%",
+          "multi-component identity has not been verified",
+          "source region includes a faceted reference fallback, reduction or omission"
+        ],
+        "preprocessing": {
+          "unit": "mm",
+          "source_faces": 11974,
+          "source_vertices": 5843,
+          "source_watertight": false,
+          "geometry_repair_applied": false,
+          "added_triangles": 0,
+          "removed_triangles": 0,
+          "denoising": false,
+          "spike_removal": false,
+          "result_faces": 11974,
+          "result_vertices": 5843,
+          "result_watertight": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 882,
+            "rms_mm": 0.001454078447071108,
+            "p95_mm": 0.003365580093574977,
+            "p99_mm": 0.005878665428295644,
+            "max_mm": 0.0058786730136777265
+          },
+          "step_to_mesh": {
+            "samples": 1072,
+            "rms_mm": 0.001438958699300971,
+            "p95_mm": 0.0032979835320747553,
+            "p99_mm": 0.005878665464879838,
+            "max_mm": 0.007553315180683174
+          },
+          "native_face_witness_count": 199,
+          "source_spatial_triangle_witness_count": 364,
+          "step_spatial_triangle_witness_count": 355,
+          "bbox_max_difference_mm": 0.005878798995597734,
+          "source_watertight": false,
+          "source_volume_mm3": null,
+          "volume_relative_difference": null,
+          "source_connected_components": 7
+        },
+        "source_resolution_conflicts": [
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 60,
+            "fitted_radius_mm": 10.000000137615903,
+            "center_mm": [
+              -1.0384306088705775e-16,
+              -4.440892098500626e-16,
+              12.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 3.8124893642077495e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.5000001376159027,
+            "max_angle_gap_deg": 82.81924571945808,
+            "same_center_minimax_lower_bound_mm": 1.250000216009921,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 4
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 60,
+            "fitted_radius_mm": 10.000000137615901,
+            "center_mm": [
+              -2.076861217741154e-16,
+              3.752157423099749e-33,
+              32.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 3.812489346444181e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.500000137615901,
+            "max_angle_gap_deg": 82.81924571945808,
+            "same_center_minimax_lower_bound_mm": 1.250000216009921,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 5
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 84,
+            "fitted_radius_mm": 4.924999996508546,
+            "center_mm": [
+              2.040132461085366e-16,
+              -2.0726445004726202e-08,
+              37.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 2.443475866087397e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 1.0500000172349901,
+            "max_angle_gap_deg": 76.2246936312969,
+            "same_center_minimax_lower_bound_mm": 0.5250001207244841,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 9
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 84,
+            "fitted_radius_mm": 4.924999996508544,
+            "center_mm": [
+              1.737625814461879e-16,
+              -2.0726442784280152e-08,
+              39.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 2.443475866087397e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 1.0500000172349861,
+            "max_angle_gap_deg": 76.22469363129687,
+            "same_center_minimax_lower_bound_mm": 0.5250001207244825,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 16
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 62,
+            "fitted_radius_mm": 11.199999923044395,
+            "center_mm": [
+              -9.227213589230712e-17,
+              1.1460366705807742e-15,
+              23.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 4.930429451377449e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.50000011377926,
+            "max_angle_gap_deg": 78.06557548355482,
+            "same_center_minimax_lower_bound_mm": 1.2500003034111025,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 30
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 60,
+            "fitted_radius_mm": 10.000000137644951,
+            "center_mm": [
+              -1.0384306086918014e-16,
+              3.866299872849278e-12,
+              23.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 3.81278324468326e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.5000001376488177,
+            "max_angle_gap_deg": 82.81924571948736,
+            "same_center_minimax_lower_bound_mm": 1.2500002160122468,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 30
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 60,
+            "fitted_radius_mm": 10.000000137644946,
+            "center_mm": [
+              3.11529182625418e-16,
+              3.867188051268978e-12,
+              7.0
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 3.8127831913925547e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.5000001376488132,
+            "max_angle_gap_deg": 82.81924571948738,
+            "same_center_minimax_lower_bound_mm": 1.2500002160122472,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 39
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 84,
+            "fitted_radius_mm": 4.924999996508546,
+            "center_mm": [
+              2.7576920450045633e-16,
+              -2.0726445004726202e-08,
+              38.25
+            ],
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "ring_vertex_residual_mm": 2.443475874969181e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 1.0500000172349901,
+            "max_angle_gap_deg": 76.2246936312969,
+            "same_center_minimax_lower_bound_mm": 0.5250001207244841,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 54
+          }
+        ],
+        "closed_shell_promoted": false,
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 72: 222 source triangles in 111 planar facets; not analytic recovery"
+        ],
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 22377.133586961096
+        }
+      },
+      "warnings": [
+        "解析圆柱分片修剪：区域 41，4 个源支撑曲面，未补孔。",
+        "FACETED_REFERENCE: region 72: 222 source triangles in 111 planar facets; not analytic recovery",
+        "多体闭合实体装配：共保留 3 个独立 Solid。",
+        "STEP 交付等级 C: source is not a closed oriented volume; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "step_sha256": "d1555d0522738cc81df4820bc4edd9556de83df54c51ae565f26717fe9c7bc6e"
+    },
+    {
+      "name": "gearmotor_fbx",
+      "title": "减速电机 / gearmotor six-body FBX",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electrical%20Parts/Motors/DC%20motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step",
+      "source_path": "Electrical Parts/Motors/DC motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Charles Fox (OpenScout upload; original author unlisted)",
+        "commit": "6ca91d1dc7aeedc40d40b4d37e65163b332941db"
+      },
+      "source_history": [
+        {
+          "author": "Charles Fox",
+          "commit": "6ca91d1dc7aeedc40d40b4d37e65163b332941db",
+          "message": "add common parts used in OpenScout robots",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6ca91d1dc7aeedc40d40b4d37e65163b332941db"
+        }
+      ],
+      "source_cad_sha256": "fe7343ace714992975bc9c34d6944295a9d80f0cf627771c5ce108a13d54360c",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 97,
+        "num_edges": 233,
+        "num_solids": 6,
+        "valid_solids": 6,
+        "num_shells": 6,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 22372.629191693435,
+        "surface_area_mm2": 10948.005473233161,
+        "bbox_mm": [
+          -11.25,
+          -14.700000000000022,
+          -16.0,
+          11.25,
+          33.3,
+          40.0
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 35,
+          "GeomAbs_Plane": 60,
+          "GeomAbs_Torus": 2
+        },
+        "triangular_planar_faces": 0
+      },
+      "source_sha256": "e6bff1ddaae706d431d69b1e48c700b53307a1a817900ed54c5c6d0a3d93c149",
+      "source_unit": "mm",
+      "source_format": "FBX",
+      "source_triangles": 11974,
+      "note": "Explicit derived FBX of all six actual original CAD solids; source placement preserved, neutral part names, not vendor native FBX. Existing 79249fd baseline already passes.",
+      "image": "images/phase7_gearmotor_fbx.jpg",
+      "grade": "A",
+      "num_faces": 122,
+      "num_solids": 6,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 59.92878527099947,
+      "max_sampled_mm": 0.00498017392093247,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 122,
+        "num_edges": 583,
+        "num_solids": 6,
+        "valid_solids": 6,
+        "num_shells": 6,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 22372.457625762574,
+        "surface_area_mm2": 10947.97027677168,
+        "bbox_mm": [
+          -11.250000100001001,
+          -14.699999999995999,
+          -16.000000100200527,
+          11.250000100001001,
+          33.3000001,
+          39.999999999981
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 88,
+          "GeomAbs_Cylinder": 32,
+          "GeomAbs_Torus": 2
+        },
+        "triangular_planar_faces": 2,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_component_count": 6,
+          "explicit_mixed_reference": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 882,
+            "rms_mm": 0.0009531041274930649,
+            "p95_mm": 0.0025169007224558567,
+            "p99_mm": 0.004070534118299523,
+            "max_mm": 0.00498017392093247
+          },
+          "step_to_mesh": {
+            "samples": 1016,
+            "rms_mm": 0.0010471349885170422,
+            "p95_mm": 0.0028874512788165134,
+            "p99_mm": 0.004179686105267797,
+            "max_mm": 0.004784912938108369
+          },
+          "native_face_witness_count": 122,
+          "source_spatial_triangle_witness_count": 364,
+          "step_spatial_triangle_witness_count": 377,
+          "bbox_max_difference_mm": 1.0020052698678228e-07,
+          "source_watertight": true,
+          "source_volume_mm3": 22369.230633925876,
+          "volume_relative_difference": 0.00014426029618578532,
+          "source_connected_components": 6
+        },
+        "source_solid_identity": {
+          "matched_components": 6,
+          "components": [
+            {
+              "source_component": 0,
+              "step_solid": 1,
+              "max_sampled_deviation_mm": 0.004275612573912044,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 484,
+              "step_to_mesh_samples": 361,
+              "volume_relative_difference": 0.00033496446087753464
+            },
+            {
+              "source_component": 1,
+              "step_solid": 3,
+              "max_sampled_deviation_mm": 0.004829886492546208,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 411,
+              "step_to_mesh_samples": 413,
+              "volume_relative_difference": 0.00039043311215679506
+            },
+            {
+              "source_component": 2,
+              "step_solid": 5,
+              "max_sampled_deviation_mm": 0.0004472091884656761,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 395,
+              "step_to_mesh_samples": 389,
+              "volume_relative_difference": 0.0005970508877554631
+            },
+            {
+              "source_component": 3,
+              "step_solid": 0,
+              "max_sampled_deviation_mm": 0.004923230944195895,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 405,
+              "step_to_mesh_samples": 408,
+              "volume_relative_difference": 3.902603517654832e-05
+            },
+            {
+              "source_component": 4,
+              "step_solid": 4,
+              "max_sampled_deviation_mm": 0.0011423166510407877,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 429,
+              "step_to_mesh_samples": 430,
+              "volume_relative_difference": 0.0003574642579295035
+            },
+            {
+              "source_component": 5,
+              "step_solid": 2,
+              "max_sampled_deviation_mm": 0.0033121194824941975,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 318,
+              "step_to_mesh_samples": 319,
+              "volume_relative_difference": 0.00011322758606184866
+            }
+          ],
+          "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+        },
+        "fbx_occurrence_audit": {
+          "expected": 6,
+          "actual": 6,
+          "verified": true,
+          "matches": [
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_4",
+                "Geometry_1003_2004_0"
+              ],
+              "bbox_max_error_mm": 0.0009332224168119296,
+              "mesh_to_step_max_mm": 0.003960763134843464,
+              "step_to_mesh_max_mm": 0.004923230944195895,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 47,
+              "num_faces": 47,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 14201.285482254258,
+              "step_volume_mm3": 14201.83970212104,
+              "volume_relative_difference": 3.902603517654832e-05,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_1",
+                "Geometry_1000_2001_0"
+              ],
+              "bbox_max_error_mm": 0.004275712573891255,
+              "mesh_to_step_max_mm": 0.004115528945699832,
+              "step_to_mesh_max_mm": 0.004275612573912044,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 10,
+              "num_faces": 10,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 5374.628133547255,
+              "step_volume_mm3": 5376.428442962426,
+              "volume_relative_difference": 0.00033496446087753464,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_6",
+                "Geometry_1005_2006_0"
+              ],
+              "bbox_max_error_mm": 9.999999406318238e-08,
+              "mesh_to_step_max_mm": 0.0024841402342610152,
+              "step_to_mesh_max_mm": 0.0033121194824941975,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 28,
+              "num_faces": 28,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 840.5964489681018,
+              "step_volume_mm3": 840.6916276748706,
+              "volume_relative_difference": 0.00011322758606184866,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_2",
+                "Geometry_1001_2002_0"
+              ],
+              "bbox_max_error_mm": 0.004275712574115076,
+              "mesh_to_step_max_mm": 0.004829886492546208,
+              "step_to_mesh_max_mm": 0.00427561257212794,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 22,
+              "num_faces": 22,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 1536.9393329389497,
+              "step_volume_mm3": 1537.5394049459053,
+              "volume_relative_difference": 0.00039043311215679506,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_5",
+                "Geometry_1004_2005_0"
+              ],
+              "bbox_max_error_mm": 1.0020052698678228e-07,
+              "mesh_to_step_max_mm": 0.001076408032800123,
+              "step_to_mesh_max_mm": 0.0011423166510407877,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 12,
+              "num_faces": 12,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 296.47194909691444,
+              "step_volume_mm3": 296.5779272221953,
+              "volume_relative_difference": 0.0003574642579295035,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_3",
+                "Geometry_1002_2003_0"
+              ],
+              "bbox_max_error_mm": 0.0004475677154966995,
+              "mesh_to_step_max_mm": 0.00043916349218938675,
+              "step_to_mesh_max_mm": 0.0004472091884656761,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 3,
+              "num_faces": 3,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 119.30928712034357,
+              "step_volume_mm3": 119.38052083613624,
+              "volume_relative_difference": 0.0005970508877554631,
+              "verified": true
+            }
+          ],
+          "errors": []
+        },
+        "input_component_count": 6,
+        "requested_filtered_components": 0
+      },
+      "warnings": [],
+      "step_sha256": "9051158842db95f8743fe9bbcc6bb8de50b1ca88f7bd9c4ad641fe05546125c1",
+      "original_cad_posthoc_compare": {
+        "parts": [
+          {
+            "source_solid": 0,
+            "recovered_solid": 1,
+            "original_cad_faces": 6,
+            "recovered_step_faces": 10,
+            "original_to_recovered_max_mm": 0.0042708615703364265,
+            "recovered_to_original_max_mm": 0.004103601982945084,
+            "volume_relative_difference": 2.4803260321052505e-05,
+            "bbox_max_difference_mm": 1.0000005534749334e-07,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 1,
+            "recovered_solid": 3,
+            "original_cad_faces": 15,
+            "recovered_step_faces": 22,
+            "original_to_recovered_max_mm": 0.005102514525257395,
+            "recovered_to_original_max_mm": 0.002947758817893846,
+            "volume_relative_difference": 4.034553575634184e-06,
+            "bbox_max_difference_mm": 0.0019325198718629366,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 2,
+            "recovered_solid": 5,
+            "original_cad_faces": 3,
+            "recovered_step_faces": 3,
+            "original_to_recovered_max_mm": 0.00019767023143415967,
+            "recovered_to_original_max_mm": 0.00019767022893473821,
+            "volume_relative_difference": 2.3110096312863708e-12,
+            "bbox_max_difference_mm": 1.899991275422508e-11,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 3,
+            "recovered_solid": 0,
+            "original_cad_faces": 38,
+            "recovered_step_faces": 47,
+            "original_to_recovered_max_mm": 0.004270861570054448,
+            "recovered_to_original_max_mm": 0.004529373387647226,
+            "volume_relative_difference": 2.6020710521879406e-06,
+            "bbox_max_difference_mm": 1.0000100125751032e-07,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 4,
+            "recovered_solid": 4,
+            "original_cad_faces": 9,
+            "recovered_step_faces": 12,
+            "original_to_recovered_max_mm": 0.0010529238679554162,
+            "recovered_to_original_max_mm": 0.0012001091612367123,
+            "volume_relative_difference": 1.1180277367512392e-05,
+            "bbox_max_difference_mm": 1.0020052698678228e-07,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 5,
+            "recovered_solid": 2,
+            "original_cad_faces": 26,
+            "recovered_step_faces": 28,
+            "original_to_recovered_max_mm": 0.0033562841909244544,
+            "recovered_to_original_max_mm": 0.0015183673151174205,
+            "volume_relative_difference": 4.9277945445384065e-06,
+            "bbox_max_difference_mm": 9.999999406318238e-08,
+            "tessellation_deflection_mm": 0.002
+          }
+        ]
+      },
+      "source_occurrence_manifest": {
+        "note": "Derived FBX, not vendor FBX; exact source CAD solid geometries preserved as separate source bodies; no geometry invented. Original public file is a flat assembly, synthetic grouping/names only.",
+        "original_sha256": "fe7343ace714992975bc9c34d6944295a9d80f0cf627771c5ce108a13d54360c",
+        "derived_sha256": "e6bff1ddaae706d431d69b1e48c700b53307a1a817900ed54c5c6d0a3d93c149",
+        "parts": [
+          {
+            "part": 1,
+            "triangles": 236,
+            "bounding_box_mm": [
+              -10.0,
+              -7.50000000000024,
+              12.0,
+              10.0,
+              7.500000000000236,
+              32.0
+            ],
+            "world_translation_mm": [
+              -9.99572438741611,
+              -7.5,
+              12.0
+            ]
+          },
+          {
+            "part": 2,
+            "triangles": 4592,
+            "bounding_box_mm": [
+              -10.0000001,
+              -9.2,
+              31.9999999,
+              10.0000001,
+              7.500000100000733,
+              39.0
+            ],
+            "world_translation_mm": [
+              -9.995724387416132,
+              -9.2,
+              32.0
+            ]
+          },
+          {
+            "part": 3,
+            "triangles": 416,
+            "bounding_box_mm": [
+              -1.0,
+              -1.0,
+              2.0,
+              1.0,
+              1.0,
+              40.0
+            ],
+            "world_translation_mm": [
+              -0.9995524322835034,
+              -0.9998881018102734,
+              2.0
+            ]
+          },
+          {
+            "part": 4,
+            "triangles": 3912,
+            "bounding_box_mm": [
+              -11.25,
+              -14.19999999995,
+              -9.0,
+              11.25,
+              33.3,
+              23.0
+            ],
+            "world_translation_mm": [
+              -11.25,
+              -14.199066777531188,
+              -9.0
+            ]
+          },
+          {
+            "part": 5,
+            "triangles": 850,
+            "bounding_box_mm": [
+              -2.7,
+              19.35,
+              -16.0,
+              2.7,
+              24.75,
+              0.0
+            ],
+            "world_translation_mm": [
+              -2.7,
+              19.35,
+              -16.0
+            ]
+          },
+          {
+            "part": 6,
+            "triangles": 1968,
+            "bounding_box_mm": [
+              -7.900000000000028,
+              -14.700000000000022,
+              11.999999999999996,
+              7.900000000000001,
+              14.7,
+              38.25000000000001
+            ],
+            "world_translation_mm": [
+              -7.9,
+              -14.7,
+              11.999999999999996
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "pneumatic_flat",
+      "title": "气缸 / pneumatic cylinder flattened STL",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_path": "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "cevdetdal",
+        "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b"
+      },
+      "source_history": [
+        {
+          "author": "berserkdesign",
+          "commit": "9360a5e66f5c8c92590aa066bfde9f852515c10d",
+          "message": "pneumatic cylinder parts  aggregates",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        },
+        {
+          "author": "cevdetdal",
+          "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "message": "New parts added",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        }
+      ],
+      "source_cad_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 120,
+        "num_edges": 278,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69728.24715521952,
+        "surface_area_mm2": 41892.25571346912,
+        "bbox_mm": [
+          -1e-07,
+          -15.0000001,
+          -15.0000001,
+          240.0,
+          13.500000100000001,
+          15.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Plane": 34,
+          "GeomAbs_Cone": 40
+        },
+        "triangular_planar_faces": 4
+      },
+      "source_sha256": "deb22a954c450746aa62e1df9247c30a0374e565278b3b0eed4c174d8bb3512f",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 13786,
+      "note": "Touching original CAD bodies flattened into a nonmanifold/non-volume stream. No valid conversion.",
+      "image": "images/phase7_pneumatic_flat.jpg",
+      "grade": "F",
+      "num_faces": 397,
+      "num_solids": 0,
+      "free_edges": 3490,
+      "invalid_faces": 0,
+      "elapsed_sec": 13.010867270999825,
+      "max_sampled_mm": 2.174195449504245,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": false,
+        "num_faces": 397,
+        "num_edges": 3702,
+        "num_solids": 0,
+        "valid_solids": 0,
+        "num_shells": 330,
+        "loose_faces": 397,
+        "faces_outside_solids": 397,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 3490,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 0.0,
+        "surface_area_mm2": 41779.635488172804,
+        "bbox_mm": [
+          -0.0015838174645868052,
+          -14.9975460803375,
+          -15.000000113119999,
+          240.00000010123,
+          13.527955127495,
+          15.000000113125
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 354,
+          "GeomAbs_Cone": 10,
+          "GeomAbs_Cylinder": 25,
+          "GeomAbs_Sphere": 5,
+          "GeomAbs_Torus": 3
+        },
+        "triangular_planar_faces": 138,
+        "quality_grade": "F",
+        "quality_reasons": [
+          "not a fully valid closed solid or solid assembly",
+          "source is not a closed oriented volume",
+          "sampled bidirectional deviation exceeds tolerance",
+          "source volume unavailable or differs by more than 1%",
+          "multi-component identity has not been verified",
+          "gross source mismatch; no verified reference recovery",
+          "source region includes a faceted reference fallback, reduction or omission"
+        ],
+        "preprocessing": {
+          "unit": "mm",
+          "source_faces": 13786,
+          "source_vertices": 6781,
+          "source_watertight": false,
+          "geometry_repair_applied": false,
+          "added_triangles": 0,
+          "removed_triangles": 0,
+          "denoising": false,
+          "spike_removal": false,
+          "result_faces": 13786,
+          "result_vertices": 6781,
+          "result_watertight": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1226,
+            "rms_mm": 0.09835296567178103,
+            "p95_mm": 0.004635440966558584,
+            "p99_mm": 0.013537463714346559,
+            "max_mm": 2.174195449504245
+          },
+          "step_to_mesh": {
+            "samples": 1228,
+            "rms_mm": 0.014470331929189851,
+            "p95_mm": 0.0102753704861519,
+            "p99_mm": 0.09129948987157874,
+            "max_mm": 0.10139344058710638
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 708,
+          "step_spatial_triangle_witness_count": 710,
+          "bbox_max_difference_mm": 0.027955127494999843,
+          "source_watertight": false,
+          "source_volume_mm3": null,
+          "volume_relative_difference": null,
+          "source_connected_components": 72
+        },
+        "source_resolution_conflicts": [
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 60,
+            "fitted_radius_mm": 10.636029779165753,
+            "center_mm": [
+              0.0,
+              1.9544627091823952e-16,
+              4.440892098500626e-16
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "ring_vertex_residual_mm": 4.725678692807378e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 2.636029779165754,
+            "max_angle_gap_deg": 82.44427359943536,
+            "same_center_minimax_lower_bound_mm": 1.31801507132178,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 6
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 69,
+            "fitted_radius_mm": 12.500000082888345,
+            "center_mm": [
+              45.5,
+              -4.4951062205811354e-08,
+              -3.343453275350683e-08
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "ring_vertex_residual_mm": 5.92933142584684e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 0.24018411574611775,
+            "max_angle_gap_deg": 22.49999921808114,
+            "same_center_minimax_lower_bound_mm": 0.12009227275752465,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 18
+          },
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 106,
+            "fitted_radius_mm": 14.927205954090304,
+            "center_mm": [
+              190.0,
+              -8.009581931034404e-08,
+              4.848619109877169e-16
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "ring_vertex_residual_mm": 4.793973520378358e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 1.4272058739944846,
+            "max_angle_gap_deg": 50.51778267548804,
+            "same_center_minimax_lower_bound_mm": 0.7136031351641243,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 96
+          }
+        ],
+        "source_reference_unsafe": true,
+        "closed_shell_promoted": false,
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 140: 420 source triangles in 254 planar facets; not analytic recovery"
+        ],
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": false,
+          "volume_mm3": 69112.48081041443
+        }
+      },
+      "warnings": [
+        "FACETED_REFERENCE: region 140: 420 source triangles in 254 planar facets; not analytic recovery",
+        "高密度精密零件：仅执行一次受限精密缝合；未闭合保留原曲面，禁止扩大缝合容差或猜测共享边。",
+        "复合装配体：保留 0 个 Solid、1 个开放壳体、329 个独立曲面（零丢面）。",
+        "SOURCE_REFERENCE_UNSAFE: output is diagnostic only; source shape fidelity failed.",
+        "STEP 交付等级 F: not a fully valid closed solid or solid assembly; source is not a closed oriented volume; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "step_sha256": "7a4aa427b76f55c38b9ee333d1ebec9ee4ac26886f3f112c61e263868b05c3bf",
+      "image_kind": "source_only"
+    },
+    {
+      "name": "pneumatic_fbx_before",
+      "title": "气缸 / four-body FBX baseline",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_path": "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "cevdetdal",
+        "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b"
+      },
+      "source_history": [
+        {
+          "author": "berserkdesign",
+          "commit": "9360a5e66f5c8c92590aa066bfde9f852515c10d",
+          "message": "pneumatic cylinder parts  aggregates",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        },
+        {
+          "author": "cevdetdal",
+          "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "message": "New parts added",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        }
+      ],
+      "source_cad_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 120,
+        "num_edges": 278,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69728.24715521952,
+        "surface_area_mm2": 41892.25571346912,
+        "bbox_mm": [
+          -1e-07,
+          -15.0000001,
+          -15.0000001,
+          240.0,
+          13.500000100000001,
+          15.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Plane": 34,
+          "GeomAbs_Cone": 40
+        },
+        "triangular_planar_faces": 4
+      },
+      "source_sha256": "a963afaecfc4823e8971633fa53290d88c76395e9010139bafaf3d7c3c2a34c1",
+      "source_unit": "mm",
+      "source_format": "FBX",
+      "source_triangles": 13786,
+      "note": "All four source objects match individually, but only one analytic body; other three are entirely exact faceted reference. C, not engineering reconstruction success.",
+      "image": "images/phase7_pneumatic_fbx_before.jpg",
+      "grade": "C",
+      "num_faces": 12878,
+      "num_solids": 4,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 170.11366156500026,
+      "max_sampled_mm": 0.004761867179215492,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 12878,
+        "num_edges": 19320,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69699.54738285801,
+        "surface_area_mm2": 41888.71193127371,
+        "bbox_mm": [
+          -6.110667527536862e-13,
+          -15.0,
+          -15.000000000000002,
+          240.0,
+          13.500000000003253,
+          15.000000000000265
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 12876,
+          "GeomAbs_Cylinder": 2
+        },
+        "triangular_planar_faces": 12875,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "predominantly triangular planar facets; not reconstructed analytic geometry",
+          "one or more assembly source regions use reference facets"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_component_count": 4,
+          "explicit_mixed_reference": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1225,
+            "rms_mm": 0.0008839576010993297,
+            "p95_mm": 0.0024149944703256137,
+            "p99_mm": 0.003712569873529,
+            "max_mm": 0.004761867179215492
+          },
+          "step_to_mesh": {
+            "samples": 1226,
+            "rms_mm": 0.0007710055142798775,
+            "p95_mm": 0.002007871959187551,
+            "p99_mm": 0.0034169627632453167,
+            "max_mm": 0.004613959441074884
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 708,
+          "step_spatial_triangle_witness_count": 708,
+          "bbox_max_difference_mm": 3.248956659263058e-12,
+          "source_watertight": true,
+          "source_volume_mm3": 69697.92246691314,
+          "volume_relative_difference": 2.33136926807164e-05,
+          "source_connected_components": 4
+        },
+        "source_solid_identity": {
+          "matched_components": 4,
+          "components": [
+            {
+              "source_component": 0,
+              "step_solid": 0,
+              "max_sampled_deviation_mm": 0.004857908188745438,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 388,
+              "step_to_mesh_samples": 388,
+              "volume_relative_difference": 0.00020140875974815732
+            },
+            {
+              "source_component": 1,
+              "step_solid": 3,
+              "max_sampled_deviation_mm": 8.624244893662945e-12,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 463,
+              "step_to_mesh_samples": 463,
+              "volume_relative_difference": 2.1164693173040355e-13
+            },
+            {
+              "source_component": 2,
+              "step_solid": 1,
+              "max_sampled_deviation_mm": 6.024269646093357e-10,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 358,
+              "step_to_mesh_samples": 358,
+              "volume_relative_difference": 1.9776001758574628e-13
+            },
+            {
+              "source_component": 3,
+              "step_solid": 2,
+              "max_sampled_deviation_mm": 1.6016325617332905e-08,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 482,
+              "step_to_mesh_samples": 482,
+              "volume_relative_difference": 2.0254573240868275e-13
+            }
+          ],
+          "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+        },
+        "fbx_occurrence_audit": {
+          "expected": 4,
+          "actual": 4,
+          "verified": true,
+          "matches": [
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_1",
+                "Geometry_1000_2001_0"
+              ],
+              "bbox_max_error_mm": 0.0038189582554775114,
+              "mesh_to_step_max_mm": 0.004484238540117995,
+              "step_to_mesh_max_mm": 0.004857908188745438,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 4,
+              "num_faces": 4,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 8067.7521643181535,
+              "step_volume_mm3": 8069.377080275524,
+              "volume_relative_difference": 0.00020140875974815732,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_3",
+                "Geometry_1002_2003_0"
+              ],
+              "bbox_max_error_mm": 4.1744385725905886e-13,
+              "mesh_to_step_max_mm": 4.963019259060602e-10,
+              "step_to_mesh_max_mm": 6.024269646093357e-10,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 2802,
+              "num_faces": 2802,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 23877.91298389019,
+              "step_volume_mm3": 23877.912983885468,
+              "volume_relative_difference": 1.9776001758574628e-13,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_4",
+                "Geometry_1003_2004_0"
+              ],
+              "bbox_max_error_mm": 3.248956659263058e-12,
+              "mesh_to_step_max_mm": 1.6016325617332905e-08,
+              "step_to_mesh_max_mm": 1.0579326663208138e-08,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 5572,
+              "num_faces": 5572,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 18913.218453490135,
+              "step_volume_mm3": 18913.218453486304,
+              "volume_relative_difference": 2.0254573240868275e-13,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_2",
+                "Geometry_1001_2002_0"
+              ],
+              "bbox_max_error_mm": 2.9451996397256153e-12,
+              "mesh_to_step_max_mm": 8.624244893662945e-12,
+              "step_to_mesh_max_mm": 7.917908763907681e-12,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 4500,
+              "num_faces": 4500,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 18839.038865214712,
+              "step_volume_mm3": 18839.038865210725,
+              "volume_relative_difference": 2.1164693173040355e-13,
+              "verified": true
+            }
+          ],
+          "errors": []
+        },
+        "input_component_count": 4,
+        "requested_filtered_components": 0,
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 13: 325 source triangles in 325 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 14: 326 source triangles in 326 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: analytic STEP readback was invalid or source geometry grossly mismatched; all source triangles retained in independently verified exact reference.",
+          "FACETED_REFERENCE: region 19: 420 source triangles in 420 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 31: source-trimmed local NURBS with 84 exact residual triangles",
+          "FACETED_REFERENCE: independently verified exact source component after strict native part geometry failed; not reverse success.",
+          "FACETED_REFERENCE: region 28: 273 source triangles in 273 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 40: 110 source triangles in 110 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 48: 110 source triangles in 110 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: independently verified exact source component after strict native part geometry failed; not reverse success."
+        ]
+      },
+      "warnings": [],
+      "step_sha256": "7d231398cf7b318845fa9744e05e4c129c4f71947d40a6c891cef54b342f7718",
+      "original_cad_posthoc_compare": {
+        "parts": [
+          {
+            "source_solid": 0,
+            "recovered_solid": 0,
+            "original_cad_faces": 6,
+            "recovered_step_faces": 4,
+            "original_to_recovered_max_mm": 0.000976156487290416,
+            "recovered_to_original_max_mm": 0.0009761564572839197,
+            "volume_relative_difference": 1.324110107895638e-12,
+            "bbox_max_difference_mm": 6.997424861765467e-11,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 1,
+            "recovered_solid": 3,
+            "original_cad_faces": 51,
+            "recovered_step_faces": 4500,
+            "original_to_recovered_max_mm": 0.007378651896000268,
+            "recovered_to_original_max_mm": 0.004748206104962706,
+            "volume_relative_difference": 0.0003284295428558826,
+            "bbox_max_difference_mm": 9.99999993922529e-08,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 2,
+            "recovered_solid": 1,
+            "original_cad_faces": 22,
+            "recovered_step_faces": 2802,
+            "original_to_recovered_max_mm": 0.007482909611769646,
+            "recovered_to_original_max_mm": 0.005796459819560392,
+            "volume_relative_difference": 0.0005620581796980976,
+            "bbox_max_difference_mm": 4.156675004196586e-13,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 3,
+            "recovered_solid": 2,
+            "original_cad_faces": 41,
+            "recovered_step_faces": 5572,
+            "original_to_recovered_max_mm": 0.009103561224125699,
+            "recovered_to_original_max_mm": 0.005813368307893032,
+            "volume_relative_difference": 0.00047996906238126775,
+            "bbox_max_difference_mm": 0.004972987287443331,
+            "tessellation_deflection_mm": 0.002
+          }
+        ]
+      },
+      "source_occurrence_manifest": {
+        "note": "Derived FBX, not vendor FBX; exact source CAD solid geometries preserved as separate source bodies; no geometry invented. Original public file is a flat assembly, synthetic grouping/names only.",
+        "original_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+        "derived_sha256": "a963afaecfc4823e8971633fa53290d88c76395e9010139bafaf3d7c3c2a34c1",
+        "parts": [
+          {
+            "part": 1,
+            "triangles": 912,
+            "bounding_box_mm": [
+              39.5,
+              -13.249999999999998,
+              -13.249999999999998,
+              172.5,
+              13.249999999999998,
+              13.249999999999996
+            ],
+            "world_translation_mm": [
+              39.5,
+              -13.246181041731523,
+              -13.246181041731525
+            ]
+          },
+          {
+            "part": 2,
+            "triangles": 4500,
+            "bounding_box_mm": [
+              -1e-07,
+              -15.0000001,
+              -15.0000001,
+              45.5,
+              13.500000100000001,
+              15.0000001
+            ],
+            "world_translation_mm": [
+              0.0,
+              -15.0,
+              -15.0
+            ]
+          },
+          {
+            "part": 3,
+            "triangles": 2802,
+            "bounding_box_mm": [
+              45.50000000000003,
+              -12.500000000000004,
+              -12.499999999999995,
+              240.0,
+              12.499999999999998,
+              12.500000000000007
+            ],
+            "world_translation_mm": [
+              45.50000000000003,
+              -12.500000000000004,
+              -12.499999999999996
+            ]
+          },
+          {
+            "part": 4,
+            "triangles": 5572,
+            "bounding_box_mm": [
+              166.4999999,
+              -15.0,
+              -15.0000001,
+              212.0,
+              13.500000100000001,
+              15.0000001
+            ],
+            "world_translation_mm": [
+              166.5,
+              -14.995027012714697,
+              -15.000000000000002
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "pneumatic_rod_before",
+      "title": "活塞杆 / piston rod initial",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_path": "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "cevdetdal",
+        "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b"
+      },
+      "source_history": [
+        {
+          "author": "berserkdesign",
+          "commit": "9360a5e66f5c8c92590aa066bfde9f852515c10d",
+          "message": "pneumatic cylinder parts  aggregates",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        },
+        {
+          "author": "cevdetdal",
+          "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "message": "New parts added",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        }
+      ],
+      "source_cad_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 120,
+        "num_edges": 278,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69728.24715521952,
+        "surface_area_mm2": 41892.25571346912,
+        "bbox_mm": [
+          -1e-07,
+          -15.0000001,
+          -15.0000001,
+          240.0,
+          13.500000100000001,
+          15.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Plane": 34,
+          "GeomAbs_Cone": 40
+        },
+        "triangular_planar_faces": 4
+      },
+      "source_sha256": "5ba13b664a3db0dc50274aa2e7befd4c9f92d7abee345ea2e96ef9b452ec7579",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 2802,
+      "note": "Extracted exactly from independently validated FBX Part_3. Exact faceted fallback C, not an analytic conversion.",
+      "image": "images/phase7_pneumatic_rod_before.jpg",
+      "grade": "C",
+      "num_faces": 2802,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 13.343662680999842,
+      "max_sampled_mm": 7.730563394541231e-10,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 2802,
+        "num_edges": 4203,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 23877.91314877741,
+        "surface_area_mm2": 8065.978163942187,
+        "bbox_mm": [
+          45.49999999999993,
+          -12.500000000000002,
+          -12.5,
+          240.0000000000008,
+          12.500000000000307,
+          12.500000000003036
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 2802
+        },
+        "triangular_planar_faces": 2802,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "predominantly triangular planar facets; not reconstructed analytic geometry",
+          "source region includes a faceted reference fallback, reduction or omission"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 2802,
+          "result_faces": 2802,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 721,
+            "rms_mm": 9.107887541671901e-11,
+            "p95_mm": 1.8319450696171099e-10,
+            "p99_mm": 4.437130430062596e-10,
+            "max_mm": 6.434679847518555e-10
+          },
+          "step_to_mesh": {
+            "samples": 721,
+            "rms_mm": 8.264737092739859e-11,
+            "p95_mm": 1.2417587684940256e-10,
+            "p99_mm": 4.3546049455000744e-10,
+            "max_mm": 7.730563394541231e-10
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 204,
+          "step_spatial_triangle_witness_count": 204,
+          "bbox_max_difference_mm": 3.035793838535028e-12,
+          "source_watertight": true,
+          "source_volume_mm3": 23877.913148777774,
+          "volume_relative_difference": 1.5235748553168384e-14,
+          "source_connected_components": 1
+        },
+        "initial_invalid_readback": {
+          "readable": true,
+          "brep_valid": false,
+          "is_solid": false,
+          "num_faces": 667,
+          "num_edges": 1301,
+          "num_solids": 1,
+          "valid_solids": 0,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 3,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 0.0,
+          "surface_area_mm2": 8067.4672056244135,
+          "bbox_mm": [
+            45.500000000011,
+            -12.500000063488,
+            -12.500000063488,
+            240.0000001004105,
+            12.500000063488,
+            12.500000063488
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 662,
+            "GeomAbs_Cone": 2,
+            "GeomAbs_Cylinder": 3
+          },
+          "triangular_planar_faces": 641,
+          "quality_grade": "F",
+          "quality_reasons": [
+            "not a fully valid closed solid or solid assembly",
+            "predominantly triangular planar facets; not reconstructed analytic geometry",
+            "source geometric deviation not verified"
+          ]
+        },
+        "source_reference_recovery": true,
+        "exact_faceted_reference_solid": true,
+        "closed_shell_promoted": false,
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 13: 325 source triangles in 325 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 14: 326 source triangles in 326 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: analytic STEP readback was invalid or source geometry grossly mismatched; all source triangles retained in independently verified exact reference."
+        ],
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 23891.207963567536
+        }
+      },
+      "warnings": [
+        "源区域几何门槛拒绝：区域 13 (sphere)，保留源修剪或参考面。",
+        "FACETED_REFERENCE: region 13: 325 source triangles in 325 planar facets; not analytic recovery",
+        "源区域几何门槛拒绝：区域 14 (sphere)，保留源修剪或参考面。",
+        "FACETED_REFERENCE: region 14: 326 source triangles in 326 planar facets; not analytic recovery",
+        "FACETED_REFERENCE: analytic STEP readback was invalid or source geometry grossly mismatched; all source triangles retained in independently verified exact reference.",
+        "STEP 交付等级 C: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission"
+      ],
+      "step_sha256": "8018569357ede757dc6b1da1a0be3b7a9b335f7ccafb6a8962a33b701672aeb9"
+    },
+    {
+      "name": "pneumatic_rod",
+      "title": "活塞杆 / piston rod recovered",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_path": "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "cevdetdal",
+        "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b"
+      },
+      "source_history": [
+        {
+          "author": "berserkdesign",
+          "commit": "9360a5e66f5c8c92590aa066bfde9f852515c10d",
+          "message": "pneumatic cylinder parts  aggregates",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        },
+        {
+          "author": "cevdetdal",
+          "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "message": "New parts added",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        }
+      ],
+      "source_cad_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 120,
+        "num_edges": 278,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69728.24715521952,
+        "surface_area_mm2": 41892.25571346912,
+        "bbox_mm": [
+          -1e-07,
+          -15.0000001,
+          -15.0000001,
+          240.0,
+          13.500000100000001,
+          15.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Plane": 34,
+          "GeomAbs_Cone": 40
+        },
+        "triangular_planar_faces": 4
+      },
+      "source_sha256": "5ba13b664a3db0dc50274aa2e7befd4c9f92d7abee345ea2e96ef9b452ec7579",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 2802,
+      "note": "Same actual source FBX Part_3 mesh. Exact coaxial cylinder/cone partition recovers full native closed solid.",
+      "image": "images/phase7_pneumatic_rod.jpg",
+      "grade": "A",
+      "num_faces": 17,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 1.8733759169999757,
+      "max_sampled_mm": 0.008833988309123584,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 17,
+        "num_edges": 198,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 23891.383393113454,
+        "surface_area_mm2": 8067.537295885338,
+        "bbox_mm": [
+          45.500000000011,
+          -12.500000063488,
+          -12.500000063488,
+          240.0000001004085,
+          12.500000063488,
+          12.500000063488
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 8,
+          "GeomAbs_Cone": 4,
+          "GeomAbs_Cylinder": 5
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 2802,
+          "result_faces": 2802,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 721,
+            "rms_mm": 0.0021226119922896584,
+            "p95_mm": 0.004786771886454677,
+            "p99_mm": 0.00797302830003045,
+            "max_mm": 0.008833988309123584
+          },
+          "step_to_mesh": {
+            "samples": 739,
+            "rms_mm": 0.0015072176401351477,
+            "p95_mm": 0.0032188751411012097,
+            "p99_mm": 0.005265174016699005,
+            "max_mm": 0.007003321462451854
+          },
+          "native_face_witness_count": 17,
+          "source_spatial_triangle_witness_count": 204,
+          "step_spatial_triangle_witness_count": 206,
+          "bbox_max_difference_mm": 1.0040849929282558e-07,
+          "source_watertight": true,
+          "source_volume_mm3": 23877.913148777774,
+          "volume_relative_difference": 0.0005641298823624179,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 23891.37298568087
+        }
+      },
+      "warnings": [],
+      "step_sha256": "617867654caab0912ede0d46cb30c6c1e115bedb41b1f30801f17b1302f2f091",
+      "original_cad_posthoc_compare": {
+        "original_cad_faces": 22,
+        "recovered_step_faces": 17,
+        "original_to_recovered_max_mm": 0.0032229477031372154,
+        "recovered_to_original_max_mm": 0.003002286478225032,
+        "volume_relative_difference": 1.761534503116701e-06,
+        "bbox_max_difference_mm": 1.0040849929282558e-07,
+        "tessellation_deflection_mm": 0.002
+      }
+    },
+    {
+      "name": "tank500l_reference",
+      "title": "500L 水箱 / tank reference",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/Water%20tank%20500L%20flat.step",
+      "source_path": "Pipes and tubes/Water tank 500L flat.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Yorik van Havre",
+        "commit": "c912753a8162c160c322f6e29c0a3b374bc9b075"
+      },
+      "source_history": [
+        {
+          "author": "BERSERK",
+          "commit": "5d1105126aec8cbfa5e017241179ec72ab657fea",
+          "message": "File and folder organization\n\nTrying to give a more readable organization for those who can and want (I include myself) to contribute to the parts library\nThat movement seems important to me because there are repeated objects that are outside its area",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/5d1105126aec8cbfa5e017241179ec72ab657fea"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Piping/Water tank 500L flat.step"
+        },
+        {
+          "author": "Yorik van Havre",
+          "commit": "c912753a8162c160c322f6e29c0a3b374bc9b075",
+          "message": "Added water tank 550L flat",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c912753a8162c160c322f6e29c0a3b374bc9b075",
+          "path": "Piping/Water tank 500L flat.step"
+        }
+      ],
+      "source_cad_sha256": "755ea120c52d96d5b16662eaa392566fde45178a5a82aaa5541b40359fc18bc5",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 30,
+        "num_edges": 66,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 644402856.3187339,
+        "surface_area_mm2": 5675897.386995969,
+        "bbox_mm": [
+          -760.0,
+          -760.0,
+          0.0,
+          760.0,
+          760.0000000000001,
+          550.0
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 21,
+          "GeomAbs_Cone": 2,
+          "GeomAbs_Cylinder": 7
+        },
+        "triangular_planar_faces": 12
+      },
+      "source_sha256": "117e196003bfb1c650456510c04684e232afdca744f2f6f1b43cf6e39d6e2911",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 37356,
+      "note": "Open native reference; non-collinear transition prevents complete measured ring profile, no guessed closure.",
+      "image": "images/phase7_tank500l_reference.jpg",
+      "grade": "C",
+      "num_faces": 713,
+      "num_solids": 0,
+      "free_edges": 12171,
+      "invalid_faces": 0,
+      "elapsed_sec": 31.543907885000408,
+      "max_sampled_mm": 0.08283161447781809,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": false,
+        "num_faces": 713,
+        "num_edges": 12171,
+        "num_solids": 0,
+        "valid_solids": 0,
+        "num_shells": 713,
+        "loose_faces": 713,
+        "faces_outside_solids": 713,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 12171,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 0.0,
+        "surface_area_mm2": 5675919.408886121,
+        "bbox_mm": [
+          -760.0000003872599,
+          -760.0000127254634,
+          -0.007173994405844,
+          760.0000017103029,
+          760.0000127285925,
+          550.06331954677
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 373,
+          "GeomAbs_Cylinder": 299,
+          "GeomAbs_Cone": 41
+        },
+        "triangular_planar_faces": 14,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "not a fully valid closed solid or solid assembly",
+          "sampled bidirectional deviation exceeds tolerance",
+          "bounding box exceeds tolerance",
+          "source volume unavailable or differs by more than 1%",
+          "multi-component identity has not been verified"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 37356,
+          "result_faces": 37356,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1028,
+            "rms_mm": 0.015523987259153715,
+            "p95_mm": 0.037352915409546814,
+            "p99_mm": 0.038097348235362496,
+            "max_mm": 0.04131381756457051
+          },
+          "step_to_mesh": {
+            "samples": 1031,
+            "rms_mm": 0.01717349699608366,
+            "p95_mm": 0.03975619339016248,
+            "p99_mm": 0.04160874736560249,
+            "max_mm": 0.08283161447781809
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 511,
+          "step_spatial_triangle_witness_count": 513,
+          "bbox_max_difference_mm": 0.0633195467700034,
+          "source_watertight": true,
+          "source_volume_mm3": 644391917.2067327,
+          "volume_relative_difference": 1.0,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": false,
+          "is_solid": false,
+          "volume_mm3": 0.0
+        }
+      },
+      "warnings": [
+        "单连通曲面体（713 面）：已封装为单一壳体导出。",
+        "STEP 交付等级 C: not a fully valid closed solid or solid assembly; sampled bidirectional deviation exceeds tolerance; bounding box exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified"
+      ],
+      "step_sha256": "8654d680571d089b4e44832de9de2c990b1245e9f5b93d25988a2cfaa8d96dda"
+    },
+    {
+      "name": "linear_slide",
+      "title": "MGN15 直线滑轨 / linear slide",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Mechanical%20Parts/Bearings/linear_bearings/LinearSlide-MGN15x-Block.step",
+      "source_path": "Mechanical Parts/Bearings/linear_bearings/LinearSlide-MGN15x-Block.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "k2-mirror",
+        "commit": "3b75a91ce115841a4770fae72ef4e54ccac2a8fa"
+      },
+      "source_history": [
+        {
+          "author": "k2-mirror",
+          "commit": "3b75a91ce115841a4770fae72ef4e54ccac2a8fa",
+          "message": "Created all MGN series models, rails and blocks in just 4 files",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/3b75a91ce115841a4770fae72ef4e54ccac2a8fa"
+        }
+      ],
+      "source_cad_sha256": "26a68f070dea1515d1ce9ef80b54bcec865d87bc4cebb6898ff0d936d4216d45",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 178,
+        "num_edges": 416,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 2,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 4,
+        "volume_mm3": 17567.97550756493,
+        "surface_area_mm2": 7173.764073448121,
+        "bbox_mm": [
+          -16.0,
+          -34.400000000000006,
+          -1.3e-14,
+          16.0,
+          29.6,
+          12.8
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 142,
+          "GeomAbs_Cylinder": 24,
+          "GeomAbs_Cone": 8,
+          "GeomAbs_Torus": 4
+        },
+        "triangular_planar_faces": 0
+      },
+      "source_sha256": "cb235fb674bfa369edc6454c62e83ad79d1039cfa2fc21d40cbe640e94b6c02c",
+      "source_unit": "mm",
+      "source_format": "STL",
+      "source_triangles": 33804,
+      "note": "Correct input uses original CAD face orientations, removes only four exact zero-area triangles; outer shell positive, original inner cavity negative, both closed. Earlier flattened preparation wrong and not used as genuine failure benchmark.",
+      "image": "images/phase7_linear_slide.jpg",
+      "grade": "F",
+      "num_faces": 126,
+      "num_solids": 0,
+      "free_edges": 566,
+      "invalid_faces": 0,
+      "elapsed_sec": 8.830535769000562,
+      "max_sampled_mm": 0.3076414013679152,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": false,
+        "num_faces": 126,
+        "num_edges": 596,
+        "num_solids": 0,
+        "valid_solids": 0,
+        "num_shells": 126,
+        "loose_faces": 126,
+        "faces_outside_solids": 126,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 566,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 4,
+        "volume_mm3": 0.0,
+        "surface_area_mm2": 7174.098956417586,
+        "bbox_mm": [
+          -16.0,
+          -34.521070104783,
+          -3.066010105938e-08,
+          16.000000031153483,
+          29.60000048147,
+          12.8000002073514
+        ],
+        "analytic_area_ratio": 0.9970093541677362,
+        "surface_types": {
+          "GeomAbs_Plane": 97,
+          "GeomAbs_Cylinder": 16,
+          "GeomAbs_Sphere": 1,
+          "GeomAbs_SurfaceOfRevolution": 4,
+          "GeomAbs_Cone": 8
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "F",
+        "quality_reasons": [
+          "not a fully valid closed solid or solid assembly",
+          "sampled bidirectional deviation exceeds tolerance",
+          "bounding box exceeds tolerance",
+          "source volume unavailable or differs by more than 1%",
+          "multi-component identity has not been verified",
+          "gross source mismatch; no verified reference recovery"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 33804,
+          "result_faces": 33804,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 930,
+            "rms_mm": 0.013707918728413189,
+            "p95_mm": 0.0024176244092050034,
+            "p99_mm": 0.01876727797403411,
+            "max_mm": 0.2395236954675137
+          },
+          "step_to_mesh": {
+            "samples": 985,
+            "rms_mm": 0.02540046276485794,
+            "p95_mm": 0.0017329354343659667,
+            "p99_mm": 0.12714053925267876,
+            "max_mm": 0.3076414013679152
+          },
+          "native_face_witness_count": 126,
+          "source_spatial_triangle_witness_count": 412,
+          "step_spatial_triangle_witness_count": 341,
+          "bbox_max_difference_mm": 0.12106857890409373,
+          "source_watertight": true,
+          "source_volume_mm3": 17567.84964503047,
+          "volume_relative_difference": 1.0,
+          "source_connected_components": 2
+        },
+        "source_resolution_conflicts": [
+          {
+            "type": "circular_source_resolution_conflict",
+            "verification": "source_chord_measurement_not_design_truth",
+            "vertex_count": 6,
+            "fitted_radius_mm": 2.309401135506536,
+            "center_mm": [
+              7.374844115339279e-17,
+              -29.399999618530273,
+              9.400000095367432
+            ],
+            "axis": [
+              0.0,
+              -1.0,
+              0.0
+            ],
+            "ring_vertex_residual_mm": 1.0019769813851553e-07,
+            "planarity_residual_mm": 0.0,
+            "max_source_chord_deviation_mm": 0.30940113550653603,
+            "max_angle_gap_deg": 60.00000935469925,
+            "same_center_minimax_lower_bound_mm": 0.1547005928026921,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false,
+            "region_id": 2
+          }
+        ],
+        "source_reference_unsafe": true,
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": false,
+          "volume_mm3": 0.0
+        }
+      },
+      "warnings": [
+        "SOURCE_MEASURED_MERIDIAN: region 103, 28 rings, 0 fragments.",
+        "SOURCE_MEASURED_MERIDIAN: region 105, 28 rings, 0 fragments.",
+        "SOURCE_MEASURED_MERIDIAN: region 120, 28 rings, 0 fragments.",
+        "SOURCE_MEASURED_MERIDIAN: region 122, 28 rings, 0 fragments.",
+        "SOURCE_PRECISION_NATIVE_RAW: preserve measured native trims before independently verified solid sewing.",
+        "SOURCE_REFERENCE_UNSAFE: output is diagnostic only; source shape fidelity failed.",
+        "STEP 交付等级 F: not a fully valid closed solid or solid assembly; sampled bidirectional deviation exceeds tolerance; bounding box exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery"
+      ],
+      "step_sha256": "51f273624e7f89895578aff30dad5144911ff4632a73b632acf2c39f46bc1d25",
+      "image_kind": "source_only",
+      "source_orientation_evidence": [
+        {
+          "angle": 0.12,
+          "triangles": 33804,
+          "zero_area": 4,
+          "degree": {
+            "2": 50706
+          },
+          "closed": true,
+          "winding": true,
+          "volume_mm3": 17567.84970616135,
+          "source_volume_mm3": 17567.97550756493,
+          "components": [
+            [
+              33388,
+              true,
+              17571.240601690024
+            ],
+            [
+              416,
+              true,
+              -3.3908955286834357
+            ]
+          ]
+        },
+        {
+          "angle": 0.18,
+          "triangles": 16772,
+          "zero_area": 4,
+          "degree": {
+            "2": 25158
+          },
+          "closed": true,
+          "winding": true,
+          "volume_mm3": 17567.665631714957,
+          "source_volume_mm3": 17567.97550756493,
+          "components": [
+            [
+              16496,
+              true,
+              17571.05399759151
+            ],
+            [
+              276,
+              true,
+              -3.3883658765497855
+            ]
+          ]
+        },
+        {
+          "angle": 0.25,
+          "triangles": 12912,
+          "zero_area": 4,
+          "degree": {
+            "2": 19368
+          },
+          "closed": true,
+          "winding": true,
+          "volume_mm3": 17567.391321714833,
+          "source_volume_mm3": 17567.97550756493,
+          "components": [
+            [
+              12712,
+              true,
+              17570.775665239737
+            ],
+            [
+              200,
+              true,
+              -3.384343524906227
+            ]
+          ]
+        },
+        {
+          "angle": 0.08,
+          "triangles": 67656,
+          "zero_area": 4,
+          "degree": {
+            "2": 101484
+          },
+          "closed": true,
+          "winding": true,
+          "volume_mm3": 17567.91835477261,
+          "source_volume_mm3": 17567.97550756493,
+          "components": [
+            [
+              67028,
+              true,
+              17571.310380640676
+            ],
+            [
+              628,
+              true,
+              -3.392025868069695
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pneumatic_fbx_after",
+      "title": "气缸 / four-body FBX final",
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_path": "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "cevdetdal",
+        "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b"
+      },
+      "source_history": [
+        {
+          "author": "berserkdesign",
+          "commit": "9360a5e66f5c8c92590aa066bfde9f852515c10d",
+          "message": "pneumatic cylinder parts  aggregates",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9360a5e66f5c8c92590aa066bfde9f852515c10d"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        },
+        {
+          "author": "cevdetdal",
+          "commit": "c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "message": "New parts added",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/c6f78ffc5da712c67dd8bf11bd88d5146817c78b",
+          "path": "Mechanical Parts/Cylinders/Pneumatic/PM-25-100-CYLINDER.STEP"
+        }
+      ],
+      "source_cad_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+      "source_original_cad_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 120,
+        "num_edges": 278,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69728.24715521952,
+        "surface_area_mm2": 41892.25571346912,
+        "bbox_mm": [
+          -1e-07,
+          -15.0000001,
+          -15.0000001,
+          240.0,
+          13.500000100000001,
+          15.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Cylinder": 46,
+          "GeomAbs_Plane": 34,
+          "GeomAbs_Cone": 40
+        },
+        "triangular_planar_faces": 4
+      },
+      "source_sha256": "a963afaecfc4823e8971633fa53290d88c76395e9010139bafaf3d7c3c2a34c1",
+      "source_unit": "mm",
+      "source_format": "FBX",
+      "source_triangles": 13786,
+      "note": "Full assembly retested after partial exact coaxial recovery. Part_3 is now 17 analytic faces; Parts_2 and _4 remain entirely faceted, so C remains. All four identities/positions verified.",
+      "image": "images/phase7_pneumatic_fbx_after.jpg",
+      "grade": "C",
+      "num_faces": 10093,
+      "num_solids": 4,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 144.05229697100003,
+      "max_sampled_mm": 0.008764740750338432,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 10093,
+        "num_edges": 15305,
+        "num_solids": 4,
+        "valid_solids": 4,
+        "num_shells": 4,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 69712.99408931093,
+        "surface_area_mm2": 41890.25426929786,
+        "bbox_mm": [
+          -6.110667527536862e-13,
+          -15.0,
+          -15.000000000000002,
+          240.0,
+          13.500000000003253,
+          15.000000000000265
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 10082,
+          "GeomAbs_Cylinder": 7,
+          "GeomAbs_Cone": 4
+        },
+        "triangular_planar_faces": 10073,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "predominantly triangular planar facets; not reconstructed analytic geometry",
+          "one or more assembly source regions use reference facets"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_component_count": 4,
+          "explicit_mixed_reference": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1225,
+            "rms_mm": 0.0011848970009055262,
+            "p95_mm": 0.002786925990899314,
+            "p99_mm": 0.004637836777224166,
+            "max_mm": 0.008764740750338432
+          },
+          "step_to_mesh": {
+            "samples": 1219,
+            "rms_mm": 0.0009727579310664027,
+            "p95_mm": 0.0024157396968400397,
+            "p99_mm": 0.003911072006509815,
+            "max_mm": 0.005588634007252648
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 708,
+          "step_spatial_triangle_witness_count": 701,
+          "bbox_max_difference_mm": 3.248956659263058e-12,
+          "source_watertight": true,
+          "source_volume_mm3": 69697.92246691314,
+          "volume_relative_difference": 0.00021624206094448574,
+          "source_connected_components": 4
+        },
+        "source_solid_identity": {
+          "matched_components": 4,
+          "components": [
+            {
+              "source_component": 0,
+              "step_solid": 0,
+              "max_sampled_deviation_mm": 0.004857908188745438,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 388,
+              "step_to_mesh_samples": 388,
+              "volume_relative_difference": 0.00020140875974815732
+            },
+            {
+              "source_component": 1,
+              "step_solid": 3,
+              "max_sampled_deviation_mm": 8.624244893662945e-12,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 463,
+              "step_to_mesh_samples": 463,
+              "volume_relative_difference": 2.1164693173040355e-13
+            },
+            {
+              "source_component": 2,
+              "step_solid": 1,
+              "max_sampled_deviation_mm": 0.007249795869776076,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 358,
+              "step_to_mesh_samples": 360,
+              "volume_relative_difference": 0.0005631441264262211
+            },
+            {
+              "source_component": 3,
+              "step_solid": 2,
+              "max_sampled_deviation_mm": 1.6016325617332905e-08,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 482,
+              "step_to_mesh_samples": 482,
+              "volume_relative_difference": 2.0254573240868275e-13
+            }
+          ],
+          "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+        },
+        "fbx_occurrence_audit": {
+          "expected": 4,
+          "actual": 4,
+          "verified": true,
+          "matches": [
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_1",
+                "Geometry_1000_2001_0"
+              ],
+              "bbox_max_error_mm": 0.0038189582554775114,
+              "mesh_to_step_max_mm": 0.004484238540117995,
+              "step_to_mesh_max_mm": 0.004857908188745438,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 4,
+              "num_faces": 4,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 8067.7521643181535,
+              "step_volume_mm3": 8069.377080275524,
+              "volume_relative_difference": 0.00020140875974815732,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_3",
+                "Geometry_1002_2003_0"
+              ],
+              "bbox_max_error_mm": 1.2002843163827492e-11,
+              "mesh_to_step_max_mm": 0.004581845104165301,
+              "step_to_mesh_max_mm": 0.007249795869776076,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 17,
+              "num_faces": 17,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 23877.91298389019,
+              "step_volume_mm3": 23891.359690338384,
+              "volume_relative_difference": 0.0005631441264262211,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_4",
+                "Geometry_1003_2004_0"
+              ],
+              "bbox_max_error_mm": 3.248956659263058e-12,
+              "mesh_to_step_max_mm": 1.6016325617332905e-08,
+              "step_to_mesh_max_mm": 1.0579326663208138e-08,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 5572,
+              "num_faces": 5572,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 18913.218453490135,
+              "step_volume_mm3": 18913.218453486304,
+              "volume_relative_difference": 2.0254573240868275e-13,
+              "verified": true
+            },
+            {
+              "path": [
+                "SourceAssembly",
+                "Part_2",
+                "Geometry_1001_2002_0"
+              ],
+              "bbox_max_error_mm": 2.9451996397256153e-12,
+              "mesh_to_step_max_mm": 8.624244893662945e-12,
+              "step_to_mesh_max_mm": 7.917908763907681e-12,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 4500,
+              "num_faces": 4500,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 18839.038865214712,
+              "step_volume_mm3": 18839.038865210725,
+              "volume_relative_difference": 2.1164693173040355e-13,
+              "verified": true
+            }
+          ],
+          "errors": []
+        },
+        "input_component_count": 4,
+        "requested_filtered_components": 0,
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 19: 420 source triangles in 420 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 31: source-trimmed local NURBS with 84 exact residual triangles",
+          "FACETED_REFERENCE: independently verified exact source component after strict native part geometry failed; not reverse success.",
+          "FACETED_REFERENCE: region 28: 273 source triangles in 273 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 40: 110 source triangles in 110 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 48: 110 source triangles in 110 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: independently verified exact source component after strict native part geometry failed; not reverse success."
+        ]
+      },
+      "warnings": [],
+      "step_sha256": "e4b2c1a0a80e095c97b61003ee130ffd924d0e6eb62b62f4871cdaff1a390d5f",
+      "original_cad_posthoc_compare": {
+        "parts": [
+          {
+            "source_solid": 0,
+            "recovered_solid": 0,
+            "original_cad_faces": 6,
+            "recovered_step_faces": 4,
+            "original_to_recovered_max_mm": 0.000976156487290416,
+            "recovered_to_original_max_mm": 0.0009761564572839197,
+            "volume_relative_difference": 1.324110107895638e-12,
+            "bbox_max_difference_mm": 6.997424861765467e-11,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 1,
+            "recovered_solid": 3,
+            "original_cad_faces": 51,
+            "recovered_step_faces": 4500,
+            "original_to_recovered_max_mm": 0.007378651896000268,
+            "recovered_to_original_max_mm": 0.004748206104962706,
+            "volume_relative_difference": 0.0003284295428558826,
+            "bbox_max_difference_mm": 9.99999993922529e-08,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 2,
+            "recovered_solid": 1,
+            "original_cad_faces": 22,
+            "recovered_step_faces": 17,
+            "original_to_recovered_max_mm": 0.0032229490822832715,
+            "recovered_to_original_max_mm": 0.0030023770386162006,
+            "volume_relative_difference": 7.694271632769164e-07,
+            "bbox_max_difference_mm": 1.2002843163827492e-11,
+            "tessellation_deflection_mm": 0.002
+          },
+          {
+            "source_solid": 3,
+            "recovered_solid": 2,
+            "original_cad_faces": 41,
+            "recovered_step_faces": 5572,
+            "original_to_recovered_max_mm": 0.009103561224125699,
+            "recovered_to_original_max_mm": 0.005813368307893032,
+            "volume_relative_difference": 0.00047996906238126775,
+            "bbox_max_difference_mm": 0.004972987287443331,
+            "tessellation_deflection_mm": 0.002
+          }
+        ]
+      },
+      "source_occurrence_manifest": {
+        "note": "Derived FBX, not vendor FBX; exact source CAD solid geometries preserved as separate source bodies; no geometry invented. Original public file is a flat assembly, synthetic grouping/names only.",
+        "original_sha256": "47479d968d6e857785df979a3810716473042b7c39e5368bd7aa8fe9d61d42ca",
+        "derived_sha256": "a963afaecfc4823e8971633fa53290d88c76395e9010139bafaf3d7c3c2a34c1",
+        "parts": [
+          {
+            "part": 1,
+            "triangles": 912,
+            "bounding_box_mm": [
+              39.5,
+              -13.249999999999998,
+              -13.249999999999998,
+              172.5,
+              13.249999999999998,
+              13.249999999999996
+            ],
+            "world_translation_mm": [
+              39.5,
+              -13.246181041731523,
+              -13.246181041731525
+            ]
+          },
+          {
+            "part": 2,
+            "triangles": 4500,
+            "bounding_box_mm": [
+              -1e-07,
+              -15.0000001,
+              -15.0000001,
+              45.5,
+              13.500000100000001,
+              15.0000001
+            ],
+            "world_translation_mm": [
+              0.0,
+              -15.0,
+              -15.0
+            ]
+          },
+          {
+            "part": 3,
+            "triangles": 2802,
+            "bounding_box_mm": [
+              45.50000000000003,
+              -12.500000000000004,
+              -12.499999999999995,
+              240.0,
+              12.499999999999998,
+              12.500000000000007
+            ],
+            "world_translation_mm": [
+              45.50000000000003,
+              -12.500000000000004,
+              -12.499999999999996
+            ]
+          },
+          {
+            "part": 4,
+            "triangles": 5572,
+            "bounding_box_mm": [
+              166.4999999,
+              -15.0,
+              -15.0000001,
+              212.0,
+              13.500000100000001,
+              15.0000001
+            ],
+            "world_translation_mm": [
+              166.5,
+              -14.995027012714697,
+              -15.000000000000002
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "final_candidate_regressions": {
+    "flange_dn15.control": {
+      "grade": "A",
+      "elapsed_sec": 10.523847559999922,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 19,
+        "num_edges": 53,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 28560.331640205783,
+        "surface_area_mm2": 20367.104285496185,
+        "bbox_mm": [
+          -47.49999998433376,
+          -1.064180000203251e-07,
+          -47.500000109750005,
+          47.500000235166254,
+          11.500000053012998,
+          47.50000010975001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 5,
+          "GeomAbs_Cylinder": 8,
+          "GeomAbs_Torus": 5,
+          "GeomAbs_Cone": 1
+        },
+        "triangular_planar_faces": 1,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 73766,
+          "result_faces": 73766,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.002,
+          "mesh_to_step": {
+            "samples": 1165,
+            "rms_mm": 0.0042522276361388715,
+            "p95_mm": 0.004356551824439053,
+            "p99_mm": 0.009157281481192703,
+            "max_mm": 0.0454785247950401
+          },
+          "step_to_mesh": {
+            "samples": 2368,
+            "rms_mm": 0.004053453043034377,
+            "p95_mm": 0.004589778262186774,
+            "p99_mm": 0.020228095789620197,
+            "max_mm": 0.043630655856663154
+          },
+          "native_face_witness_count": 19,
+          "source_spatial_triangle_witness_count": 648,
+          "step_spatial_triangle_witness_count": 648,
+          "bbox_max_difference_mm": 0.00497816426540254,
+          "source_watertight": true,
+          "source_volume_mm3": 28558.621912451392,
+          "coarse_tessellation": {
+            "deflection_mm": 0.01,
+            "mesh_to_step": {
+              "samples": 1165,
+              "rms_mm": 0.004728381482456883,
+              "p95_mm": 0.004129843410496609,
+              "p99_mm": 0.027230954136338633,
+              "max_mm": 0.04962603897380726
+            },
+            "step_to_mesh": {
+              "samples": 1184,
+              "rms_mm": 0.004447946231677461,
+              "p95_mm": 0.0043135563346180655,
+              "p99_mm": 0.021431613998601298,
+              "max_mm": 0.043630655856663154
+            }
+          },
+          "refinement_steps": [
+            {
+              "deflection_mm": 0.01,
+              "mesh_to_step": {
+                "samples": 1165,
+                "rms_mm": 0.004728381482456883,
+                "p95_mm": 0.004129843410496609,
+                "p99_mm": 0.027230954136338633,
+                "max_mm": 0.04962603897380726
+              },
+              "step_to_mesh": {
+                "samples": 1184,
+                "rms_mm": 0.004447946231677461,
+                "p95_mm": 0.0043135563346180655,
+                "p99_mm": 0.021431613998601298,
+                "max_mm": 0.043630655856663154
+              }
+            }
+          ],
+          "volume_relative_difference": 5.986730590965029e-05,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 28560.332412977594
+        }
+      }
+    },
+    "pvc_elbow32.control": {
+      "grade": "A",
+      "elapsed_sec": 6.453882589000386,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 22,
+        "num_edges": 58,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 25717.23378402831,
+        "surface_area_mm2": 20524.71938148547,
+        "bbox_mm": [
+          -36.000000262345,
+          -36.000000024675,
+          -19.000000109445,
+          33.0,
+          33.0,
+          19.000000109445
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 6,
+          "GeomAbs_Torus": 8,
+          "GeomAbs_Cylinder": 8
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 90390,
+          "result_faces": 90390,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1128,
+            "rms_mm": 0.0020005991769666866,
+            "p95_mm": 0.004029266680975571,
+            "p99_mm": 0.005707718052768363,
+            "max_mm": 0.015250427384628843
+          },
+          "step_to_mesh": {
+            "samples": 1150,
+            "rms_mm": 0.0021665189538786836,
+            "p95_mm": 0.004133559672533924,
+            "p99_mm": 0.00934646426946488,
+            "max_mm": 0.01651620375397165
+          },
+          "native_face_witness_count": 22,
+          "source_spatial_triangle_witness_count": 610,
+          "step_spatial_triangle_witness_count": 610,
+          "bbox_max_difference_mm": 0.0012494227994928053,
+          "source_watertight": true,
+          "source_volume_mm3": 25710.478284174285,
+          "volume_relative_difference": 0.00026275278815733475,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 25717.240932618326
+        }
+      }
+    },
+    "gp8.control": {
+      "grade": "C",
+      "elapsed_sec": 75.9025698839996,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 327,
+        "num_edges": 603,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 25151.7100383182,
+        "surface_area_mm2": 8468.542969780456,
+        "bbox_mm": [
+          67.49999523162816,
+          -29.90923497142244,
+          -30.01028457827991,
+          80.00001310723225,
+          30.039968978490645,
+          30.05334019974281
+        ],
+        "analytic_area_ratio": 0.8446514618678134,
+        "surface_types": {
+          "GeomAbs_Plane": 321,
+          "GeomAbs_BSplineSurface": 6
+        },
+        "triangular_planar_faces": 310,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "predominantly triangular planar facets; not reconstructed analytic geometry",
+          "sampled bidirectional deviation exceeds tolerance",
+          "source region includes a faceted reference fallback, reduction or omission"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 636,
+          "result_faces": 636,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1151,
+            "rms_mm": 0.008050650045125332,
+            "p95_mm": 0.019182735191112257,
+            "p99_mm": 0.0361260114514892,
+            "max_mm": 0.0577272257717258
+          },
+          "step_to_mesh": {
+            "samples": 905,
+            "rms_mm": 0.006501733726569457,
+            "p95_mm": 0.014440381099777076,
+            "p99_mm": 0.027634583278214074,
+            "max_mm": 0.05339891726297896
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 636,
+          "step_spatial_triangle_witness_count": 387,
+          "bbox_max_difference_mm": 0.01869320556114573,
+          "source_watertight": true,
+          "source_volume_mm3": 25077.330582718674,
+          "volume_relative_difference": 0.002966003712164758,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "cylinder_candidate_rejections": [
+          {
+            "type": "cylindrical_candidate_incompatible",
+            "verification": "specific_support_cylinder_witness_not_design_truth",
+            "region_id": 10,
+            "source_triangles": 27,
+            "fitted_radius_mm": 6.045754010007801,
+            "axis": [
+              0.9999975587524103,
+              0.0019043807927053265,
+              0.001120635095116171
+            ],
+            "axis_point_mm": [
+              72.9865134109707,
+              -0.00840323513429417,
+              -0.0051574687402119075
+            ],
+            "vertex_residual_mm": 0.08649543264008663,
+            "max_source_interior_deviation_mm": 0.263434300173385,
+            "max_source_witness_deviation_mm": 0.263434300173385,
+            "same_axis_minimax_lower_bound_mm": 0.16873834831519474,
+            "area_fraction_over_tolerance": 1.0,
+            "area_fraction_over_twice_tolerance": 0.9752315034150068,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false
+          },
+          {
+            "type": "cylindrical_candidate_incompatible",
+            "verification": "specific_support_cylinder_witness_not_design_truth",
+            "region_id": 19,
+            "source_triangles": 6,
+            "fitted_radius_mm": 2.601096461376497,
+            "axis": [
+              0.9998726533203303,
+              0.0053520818188125775,
+              -0.015034372696170641
+            ],
+            "axis_point_mm": [
+              73.98276083258928,
+              -0.034738608045686695,
+              -15.715926687372152
+            ],
+            "vertex_residual_mm": 0.02042962384255631,
+            "max_source_interior_deviation_mm": 0.6573309377804211,
+            "max_source_witness_deviation_mm": 0.6573309377804211,
+            "same_axis_minimax_lower_bound_mm": 0.3366300170698048,
+            "area_fraction_over_tolerance": 1.0,
+            "area_fraction_over_twice_tolerance": 1.0,
+            "strict_source_tolerance_mm": 0.05,
+            "design_intent_verified": false
+          }
+        ],
+        "degraded_regions": [
+          "FACETED_REFERENCE: region 1: 135 source triangles in 135 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 2: 2 source triangles in 2 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 12: 8 source triangles in 8 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 14: 9 source triangles in 9 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 16: 10 source triangles in 10 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 18: 9 source triangles in 9 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 19: 6 source triangles in 6 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 20: 3 source triangles in 3 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 21: 2 source triangles in 2 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 22: 2 source triangles in 2 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 24: 3 source triangles in 3 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 26: 3 source triangles in 3 planar facets; not analytic recovery",
+          "FACETED_REFERENCE: region 27: 120 source triangles in 120 planar facets; not analytic recovery"
+        ],
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 25071.884237999217
+        }
+      }
+    },
+    "pump_fbx.control": {
+      "grade": "A",
+      "elapsed_sec": 25.271076930999698,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 226,
+        "num_edges": 608,
+        "num_solids": 7,
+        "valid_solids": 7,
+        "num_shells": 7,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 115010.25627839043,
+        "surface_area_mm2": 42430.210114690046,
+        "bbox_mm": [
+          -2.05849825417e-62,
+          -37.0000001,
+          -1.0000297317725994e-07,
+          69.7,
+          61.499999999999,
+          40.0000001
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 157,
+          "GeomAbs_Cylinder": 66,
+          "GeomAbs_Cone": 3
+        },
+        "triangular_planar_faces": 5,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_component_count": 7,
+          "explicit_mixed_reference": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1039,
+            "rms_mm": 0.0012111587659571275,
+            "p95_mm": 0.0028550146857264443,
+            "p99_mm": 0.0049330774832665875,
+            "max_mm": 0.008131420621879193
+          },
+          "step_to_mesh": {
+            "samples": 1260,
+            "rms_mm": 0.0009508169344357548,
+            "p95_mm": 0.0024080616248109703,
+            "p99_mm": 0.00442340706619856,
+            "max_mm": 0.005932542590846345
+          },
+          "native_face_witness_count": 226,
+          "source_spatial_triangle_witness_count": 521,
+          "step_spatial_triangle_witness_count": 516,
+          "bbox_max_difference_mm": 1.0000000310862446e-07,
+          "source_watertight": true,
+          "source_volume_mm3": 114997.80667473645,
+          "volume_relative_difference": 0.0001082594878456371,
+          "source_connected_components": 7
+        },
+        "source_solid_identity": {
+          "matched_components": 7,
+          "components": [
+            {
+              "source_component": 0,
+              "step_solid": 0,
+              "max_sampled_deviation_mm": 0.004992441039591756,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 411,
+              "step_to_mesh_samples": 411,
+              "volume_relative_difference": 0.0003250123338525353
+            },
+            {
+              "source_component": 1,
+              "step_solid": 4,
+              "max_sampled_deviation_mm": 6.82158177312446e-13,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 160,
+              "step_to_mesh_samples": 184,
+              "volume_relative_difference": 5.163828021512349e-16
+            },
+            {
+              "source_component": 2,
+              "step_solid": 3,
+              "max_sampled_deviation_mm": 0.005883961359309687,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 453,
+              "step_to_mesh_samples": 453,
+              "volume_relative_difference": 0.00016623244989222207
+            },
+            {
+              "source_component": 3,
+              "step_solid": 2,
+              "max_sampled_deviation_mm": 0.004907976470823761,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 409,
+              "step_to_mesh_samples": 414,
+              "volume_relative_difference": 4.526975140431498e-05
+            },
+            {
+              "source_component": 4,
+              "step_solid": 1,
+              "max_sampled_deviation_mm": 0.0049284117431136,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 397,
+              "step_to_mesh_samples": 399,
+              "volume_relative_difference": 0.000350650072712572
+            },
+            {
+              "source_component": 5,
+              "step_solid": 6,
+              "max_sampled_deviation_mm": 0.00021062541474463147,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 349,
+              "step_to_mesh_samples": 353,
+              "volume_relative_difference": 1.4260381714496145e-05
+            },
+            {
+              "source_component": 6,
+              "step_solid": 5,
+              "max_sampled_deviation_mm": 0.00021062541474463147,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 349,
+              "step_to_mesh_samples": 353,
+              "volume_relative_difference": 1.4260381704791399e-05
+            }
+          ],
+          "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+        },
+        "fbx_occurrence_audit": {
+          "expected": 7,
+          "actual": 7,
+          "verified": true,
+          "matches": [
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_1",
+                "Geometry_1000_2001_0"
+              ],
+              "bbox_max_error_mm": 1.0000000116860974e-07,
+              "mesh_to_step_max_mm": 0.0048008821224980085,
+              "step_to_mesh_max_mm": 0.004992441039591756,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 70,
+              "num_faces": 70,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 25948.188192481422,
+              "step_volume_mm3": 25939.75471127774,
+              "volume_relative_difference": 0.0003250123338525353,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_5",
+                "Geometry_1004_2005_0"
+              ],
+              "bbox_max_error_mm": 0.004929590621301827,
+              "mesh_to_step_max_mm": 0.004585151219358617,
+              "step_to_mesh_max_mm": 0.0049284117431136,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 3,
+              "num_faces": 3,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 62932.50424748878,
+              "step_volume_mm3": 62954.57153467915,
+              "volume_relative_difference": 0.000350650072712572,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_4",
+                "Geometry_1003_2004_0"
+              ],
+              "bbox_max_error_mm": 1.0000000116860974e-07,
+              "mesh_to_step_max_mm": 0.004427401756349383,
+              "step_to_mesh_max_mm": 0.004907976470823761,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 55,
+              "num_faces": 55,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 12840.002646578616,
+              "step_volume_mm3": 12840.583910306457,
+              "volume_relative_difference": 4.526975140431498e-05,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_3",
+                "Geometry_1002_2003_0"
+              ],
+              "bbox_max_error_mm": 1.0000007222288332e-07,
+              "mesh_to_step_max_mm": 0.00550254667336179,
+              "step_to_mesh_max_mm": 0.005883961359309687,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 54,
+              "num_faces": 54,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 10619.084065781526,
+              "step_volume_mm3": 10617.31882942166,
+              "volume_relative_difference": 0.00016623244989222207,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_2",
+                "Geometry_1001_2002_0"
+              ],
+              "bbox_max_error_mm": 0.0,
+              "mesh_to_step_max_mm": 6.82158177312446e-13,
+              "step_to_mesh_max_mm": 6.82158177312446e-13,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 8,
+              "num_faces": 8,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 2641.9200000000033,
+              "step_volume_mm3": 2641.9200000000046,
+              "volume_relative_difference": 5.163828021512349e-16,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_7",
+                "Geometry_1006_2007_0"
+              ],
+              "bbox_max_error_mm": 1.000000580120286e-07,
+              "mesh_to_step_max_mm": 0.0001696958878432132,
+              "step_to_mesh_max_mm": 0.00021062541474463147,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 18,
+              "num_faces": 18,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 8.053761202427149,
+              "step_volume_mm3": 8.053646352718243,
+              "volume_relative_difference": 1.4260381704791399e-05,
+              "verified": true
+            },
+            {
+              "path": [
+                "VacuumPumpAssembly",
+                "Part_6",
+                "Geometry_1005_2006_0"
+              ],
+              "bbox_max_error_mm": 1.000000580120286e-07,
+              "mesh_to_step_max_mm": 0.00016969588784321259,
+              "step_to_mesh_max_mm": 0.00021062541474463147,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 18,
+              "num_faces": 18,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 8.053761202427149,
+              "step_volume_mm3": 8.053646352718165,
+              "volume_relative_difference": 1.4260381714496145e-05,
+              "verified": true
+            }
+          ],
+          "errors": []
+        },
+        "input_component_count": 7,
+        "requested_filtered_components": 0
+      }
+    },
+    "scanner_assembly.control": {
+      "grade": "B",
+      "elapsed_sec": 92.41571464000026,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 98,
+        "num_edges": 2865,
+        "num_solids": 5,
+        "valid_solids": 5,
+        "num_shells": 5,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 3396.336286550462,
+        "surface_area_mm2": 3861.8977363762983,
+        "bbox_mm": [
+          -0.3068001078200015,
+          -2.440700154169,
+          2.4999999,
+          24.693199257715,
+          17.559299568994,
+          27.999999999997
+        ],
+        "analytic_area_ratio": 0.9984181228814235,
+        "surface_types": {
+          "GeomAbs_Plane": 53,
+          "GeomAbs_Cylinder": 24,
+          "GeomAbs_Sphere": 3,
+          "GeomAbs_Torus": 13,
+          "GeomAbs_Cone": 4,
+          "GeomAbs_SurfaceOfRevolution": 1
+        },
+        "triangular_planar_faces": 3,
+        "quality_grade": "B",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_component_count": 5,
+          "explicit_mixed_reference": false
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1030,
+            "rms_mm": 0.0015242815093021837,
+            "p95_mm": 0.0032068795705432773,
+            "p99_mm": 0.006098227947002713,
+            "max_mm": 0.010177152650220681
+          },
+          "step_to_mesh": {
+            "samples": 1126,
+            "rms_mm": 0.0019611224508961026,
+            "p95_mm": 0.004648871166160726,
+            "p99_mm": 0.007613461778690104,
+            "max_mm": 0.010255264667077277
+          },
+          "native_face_witness_count": 98,
+          "source_spatial_triangle_witness_count": 513,
+          "step_spatial_triangle_witness_count": 511,
+          "bbox_max_difference_mm": 1.0000029870838034e-07,
+          "source_watertight": true,
+          "source_volume_mm3": 3395.5561792344038,
+          "volume_relative_difference": 0.0002297436045466883,
+          "source_connected_components": 5
+        },
+        "source_solid_identity": {
+          "matched_components": 5,
+          "components": [
+            {
+              "source_component": 0,
+              "step_solid": 1,
+              "max_sampled_deviation_mm": 0.0009996766605883196,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 362,
+              "step_to_mesh_samples": 357,
+              "volume_relative_difference": 6.42633261237664e-05
+            },
+            {
+              "source_component": 1,
+              "step_solid": 0,
+              "max_sampled_deviation_mm": 0.0052733807498326546,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 402,
+              "step_to_mesh_samples": 400,
+              "volume_relative_difference": 0.0003546437738549118
+            },
+            {
+              "source_component": 2,
+              "step_solid": 3,
+              "max_sampled_deviation_mm": 0.0012442171108929365,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 399,
+              "step_to_mesh_samples": 396,
+              "volume_relative_difference": 0.00026361762389132245
+            },
+            {
+              "source_component": 3,
+              "step_solid": 2,
+              "max_sampled_deviation_mm": 0.003358269201143628,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 452,
+              "step_to_mesh_samples": 452,
+              "volume_relative_difference": 0.0009599302612845615
+            },
+            {
+              "source_component": 4,
+              "step_solid": 4,
+              "max_sampled_deviation_mm": 0.0006339756622331719,
+              "tessellation_deflection_mm": 0.005,
+              "mesh_to_step_samples": 436,
+              "step_to_mesh_samples": 435,
+              "volume_relative_difference": 0.00026361762416901325
+            }
+          ],
+          "method": "unique source bounds, signed volume, per-body bidirectional sampled geometry"
+        },
+        "stl_component_audit": {
+          "expected": 5,
+          "actual": 5,
+          "verified": true,
+          "matches": [
+            {
+              "path": [
+                "Component_0002",
+                "Geometry_1_1_0"
+              ],
+              "bbox_max_error_mm": 0.00021858869047619578,
+              "mesh_to_step_max_mm": 0.0052733807498326546,
+              "step_to_mesh_max_mm": 0.003931913606989377,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 31,
+              "num_faces": 31,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 1635.9973280812137,
+              "step_volume_mm3": 1636.577524347661,
+              "volume_relative_difference": 0.0003546437738549118,
+              "verified": true
+            },
+            {
+              "path": [
+                "Component_0001",
+                "Geometry_0_0_0"
+              ],
+              "bbox_max_error_mm": 1.0000029870838034e-07,
+              "mesh_to_step_max_mm": 0.0009996766605883196,
+              "step_to_mesh_max_mm": 0.0008879116504232343,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 17,
+              "num_faces": 17,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 1494.3692801998943,
+              "step_volume_mm3": 1494.4653133402971,
+              "volume_relative_difference": 6.42633261237664e-05,
+              "verified": true
+            },
+            {
+              "path": [
+                "Component_0004",
+                "Geometry_3_3_0"
+              ],
+              "bbox_max_error_mm": 0.0002440355159816221,
+              "mesh_to_step_max_mm": 0.003358269201143628,
+              "step_to_mesh_max_mm": 0.0030937354087212264,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 38,
+              "num_faces": 38,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 48.78450107263282,
+              "step_volume_mm3": 48.83133079149411,
+              "volume_relative_difference": 0.0009599302612845615,
+              "verified": true
+            },
+            {
+              "path": [
+                "Component_0003",
+                "Geometry_2_2_0"
+              ],
+              "bbox_max_error_mm": 0.0005932356020821317,
+              "mesh_to_step_max_mm": 0.0012442171108929365,
+              "step_to_mesh_max_mm": 0.0011353787368680644,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 7,
+              "num_faces": 7,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 179.80877717884383,
+              "step_volume_mm3": 179.85617794143852,
+              "volume_relative_difference": 0.00026361762389132245,
+              "verified": true
+            },
+            {
+              "path": [
+                "Component_0005",
+                "Geometry_4_4_0"
+              ],
+              "bbox_max_error_mm": 0.00029736706700767,
+              "mesh_to_step_max_mm": 0.0006339756622331719,
+              "step_to_mesh_max_mm": 0.0005308148200393388,
+              "tessellation_deflection_mm": 0.005,
+              "native_face_witness_count": 5,
+              "num_faces": 5,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "free_edges": 0,
+              "invalid_faces": 0,
+              "source_is_volume": true,
+              "source_volume_mm3": 36.596292701835544,
+              "step_volume_mm3": 36.605940129570996,
+              "volume_relative_difference": 0.00026361762416901325,
+              "verified": true
+            }
+          ],
+          "errors": []
+        },
+        "input_component_count": 5,
+        "requested_filtered_components": 0
+      }
+    },
+    "pvc_tee32.control": {
+      "grade": "A",
+      "elapsed_sec": 4.821161326000038,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 32,
+        "num_edges": 285,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 26888.672902363345,
+        "surface_area_mm2": 25298.495488702036,
+        "bbox_mm": [
+          -38.0,
+          -18.999999960593264,
+          -18.999999957403936,
+          43.999999999997,
+          18.999999960715805,
+          47.999999999997
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 16,
+          "GeomAbs_Cylinder": 16
+        },
+        "triangular_planar_faces": 4,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 6768,
+          "result_faces": 6768,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1082,
+            "rms_mm": 0.0015812509659893876,
+            "p95_mm": 0.003933337674986015,
+            "p99_mm": 0.004973335347328801,
+            "max_mm": 0.004995716344911448
+          },
+          "step_to_mesh": {
+            "samples": 1111,
+            "rms_mm": 0.0014648899868150015,
+            "p95_mm": 0.0037284410191728546,
+            "p99_mm": 0.004995101398306409,
+            "max_mm": 0.004995864351763234
+          },
+          "native_face_witness_count": 32,
+          "source_spatial_triangle_witness_count": 564,
+          "step_spatial_triangle_witness_count": 562,
+          "bbox_max_difference_mm": 0.0012492740702967353,
+          "source_watertight": true,
+          "source_volume_mm3": 26885.31665541092,
+          "volume_relative_difference": 0.00012483568616441745,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 26887.76280271515
+        }
+      }
+    },
+    "bellows407k.control": {
+      "grade": "A",
+      "elapsed_sec": 12.159997027999452,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 35,
+        "num_edges": 68,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 11.42980011540983,
+        "surface_area_mm2": 261.4527901518883,
+        "bbox_mm": [
+          -1.995000001116,
+          -1.9959999997051145,
+          -3.20799946785,
+          1.995000001116,
+          1.9940000025270708,
+          -4.999999987376e-07
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 2,
+          "GeomAbs_Cone": 32,
+          "GeomAbs_Cylinder": 1
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 407440,
+          "result_faces": 407440,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1286,
+            "rms_mm": 0.00042970083951708127,
+            "p95_mm": 0.0009275445795617741,
+            "p99_mm": 0.0012971543721106945,
+            "max_mm": 0.0020088359035725922
+          },
+          "step_to_mesh": {
+            "samples": 1235,
+            "rms_mm": 0.0004476401554240879,
+            "p95_mm": 0.0009002999015023566,
+            "p99_mm": 0.0011632454397490126,
+            "max_mm": 0.0013080361604686113
+          },
+          "native_face_witness_count": 35,
+          "source_spatial_triangle_witness_count": 768,
+          "step_spatial_triangle_witness_count": 684,
+          "bbox_max_difference_mm": 5.179329853888248e-08,
+          "source_watertight": true,
+          "source_volume_mm3": 11.429283154888799,
+          "volume_relative_difference": 4.5231228767813796e-05,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "source_ring_meridian": {
+          "source_rings": 355,
+          "profile_edges": 35,
+          "ring_residual_mm": 8.15724030545122e-08,
+          "source_triangle_count": 407440,
+          "axis_anchor": "independently_fitted_source_cylinder_or_cone",
+          "pre_export_source_check": {
+            "bbox_max_error_mm": 5.17937861488349e-08,
+            "mesh_to_step_max_mm": 0.0008928531064718026,
+            "step_to_mesh_max_mm": 0.0005777251889221556,
+            "tessellation_deflection_mm": 0.005,
+            "native_face_witness_count": 35,
+            "num_faces": 35,
+            "num_solids": 1,
+            "valid_solids": 1,
+            "free_edges": 0,
+            "invalid_faces": 0,
+            "source_is_volume": true,
+            "source_volume_mm3": 11.429283154888799,
+            "step_volume_mm3": 11.429800115396835,
+            "volume_relative_difference": 4.52312276309052e-05,
+            "verified": true
+          }
+        },
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 11.429800115396835
+        }
+      }
+    }
+  },
+  "unconverted_source": {
+    "name": "HVAC transition",
+    "source_triangles": 670830,
+    "note": "Prepared, not counted as conversion result. Source has 3 solids; explicit separate meshes pending."
+  }
+}

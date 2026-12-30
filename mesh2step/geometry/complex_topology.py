@@ -1569,6 +1569,16 @@ def split_compound_curved_regions(
                     out_fits[id(sr)]=sf
                 any_split=True
                 continue
+        if (not profile_only and fit.ptype in (PrimitiveType.SPHERE,PrimitiveType.TORUS,PrimitiveType.CYLINDER,
+                PrimitiveType.CONE,PrimitiveType.FREEFORM) and fit.max_error>cfg.rms_threshold_mm
+                and 300<=len(reg.face_indices)<=3000):
+            from .revolution_profile import split_exact_linear_profile
+            exact=split_exact_linear_profile(mesh,reg,fits,cfg)
+            if exact is not None:
+                for sr,sf in exact:
+                    out_regions.append(sr);out_fits[id(sr)]=sf
+                any_split=True
+                continue
         if len(reg.face_indices)>max(1000,int(cfg.max_speculative_region_faces)):
             out_regions.append(reg);out_fits[id(reg)]=fit
             continue

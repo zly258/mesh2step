@@ -29,6 +29,22 @@ def _region(mesh, fids):
     return FaceRegion(-1, fids, float(areas.sum()), n, extract_boundary_loops(mesh, fids))
 
 
+def _coaxial_boundary_axis(mesh,region,tol):
+    from .measured_meridian import measured_ring
+    if len(region.boundary_loops)!=2:return None
+    rings=[]
+    for loop in region.boundary_loops:
+        points=mesh.vertices[loop]
+        if len(points)<24:return None
+        _,_,vt=np.linalg.svd(points-points.mean(axis=0),full_matrices=False)
+        ring=measured_ring(points,vt[-1],tol)
+        if ring is None:return None
+        rings.append(ring)
+    p,a,_=rings[0];o,b,_=rings[1]
+    if abs(a@b)<1-1e-9 or np.linalg.norm(np.cross(o-p,a))>tol:return None
+    return a,(p+o)*.5
+
+
 def _axis_candidates(mesh, region, fits, cfg):
     fids = region.face_indices
     ctr, normals, areas = mesh.face_centroids[fids], mesh.face_normals[fids], mesh.face_areas[fids]
@@ -65,6 +81,18 @@ def _axis_candidates(mesh, region, fits, cfg):
         if not 6<=compact_count<=600:
             continue
         ranked.append((compact_count,support,f.max_error,axis,origin))
+    boundary=_coaxial_boundary_axis(mesh,region,min(tol*.25,5e-5)) if len(fids)>=3000 else None
+    if boundary is not None:
+        a,origin=boundary
+        q,_=_profile(source_vertices,a,origin)
+        count=len(np.unique(np.round(q/quant).astype(np.int64),axis=0))
+        if 6<=count<=600:
+            _,radial=_profile(ctr,a,origin)
+            tangential=np.cross(a,radial)
+            tangential/=np.maximum(np.linalg.norm(tangential,axis=1)[:,None],1e-12)
+            err=np.abs(np.einsum("ij,ij->i",tangential,normals))
+            support=float(areas[err<.05].sum()/max(region.area,1e-12))
+            if support>=.96:ranked.append((count,support,0.,a,origin))
     ranked.sort(key=lambda a: (a[0], a[2], -a[1]))
     distinct = []
     for _, _, _, a, o in ranked:
@@ -74,6 +102,23 @@ def _axis_candidates(mesh, region, fits, cfg):
         if len(distinct) == 2:
             break
     return distinct
+
+
+def _compact_measured_rings(q,tol):
+    """Group repeated meridian samples without rounding-boundary splits."""
+    q=np.asarray(q,float)
+    def parts(values,ids):
+        order=ids[np.argsort(values[ids],kind="stable")]
+        return np.split(order,np.flatnonzero(np.diff(values[order])>tol)+1)
+    ids=np.arange(len(q));labels=np.empty(len(q),np.int64);profile=[]
+    for z in parts(q[:,0],ids):
+        for r in parts(q[:,1],z):
+            if len(profile)>=600 or len(r)<8:return None
+            centre=q[r].mean(axis=0)
+            if np.linalg.norm(q[r]-centre,axis=1).max()>tol:return None
+            labels[r]=len(profile);profile.append(centre)
+    if len(profile)<6:return None
+    return np.asarray(profile),labels
 
 
 def _hypotheses(uv, diag, tol):
@@ -241,11 +286,18 @@ def split_revolution_profile(mesh, region, fits, cfg):
     if not len(edges):
         return None
     tol=max(.0001,min(.0004,cfg.rms_threshold_mm*.004))
+    boundary=_coaxial_boundary_axis(mesh,region,min(tol*.25,5e-5)) if len(fids)>=10000 else None
     for axis,origin in _axis_candidates(mesh,region,fits,cfg):
         q,_=_profile(mesh.vertices[vertex_ids],axis,origin)
         quant=max(tol/40,1e-6)
-        uv,inv=np.unique(np.round(q/quant).astype(np.int64),axis=0,return_inverse=True)
-        uv=uv*quant
+        witnessed=(boundary is not None and abs(float(axis@boundary[0]))>1-1e-9
+                   and np.linalg.norm(np.cross(origin-boundary[1],axis))<=tol*.25)
+        grouped=_compact_measured_rings(q,max(tol*.10,2e-6)) if witnessed else None
+        if grouped is None:
+            uv,inv=np.unique(np.round(q/quant).astype(np.int64),axis=0,return_inverse=True)
+            uv=uv*quant
+        else:
+            uv,inv=grouped
         if not 6<=len(uv)<=600:
             continue
         ids=inv[compact]
@@ -263,6 +315,7 @@ def split_revolution_profile(mesh, region, fits, cfg):
         pn=np.column_stack((fn@axis,np.einsum("ij,ij->i",fn,rn)))
         pn/=np.maximum(np.linalg.norm(pn,axis=1)[:,None],1e-12)
         candidates=[]
+        seen_support=set()
         for kind,models in (("line",lines),("circle",circles)):
             for h in models:
                 if kind=="line":
@@ -277,6 +330,9 @@ def split_revolution_profile(mesh, region, fits, cfg):
                     continue
                 # Restrict exact source-normal evaluation to triangles whose
                 # all three measured profile vertices already meet the fit.
+                if grouped is not None:
+                    key=(kind,support.tobytes())
+                    if key in seen_support:continue
                 pos=np.flatnonzero(support[ids].all(axis=1))
                 if len(pos)<6:continue
                 if kind=="line":
@@ -286,11 +342,22 @@ def split_revolution_profile(mesh, region, fits, cfg):
                     nd=v/np.maximum(np.linalg.norm(v,axis=1)[:,None],1e-12)
                     good=abs(np.einsum("ij,ij->i",pn[pos],nd))>.992
                     good &= _shallow_arc_source_mask(profile_centroids[pos],h,profile_span,tol)
+                if grouped is not None:
+                    # Dense measured ring geometry is more reliable than
+                    # individual normals of very skinny fan triangles.
+                    # Use complete source-vertex assignment, not a subset
+                    # with selected triangles missing. The constrained fit
+                    # checks weighted normals and the actual native patch
+                    # and final STEP undergo independent source QA.
+                    good=np.ones(len(pos),dtype=bool)
+                    if kind=="circle":
+                        good &= _shallow_arc_source_mask(profile_centroids[pos],h,profile_span,tol)
                 mask=np.zeros(len(fids),dtype=bool)
                 mask[pos[good]]=True
                 weight=float(areas[mask].sum())
                 if weight>=max(.003,region.area*.00005) and np.count_nonzero(mask)>=6:
                     candidates.append((weight,kind,h,mask))
+                    if grouped is not None:seen_support.add(key)
         remaining=np.ones(len(fids),dtype=bool)
         result=[]; profile_area=0.
         for _,kind,h,mask in sorted(candidates,key=lambda x:-x[0]):
@@ -327,7 +394,7 @@ def split_revolution_profile(mesh, region, fits, cfg):
                 return parts
             return None
 
-        if result and len(result)<=24 and profile_area>=.20*region.area:
+        if result and len(result)<=24 and profile_area>=(.02 if grouped is not None else .20)*region.area:
             finished=complete_partition(result,remaining)
             if finished is not None:
                 return finished
@@ -349,4 +416,62 @@ def split_revolution_profile(mesh, region, fits, cfg):
                     finished=complete_partition(parts,rest)
                     if finished is not None:
                         return finished
+    return None
+
+
+def split_exact_linear_profile(mesh,region,fits,cfg):
+    """Recover exact coaxial cylindrical/conical parts from a partial trim.
+
+    This narrow route permits irregularly sampled (not full-ring) profiles,
+    using an independently fitted source axis and exact vertex support.
+    No circular arc is inferred. Each connected part must pass exact
+    constrained fit, observed normals and complete triangle assignment.
+    """
+    fids=np.asarray(region.face_indices,dtype=np.int64)
+    if cfg.safe_mode or cfg.enable_denoising or not 300<=len(fids)<=3000:return None
+    if fits[region.region_id].max_error<=cfg.rms_threshold_mm:return None
+    tol=max(.0001,min(.0004,cfg.rms_threshold_mm*.004))
+    vi=np.unique(mesh.faces[fids]);vertices=mesh.vertices[vi];compact=np.searchsorted(vi,mesh.faces[fids])
+    lookup=np.full(len(mesh.faces),-1,dtype=np.int64);lookup[fids]=np.arange(len(fids))
+    edges=lookup[mesh.face_adjacency];edges=edges[(edges>=0).all(axis=1)]
+    if not len(edges):return None
+    areas=mesh.face_areas[fids]
+    for axis,origin in _axis_candidates(mesh,region,fits,cfg):
+        q,_=_profile(vertices,axis,origin)
+        quant=max(tol/40,1e-6)
+        uv,inv=np.unique(np.round(q/quant).astype(np.int64),axis=0,return_inverse=True);uv=uv*quant
+        if not 6<=len(uv)<=300:continue
+        ids=inv[compact]
+        lines,_=_hypotheses(uv,mesh.bbox_diag,tol)
+        candidates=[];seen=set()
+        for h in lines:
+            support=np.abs(uv@h[:2]-h[2])<tol
+            if np.count_nonzero(support)<2:continue
+            key=support.tobytes()
+            if key in seen:continue
+            seen.add(key)
+            mask=support[ids].all(axis=1)
+            if mask.sum()<12 or areas[mask].sum()<.003:continue
+            candidates.append((float(areas[mask].sum()),h,mask))
+        rem=np.ones(len(fids),bool);parts=[]
+        for _,h,mask in sorted(candidates,key=lambda c:-c[0]):
+            for ff in _connected(mask&rem,edges):
+                if len(ff)<12:continue
+                fit=_constrained_fit(mesh,fids[ff],axis,origin,"line",h,tol)
+                if fit is None or fit.ptype not in (PrimitiveType.CYLINDER,PrimitiveType.CONE) or fit.max_error>tol:continue
+                # Independently test actual triangle interiors against
+                # the fitted analytic line, not only measured vertices.
+                p=fit.params;tri=mesh.vertices[mesh.faces[fids[ff]]]
+                samples=np.vstack((tri.mean(1),.5*(tri[:,0]+tri[:,1]),.5*(tri[:,1]+tri[:,2]),.5*(tri[:,2]+tri[:,0])))
+                uv2,_=_profile(samples,p["axis"],p["origin"])
+                if fit.ptype==PrimitiveType.CYLINDER:
+                    errors=np.abs(uv2[:,1]-p["radius"])
+                else:
+                    alpha=p["half_angle"];errors=np.abs((uv2[:,1]-p["ref_radius"]-uv2[:,0]*np.tan(alpha))*np.cos(alpha))
+                if np.max(errors)>2*cfg.rms_threshold_mm or np.percentile(errors,95)>cfg.rms_threshold_mm:continue
+                parts.append((_region(mesh,fids[ff]),fit));rem[ff]=False
+            if not rem.any():break
+            if len(parts)>12:break
+        if not rem.any() and 2<=len(parts)<=12 and any(f.ptype==PrimitiveType.CONE for _,f in parts):
+            if np.array_equal(np.sort(np.concatenate([r.face_indices for r,_ in parts])),np.sort(fids)):return parts
     return None

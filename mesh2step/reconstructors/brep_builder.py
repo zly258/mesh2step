@@ -332,8 +332,12 @@ def _build_solid_from_regions(
     def _faceted_reference(reg: FaceRegion, max_tris: int):
         faceted_region_ids.add(reg.region_id)
         count = len(reg.face_indices)
-        out = _build_faceted_brep_faces(reg, mesh, mesh.vertices, max_tris=max_tris,
-                                       max_sampled_deviation_mm=max(.05,2*cfg.rms_threshold_mm))
+        try:
+            out = _build_faceted_brep_faces(reg, mesh, mesh.vertices, max_tris=max_tris,
+                                           max_sampled_deviation_mm=max(.05,2*cfg.rms_threshold_mm))
+        except ReferenceBudgetExceeded as exc:
+            raise ReferenceBudgetExceeded(
+                f"Region {reg.region_id} ({fits[reg.region_id].ptype.value}, {count} source triangles): {exc}") from exc
         represented=getattr(out,"represented_triangles",len(out))
         if represented < count and count > max_tris:
             warnings.append(f"FACETED_REDUCED: region {reg.region_id}: source {count} triangles, budget {max_tris}, represented {represented} triangles in {len(out)} planar faces; reference only")

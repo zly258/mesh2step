@@ -136,6 +136,7 @@ def recover_measured_meridian_fragments(mesh,regions,fits,cfg):
         # noncircular meridian in one region rather than create neighbouring
         # misclassified fragments. It still requires the same two measured
         # full-circle ends, exact source ring coverage and native patch gate.
+        if len(group)==1 and f.params.get("source_dense_measured_profile"):continue
         ff=np.sort(np.concatenate([rm[i].face_indices for i in group]));reg=_region(mesh,ff)
         if len(reg.boundary_loops)!=2:continue
         ends=[]

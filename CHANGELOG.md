@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover dense tangent interfaces from independently measured complete circular boundaries and repeated meridian rings; preserve precise source partitions during regularization. Split a bounded cylinder–torus–cylinder bend only at complete measured tangent rings. Recover partial coaxial cylindrical/conical regions under exact source geometry and complete coverage gates. Real dense PVC elbow and stamped DN15 flange move from reference-budget failure to grade A; a real piston rod moves from exact faceted C reference to A.
+
 - Rebuild complete measured annular meridian profiles as source-verified native revolutions, including dense 407,440-triangle bellows (35 faces, closed A). Recover measured circular intersections in medium-density meshes (real PVC tee C to A). Preserve uniquely matched unmeshed native analytic trims after precision sewing, without deleting conflicting faces or falsely promoting open references.
 
 - Preserve strictly positive source sliver triangles when deleting them would open an originally closed component; retain normal cleanup for open inputs and true degenerates. Real CAD-derived NIST two-object screwdriver FBX improves from C to A without filling holes or changing source placement.

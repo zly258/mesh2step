@@ -1043,3 +1043,41 @@ All other measured references and prior failed cases remain in the machine-reada
 失败诊断：407,440 三角面的首次候选因原先过低的源环数量上限退出，最终产生 F 诊断输出（不作为可用模型展示）；调整有限环数上限至 512、保持全部源环覆盖和独立实体核验而非放宽误差。连杆更宽松的缝合导致一个原生圆柱修剪面不可三角化，拒绝；恢复唯一匹配原生面且独立回读后才保留 C 参考，仍需进一步闭合。
 
 最终候选真实回归：NIST scanner 116,742 三角面装配仍为 B，98 原生面、5/5 有效闭合实体、零自由边与无效面，采样最大偏差保持 0.010255 mm。
+
+## Phase 7: exact dense tangent interfaces and measured partial coaxial surfaces / 第七阶段
+
+**真实失败修复：** 从独立源端圆环恢复相切圆柱、圆锥、环面，以及精确圆柱–圆环–圆柱弯头。稠密网格相邻相切曲面不再错误合并；严格完整分区和独立 STEP 回读仍为验收门槛。源模型为 FreeCAD Library 社区公开 CAD 的公制 STL 或逐件 FBX 派生输入，原 CAD 不参与网格求解，仅作事后对比。所有 F/C 明确保留。
+
+[实测数据、来源、许可、部件身份、事后 CAD 对照及最终候选回归](validation/phase_0066_results.json)
+
+| Source / 数据 | Triangles | CAD faces | Solids | Free edges | Grade | Max sampled mm | Seconds | Evidence |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| [PVC 90° 弯头 / elbow initial](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%2090d%20Elbow%2032mm.step) | 90,390 | — | — | — | F | — | 54.52 | [source only](validation/images/phase7_pvc_elbow_before.jpg) |
+| [PVC 90° 弯头 / elbow recovered](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/PVC%2090d%20Elbow%2032mm.step) | 90,390 | 22 | 1 | 0 | A | 0.016516 | 6.95 | [actual comparison](validation/images/phase7_pvc_elbow.jpg) |
+| [DN15 冲压法兰 / stamped flange initial](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/DN15_Stamped_Flange.step) | 73,766 | — | — | — | F | — | — | [source only](validation/images/phase7_dn15_flange_before.jpg) |
+| [DN15 冲压法兰 / stamped flange recovered](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/DN15_Stamped_Flange.step) | 73,766 | 19 | 1 | 0 | A | 0.045479 | 10.35 | [actual comparison](validation/images/phase7_dn15_flange.jpg) |
+| [减速电机 / gearmotor flattened STL](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electrical%20Parts/Motors/DC%20motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step) | 11,974 | 199 | 3 | 0 | C | 0.007553 | 9.11 | [actual comparison](validation/images/phase7_gearmotor_flat.jpg) |
+| [减速电机 / gearmotor six-body FBX](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electrical%20Parts/Motors/DC%20motor/Yellow_gearmotor/L_shape/Yellow_gearmotor_L.step) | 11,974 | 122 | 6 | 0 | A | 0.004980 | 59.93 | [actual comparison](validation/images/phase7_gearmotor_fbx.jpg) |
+| [气缸 / pneumatic cylinder flattened STL](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 13,786 | 397 | 0 | 3,490 | F | 2.174195 | 13.01 | [source only](validation/images/phase7_pneumatic_flat.jpg) |
+| [气缸 / four-body FBX baseline](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 13,786 | 12,878 | 4 | 0 | C | 0.004762 | 170.11 | [actual comparison](validation/images/phase7_pneumatic_fbx_before.jpg) |
+| [活塞杆 / piston rod initial](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 2,802 | 2,802 | 1 | 0 | C | 0.000000 | 13.34 | [actual comparison](validation/images/phase7_pneumatic_rod_before.jpg) |
+| [活塞杆 / piston rod recovered](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 2,802 | 17 | 1 | 0 | A | 0.008834 | 1.87 | [actual comparison](validation/images/phase7_pneumatic_rod.jpg) |
+| [500L 水箱 / tank reference](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Pipes%20and%20tubes/Water%20tank%20500L%20flat.step) | 37,356 | 713 | 0 | 12,171 | C | 0.082832 | 31.54 | [actual comparison](validation/images/phase7_tank500l_reference.jpg) |
+| [MGN15 直线滑轨 / linear slide](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Mechanical%20Parts/Bearings/linear_bearings/LinearSlide-MGN15x-Block.step) | 33,804 | 126 | 0 | 566 | F | 0.307641 | 8.83 | [source only](validation/images/phase7_linear_slide.jpg) |
+| [气缸 / four-body FBX final](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP) | 13,786 | 10,093 | 4 | 0 | C | 0.008765 | 144.05 | [actual comparison](validation/images/phase7_pneumatic_fbx_after.jpg) |
+
+**来源归属 / Source attribution:** FreeCAD Library 社区资产 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)；PVC 弯头 — [Javier Castellanos](https://github.com/FreeCAD/FreeCAD-library/commit/13d7ff5be0d68af9acbdd6ab93b6c0ab223f6bb6)；DN15 冲压法兰 — [Tarzanete](https://github.com/FreeCAD/FreeCAD-library/commit/4e7648b4dc613df58a0a437cc8255fa7b6d2884a)；减速电机 — [Charles Fox](https://github.com/FreeCAD/FreeCAD-library/commit/6ca91d1dc7aeedc40d40b4d37e65163b332941db) 上传的 OpenScout 社区零件，原作者未另标识；其他贡献记录见结构化 JSON。公开社区模型非厂商认证尺寸。所有图均为实测原始源网格与实际 STEP 回读。
+
+**重要区分：** 扁平减速电机 STL 仅还原 3/6 个原始零件；同一真实来源逐件派生 FBX 保留 6/6，验证了显式对象分组优于粘连扁平源。气缸逐件 FBX 保留 4/4 原始对象，整体从 12,878 面降至 10,093 面，活塞杆恢复原生曲面，但两个对象仍完全面片兜底，C 不计成功；单独活塞杆在修复后由 C 2,802 面片转为 A 17 原生面。水箱、直线滑轨仍未闭合，未伪称成功。未完成的 HVAC 样本不计转换成功率。
+
+事后比对原 CAD：PVC 弯头原 22 面与重建 22 面，最大采样差 0.00346 mm、体积相对差约 2.91e-8；法兰原 19 面与重建 19 面，最大 0.00979 mm、体积相对差约 5.05e-8；活塞杆原 22 面与重建 17 面，最大 0.00323 mm。事后原 CAD 证据不替代源网格验收。
+
+![PVC 90° 弯头 / elbow recovered, source and actual STEP](validation/images/phase7_pvc_elbow.jpg)
+
+![DN15 冲压法兰 / stamped flange recovered, source and actual STEP](validation/images/phase7_dn15_flange.jpg)
+
+![减速电机 / gearmotor six-body FBX, source and actual STEP](validation/images/phase7_gearmotor_fbx.jpg)
+
+![活塞杆 / piston rod recovered, source and actual STEP](validation/images/phase7_pneumatic_rod.jpg)
+
+![气缸 / four-body FBX final, source and actual STEP](validation/images/phase7_pneumatic_fbx_after.jpg)

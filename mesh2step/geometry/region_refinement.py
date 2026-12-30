@@ -12,6 +12,7 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
     from .fitting import merge_coplanar_regions
     regions, fits = _recover_toroidal_fragments(mesh, regions, fits, cfg)
     if cfg.enable_compound_split:
+        regions, fits = _recover_dense_measured_ring_profiles(mesh, regions, fits, cfg)
         from .complex_topology import split_compound_curved_regions
         if len(regions)<=220:
             regions, fits, _ = split_compound_curved_regions(mesh, regions, fits, cfg)
@@ -49,6 +50,57 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
     rag = {r.region_id: set(r.neighbor_ids) for r in regions}
     return regions, fits, rag, labels
 
+
+
+def _recover_dense_measured_ring_profiles(mesh,regions,fits,cfg):
+    """Exact dense tangential interfaces before generic compound splitting.
+
+    Require two complete, independently fitted coaxial boundary circles.
+    Every original triangle must be assigned to a validated analytic patch.
+    This also catches dense thin fillets which carry few percent of area.
+    """
+    from dataclasses import replace
+    from ..core.types import PrimitiveType
+    from .measured_meridian import measured_ring
+    from .revolution_profile import split_revolution_profile
+    from .measured_bend import split_measured_bend
+    if cfg.safe_mode or cfg.enable_denoising or len(mesh.faces)<10000:return regions,fits
+    parts=[];changed=False
+    for r in regions:
+        f=fits[r.region_id]
+        if (f.ptype not in (PrimitiveType.CYLINDER,PrimitiveType.CONE,PrimitiveType.TORUS,PrimitiveType.SPHERE,PrimitiveType.FREEFORM)
+                or not 10000<=len(r.face_indices)<=50000
+                or f.max_error<=.001 or len(r.boundary_loops)!=2):
+            parts.append((r,f));continue
+        rings=[]
+        for loop in r.boundary_loops:
+            points=mesh.vertices[loop]
+            if len(points)<24:continue
+            _,_,vt=np.linalg.svd(points-points.mean(axis=0),full_matrices=False)
+            ring=measured_ring(points,vt[-1],5e-5)
+            if ring is not None:rings.append(ring)
+        if len(rings)!=2:
+            parts.append((r,f));continue
+        a,ax,_=rings[0];b,bx,_=rings[1]
+        if abs(float(ax@bx))>=1-1e-9 and np.linalg.norm(np.cross(a-b,ax))<=5e-5:
+            split=split_revolution_profile(mesh,r,fits,cfg)
+        else:
+            split=split_measured_bend(mesh,r,cfg)
+        if not split:
+            parts.append((r,f));continue
+        if not np.array_equal(np.sort(np.concatenate([g.face_indices for g,_ in split])),np.sort(r.face_indices)):
+            parts.append((r,f));continue
+        changed=True
+        parts.extend((g,replace(nf,params=dict(nf.params,source_dense_measured_profile=True))) for g,nf in split)
+    if not changed:return regions,fits
+    labels=np.full(len(mesh.faces),-1,dtype=np.int64);out=[];out_fits={}
+    for i,(r,f) in enumerate(parts):
+        rr=replace(r,region_id=i,neighbor_ids=set())
+        labels[rr.face_indices]=i;out.append(rr);out_fits[i]=replace(f,region_id=i)
+    adj=labels[mesh.face_adjacency]
+    for a,b in np.unique(np.sort(adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)],axis=1),axis=0):
+        out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
+    return out,out_fits
 
 
 def _split_source_plane_outliers(mesh, regions, fits, cfg):

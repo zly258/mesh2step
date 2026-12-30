@@ -164,7 +164,7 @@ def regularize_primitives(
     max_reg_rms = max(cfg.rms_threshold_mm * 5.0, 0.35)
     for reg in regions:
         fit = fits[reg.region_id]
-        if fit.rms_error > max_reg_rms or fit.params.get("source_end_ring_supported"):
+        if fit.rms_error > max_reg_rms or (fit.params.get("source_end_ring_supported") or fit.params.get("source_dense_measured_profile")):
             continue
         if fit.ptype == PrimitiveType.PLANE:
             dir_entries.append((reg.region_id, fit.params["normal"].copy(), reg.area))
@@ -259,7 +259,8 @@ def regularize_primitives(
         r.region_id
         for r in regions
         if fits[r.region_id].ptype in (PrimitiveType.CYLINDER, PrimitiveType.CONE)
-        and not fits[r.region_id].params.get("source_end_ring_supported")
+        and not (fits[r.region_id].params.get("source_end_ring_supported") or
+                 fits[r.region_id].params.get("source_dense_measured_profile"))
     ]
     visited_axial: set[int] = set()
     for i, r1 in enumerate(axial_ids):

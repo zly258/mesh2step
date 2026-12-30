@@ -50,6 +50,8 @@ Additional real public-CAD benchmarks: NIST spectrometer rear plate, 9,204 trian
 
 New real-model benchmarks: a dense NIST bellows CAD-derived STL (407,440 triangles) reconstructs to 35 native CAD faces, one closed solid, zero free edges and 0.00201 mm maximum sampled deviation (A). A FreeCAD Library PVC tee now yields a closed 32-face solid (A); a CAD-derived FBX of the community miniature vacuum pump retains all seven independent source parts and 226 native faces (A).
 
+Recovered real failed cases: a PVC 90-degree elbow (90,390 triangles → 22 native faces), a stamped DN15 flange (73,766 → 19), and a pneumatic piston rod (2,802 → 17) are independently verified grade-A closed solids with zero free edges and invalid faces. The complete pneumatic assembly remains grade C because two source bodies still require faceted references.
+
 [Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
 
 
