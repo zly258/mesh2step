@@ -42,6 +42,13 @@ Five selected synthetic engineering cases preserve the original solid count and 
 
 [Complex-case results, downloads and reproduction](./docs/showcase/complex/README.md) · [48-model benchmark methodology](./docs/MODEL_TESTING.md)
 
+**Real engineering validation:** a CAD-derived STL of the NIST scanner assembly was reconstructed from 116,742 source triangles into 98 native CAD faces, with all five original components retained as valid closed solids and zero free edges. Independent STEP readback measured a maximum bidirectional sampled deviation of 0.01026 mm (grade B). Each source occurrence is verified in its original position; reference-only faceted outputs and failures are reported separately.
+
+<p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST real scanner assembly, original triangle mesh and actual STEP readback"></a></p>
+
+[Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
+
+
 ## Run from source and alternative downloads
 
 ```bash

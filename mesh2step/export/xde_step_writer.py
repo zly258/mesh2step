@@ -290,38 +290,77 @@ def read_xde_occurrences(path: str | Path):
         except Exception:pass
 
 
+def audit_source_occurrence_shape(shape, vertices, triangles, tolerance):
+    """Independently check a read-back component and its actual source.
+
+    Every native face must tessellate. Include interior face witnesses,
+    bounded source-detail witnesses, oriented source closure/volume, and
+    a finer tessellation retry near the strict threshold. No tolerance
+    inflation and no inferred cavity/material.
+    """
+    import numpy as np
+    from .step_audit import audit_shape,_surface_distances,_component_surface_witnesses,mesh_source_metrics
+    from ..geometry.brep_sampling import _extract_brep_triangulation
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    v=np.asarray(vertices,dtype=float); f=np.asarray(triangles,dtype=np.int64)
+    a=audit_shape(shape);bbox=np.stack([v.min(0),v.max(0)])
+    err=float(np.max(np.abs(bbox.ravel()-np.asarray(a["bbox_mm"]))))
+    source=mesh_source_metrics(v,f)
+    source_samples=_component_surface_witnesses(v,f,count=128)
+    volume_error=None
+    if source["is_volume"]:
+        volume_error=abs(float(a["volume_mm3"])-source["volume_mm3"])/source["volume_mm3"]
+    deflection=max(.0005,min(.005,tolerance/10))
+    retries=[deflection]
+    fine=max(.0002,min(.001,tolerance/50))
+    if fine<deflection and a["num_faces"]<=1500:retries.append(fine)
+    last=None;stage=None
+    for d in retries:
+        try:
+            # Do not mutate the independently read shape with the previous
+            # tessellation. Boundary/face witnesses must belong to this pass.
+            copied=BRepBuilderAPI_Copy(shape,True,False).Shape() if a["num_faces"]<=1500 else shape
+            witnesses=[]
+            tv,tf=_extract_brep_triangulation(copied,linear_deflection=d,
+                    angular_deflection=.12 if d==deflection else .08,face_witnesses=witnesses)
+            if not len(tf) or len(witnesses)!=a["num_faces"]:
+                raise ValueError("incomplete native face tessellation witnesses")
+            reverse=_component_surface_witnesses(tv,tf,count=128)
+            if witnesses:reverse=np.vstack([reverse,np.asarray(witnesses)])
+            d1=_surface_distances(source_samples,tv,tf)
+            d2=_surface_distances(reverse,v,f)
+            worst=max(float(d1.max()),float(d2.max()))
+            valid=bool(a["brep_valid"] and np.isfinite(worst)
+                and worst+d<=tolerance and err<=tolerance
+                and (not source["is_volume"] or (a["is_solid"] and volume_error<=.01)))
+            stage={"bbox_max_error_mm":err,"mesh_to_step_max_mm":float(d1.max()),
+                   "step_to_mesh_max_mm":float(d2.max()),"tessellation_deflection_mm":d,
+                   "native_face_witness_count":len(witnesses),"num_faces":a["num_faces"],
+                   "num_solids":a["num_solids"],"valid_solids":a.get("valid_solids",0),
+                   "free_edges":a["free_edges"],"invalid_faces":a.get("invalid_faces",0),
+                   "source_is_volume":source["is_volume"],"source_volume_mm3":source["volume_mm3"],
+                   "step_volume_mm3":a["volume_mm3"],"volume_relative_difference":volume_error,
+                   "verified":valid}
+            if valid or worst>tolerance+d or err>tolerance:break
+        except Exception as exc:
+            last=str(exc);stage=None
+    return stage if stage is not None else {"verified":False,"error":last or "incomplete source witnesses"}
+
+
 def audit_xde_occurrences(path, expected, tolerance):
     """Per-source occurrence check, independent of assembly-wide samples.
 
     expected maps exact source leaf path -> (vertices, faces). Incompatible
     coincident bodies cannot mask one another's missing or changed geometry.
     """
-    import numpy as np
-    from .step_audit import audit_shape,_surface_distances,_component_surface_witnesses
-    from ..geometry.brep_sampling import _extract_brep_triangulation
     matches=[];errors=[];readback=read_xde_occurrences(path);seen=set()
     for key,shape in readback:
         if key not in expected or key in seen:
             errors.append({"path":list(key),"reason":"unexpected_or_duplicate_occurrence"});continue
-        seen.add(key);v,f=expected[key]
-        a=audit_shape(shape)
-        bbox=np.stack([v.min(0),v.max(0)])
-        err=float(np.max(np.abs(bbox.ravel()-np.asarray(a["bbox_mm"]))))
-        # Bound the sampling cost independently for each part. Never
-        # silently certify a missing tessellation or unavailable witness.
-        deflection=max(.0005,min(.005,tolerance/10))
-        tv,tf=_extract_brep_triangulation(shape,linear_deflection=deflection,angular_deflection=.12)
-        if not len(tf):
-            errors.append({"path":list(key),"reason":"no_native_tessellation"});continue
-        d1=_surface_distances(_component_surface_witnesses(v,f,count=128),tv,tf)
-        d2=_surface_distances(_component_surface_witnesses(tv,tf,count=128),v,f)
-        worst=max(float(d1.max()),float(d2.max()))
-        valid=bool(a["brep_valid"] and np.isfinite(worst)
-                   and worst+deflection<=tolerance and err<=tolerance)
-        matches.append({"path":list(key),"bbox_max_error_mm":err,"mesh_to_step_max_mm":float(d1.max()),
-                        "step_to_mesh_max_mm":float(d2.max()),"tessellation_deflection_mm":deflection,
-                        "num_solids":a["num_solids"],"free_edges":a["free_edges"],"verified":valid})
-        if not valid:errors.append({"path":list(key),"reason":"geometry_or_topology_mismatch"})
+        seen.add(key)
+        row=audit_source_occurrence_shape(shape,*expected[key],tolerance)
+        matches.append({"path":list(key),**row})
+        if not row["verified"]:errors.append({"path":list(key),"reason":"geometry_or_topology_mismatch"})
     for key in set(expected)-seen:errors.append({"path":list(key),"reason":"missing_occurrence"})
     return {"expected":len(expected),"actual":len(readback),"verified":not errors,
             "matches":matches,"errors":errors}

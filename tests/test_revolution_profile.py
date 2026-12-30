@@ -206,6 +206,16 @@ def test_dense_torus_and_long_cylinder_profile_partition(tmp_path):
     assert {f.ptype for _,f in result}=={PrimitiveType.CYLINDER,PrimitiveType.TORUS}
     assert np.array_equal(np.sort(np.concatenate([r.face_indices for r,_ in result])),b.face_indices)
     assert max(f.max_error for _,f in result)<.001
+    # A moderate measured global RMS can still destroy exact native
+    # edge connectivity between two positions on the turned profile.
+    from dataclasses import replace
+    from mesh2step.geometry.region_refinement import _recover_precision_coaxial_profiles
+    approximate=replace(fits[1],ptype=PrimitiveType.CONE,rms_error=.005,max_error=.02)
+    late,late_fits=_recover_precision_coaxial_profiles(mesh,[a,b],{0:fits[0],1:approximate},cfg)
+    assert {f.ptype for f in late_fits.values()}=={PrimitiveType.CYLINDER,PrimitiveType.TORUS}
+    assert np.array_equal(np.sort(np.concatenate([g.face_indices for g in late])),np.arange(len(mesh.faces)))
+    assert max(f.max_error for f in late_fits.values())<.001
+    assert any(f.params.get("source_precision_profile_recovered") for f in late_fits.values())
 
 
 def test_trimmed_large_major_torus_uses_actual_bound():
@@ -381,3 +391,31 @@ def test_underdetermined_shallow_arc_rejects_bowed_cylinder_interior():
     # An actual compact measured fillet is unaffected by this extra
     # shallow-arc ambiguity check and retains its existing gates.
     assert _shallow_arc_source_mask(centroids,np.array([0.,1.5,.25]),2.75,.0002).all()
+
+
+def test_periodic_cone_preserves_real_side_hole(tmp_path):
+    from mesh2step.core.types import PrimitiveFit
+    from mesh2step.reconstructors.analytic_faces import _build_cone_face
+    from mesh2step.geometry.brep_sampling import sampled_patch_matches_source
+    from mesh2step.export.step_audit import audit_shape
+    n,m=96,15;theta=np.arange(n)*2*np.pi/n
+    h=np.linspace(0,6,m);alpha=.23;rr=2.+np.tan(alpha)*h
+    verts=np.array([(r*np.cos(u),r*np.sin(u),z) for r,z in zip(rr,h) for u in theta])
+    tris=[]
+    for k in range(m-1):
+        for i in range(n):
+            if 4<=k<9 and 17<=i<24:continue
+            a=k*n+i;b=k*n+(i+1)%n
+            tris.extend([(a,b,b+n),(a,b+n,a+n)])
+    stl=tmp_path/"cone_side_hole.stl"
+    trimesh.Trimesh(verts,np.asarray(tris),process=False).export(stl)
+    mesh=load_and_preprocess(stl,PipelineConfig(input_unit="mm",fill_holes=False))
+    region=_region(mesh,np.arange(len(mesh.faces)))
+    assert len(region.boundary_loops)==3
+    fit=PrimitiveFit(-1,PrimitiveType.CONE,{"origin":np.zeros(3),"axis":np.array([0.,0.,1.]),
+         "half_angle":alpha,"ref_radius":2.,"outward":True},0.,0.,1.)
+    shape=_build_cone_face(region,fit,mesh,mesh.vertices)
+    assert shape is not None
+    qa=audit_shape(shape)
+    assert qa["brep_valid"] and qa["surface_types"]=={"GeomAbs_Cone":1}
+    assert sampled_patch_matches_source([shape],mesh.vertices,mesh.faces,.05,256)

@@ -13,11 +13,12 @@ datas = [
     (str(project_root / "mesh2step" / "ui" / "assets" / "check_white.png"), "mesh2step/ui/assets"),
 ]
 
-# Only collect OCP dynamic libs; PyInstaller automatically traces PE DLL dependencies
+# Collect OCP and planar-domain GEOS libraries; PyInstaller traces PE DLL dependencies
 # for the exact whitelisted vtkmodules.* extensions below (no vtkmodules.all / no OCC / no onnxruntime).
 binaries = []
 try:
     binaries += collect_dynamic_libs("OCP")
+    binaries += collect_dynamic_libs("shapely")
 except Exception:
     pass
 
@@ -81,6 +82,11 @@ hiddenimports = [
     "mesh2step.reconstructors.mesh_instancer",
     "mesh2step.reconstructors.multi_body",
     "mesh2step.reconstructors.organic_surface",
+    "mesh2step.reconstructors.planar_patch",
+    "mesh2step.reconstructors.radial_nurbs",
+    "shapely",
+    "shapely.geometry",
+    "shapely.ops",
     "mesh2step.reconstructors.revolved",
     "mesh2step.reconstructors.solid_assembler",
     "mesh2step.reconstructors.torus_elbow",
@@ -121,7 +127,6 @@ excludes = [
     "lxml",
     "pyglet",
     "networkx",
-    "shapely",
     "rtree",
     "meshio",
     "torch",

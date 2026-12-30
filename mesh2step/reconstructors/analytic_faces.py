@@ -1290,6 +1290,45 @@ def _build_cone_face(
 
     # OCCT cone v parameter is distance along the generatrix: h = v * cos(alpha)
     cos_a = float(np.cos(half_angle))
+    if is_full_revolution and len(region.boundary_loops)>=3:
+        # A frustum can have genuine side cutouts or an isolated measured
+        # planar source patch while still winding fully around its axis.
+        # Classify boundaries by source winding, never fill or flatten an
+        # inner contour. Pick a seam outside every hole, preserve ordered
+        # UV backtracking, and reject touching/ambiguous domains.
+        full=[];holes=[]
+        for loop in region.boundary_loops:
+            q=mesh.vertices[loop]-origin
+            u=np.arctan2(q@y_ax,q@x_ax);v=(q@z_ax)/cos_a
+            d=np.arctan2(np.sin(np.roll(u,-1)-u),np.cos(np.roll(u,-1)-u))
+            winding=float(d.sum())
+            if abs(abs(winding)-2*np.pi)<=1e-3:full.append((u,v))
+            elif abs(winding)<=1e-3:holes.append((u,v))
+            else:return None
+        if len(full)!=2 or not holes:return None
+        for seam in (np.arange(72)+.37)*2*np.pi/72:
+            outer=[]
+            for lu,lv in full:
+                uv=_periodic_loop_with_seam(lu,lv,seam)
+                if uv is None:break
+                if np.ptp(lv)<=1e-4:
+                    c=float(np.mean(lv));uv=[(0.,c),(2*np.pi,c)]
+                outer.append(uv)
+            if len(outer)!=2:continue
+            inner=[]
+            for u,v in holes:
+                uu=np.unwrap(u-seam);uu-=2*np.pi*np.floor(float(uu.mean())/(2*np.pi))
+                if min(uu)<=1e-6 or max(uu)>=2*np.pi-1e-6:break
+                inner.append(np.c_[uu,v])
+            if len(inner)!=len(holes):continue
+            outer.sort(key=lambda a:np.mean([p[1] for p in a]))
+            xr=np.cos(seam)*x_ax+np.sin(seam)*y_ax
+            geom=Geom_ConicalSurface(gp_Ax3(_to_pnt(origin),_to_dir(z_ax),_to_dir(xr)),half_angle,ref_radius)
+            radius_scale=float(np.max(np.linalg.norm(rel-(rel@z_ax)[:,None]*z_ax,axis=1)))
+            face=_ordered_uv_band(geom,outer[0],outer[1],outward,
+                                 metric_scale=(radius_scale,1.),holes=inner)
+            if face is not None:return face
+        return None
     if is_full_revolution and len(region.boundary_loops) in (1, 2):
         loop_v_means = []
         loop_v_spreads = []
@@ -1508,8 +1547,8 @@ def _simplify_ordered_uv_polyline(uv,metric_scale,tolerance=1e-5):
     return q[sorted(keep)]
 
 
-def _ordered_uv_band(geom, bottom, top, outward, metric_scale=None):
-    """Build a periodic UV patch from the two original ordered contours."""
+def _ordered_uv_band(geom, bottom, top, outward, metric_scale=None, holes=()):
+    """Build a periodic UV patch with all original ordered contours."""
     if metric_scale is not None:
         bottom=_simplify_ordered_uv_polyline(bottom,metric_scale)
         top=_simplify_ordered_uv_polyline(top,metric_scale)
@@ -1525,9 +1564,33 @@ def _ordered_uv_band(geom, bottom, top, outward, metric_scale=None):
         if not wb.IsDone():return None
         w=wb.Wire();build_curves_3d(w)
         mk=BRepBuilderAPI_MakeFace(geom,w,True)
+        if holes:
+            from shapely.geometry import Polygon
+            domain=Polygon(uv,[np.asarray(h,float) for h in holes])
+            outer_domain=Polygon(uv)
+            if not domain.is_valid or domain.is_empty or not outer_domain.is_valid:return None
+            for contour in holes:
+                h=np.asarray(contour,float)
+                if len(h)<3 or not outer_domain.contains(Polygon(h)):return None
+                if _signed_area_2d(h)>0:h=h[::-1]
+                iw=BRepBuilderAPI_MakeWire()
+                for a,b in zip(h,np.roll(h,-1,axis=0)):
+                    du,dv=b-a;length=float(np.hypot(du,dv))
+                    if length<=1e-8:continue
+                    curve=Geom2d_Line(gp_Pnt2d(*map(float,a)),gp_Dir2d(float(du/length),float(dv/length)))
+                    e=BRepBuilderAPI_MakeEdge(Geom2d_TrimmedCurve(curve,0.,length),geom)
+                    if not e.IsDone():return None
+                    iw.Add(e.Edge())
+                if not iw.IsDone():return None
+                inner=iw.Wire();build_curves_3d(inner);mk.Add(inner)
         if not mk.IsDone():return None
         face=mk.Face();fx=ShapeFix_Face(face);fx.FixOrientation();fx.Perform();face=fx.Face()
         if not BRepCheck_Analyzer(face).IsValid():return None
+        if holes:
+            from OCP.TopAbs import TopAbs_WIRE
+            ex=TopExp_Explorer(face,TopAbs_WIRE);count=0
+            while ex.More():count+=1;ex.Next()
+            if count!=len(holes)+1:return None
         if not outward:face.Reverse()
         return face
     except Exception:

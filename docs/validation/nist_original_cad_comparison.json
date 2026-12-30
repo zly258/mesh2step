@@ -1,0 +1,14 @@
+{
+  "source_cad_faces": 53,
+  "source_cad_volume_mm3": 48.809001441664364,
+  "recovered_faces": 38,
+  "recovered_volume_mm3": 48.83880151728117,
+  "volume_relative_difference": 0.0006105446687415148,
+  "bbox_max_difference_mm": 9.876695794552859e-08,
+  "source_cad_to_recovered_max_mm": 0.0020188637932122234,
+  "recovered_to_source_cad_max_mm": 0.0033712329693373275,
+  "source_cad_to_recovered_rms_mm": 0.00030003239697895436,
+  "recovered_to_source_cad_rms_mm": 0.0003391801123969798,
+  "comparison_tessellation_deflection_mm": 0.001,
+  "sampling_not_continuous_hausdorff": true
+}

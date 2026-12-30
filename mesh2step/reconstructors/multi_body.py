@@ -542,6 +542,79 @@ def fast_brep_deviation_kdtree(
     return rms_mm, max_mm, per_vertex_dists
 
 
+_ASSEMBLY_AGGREGATE_TRIANGLE_BUDGET=500000
+
+
+def _bounded_closed_occurrence_reference(identity, component_count, tolerance):
+    """Distinguish complete low-fidelity native reference from missing geometry.
+
+    Does not change a failed strict occurrence audit to verified. Only a
+    bounded, closed positive source with complete native-face witnesses
+    may remain a C reference; open/missing/invalid occurrences stay F.
+    """
+    if (identity.get("expected")!=component_count or identity.get("actual")!=component_count
+            or len(identity.get("matches",[]))!=component_count):
+        return False
+    if any(e.get("reason")!="geometry_or_topology_mismatch" for e in identity.get("errors",[])):
+        return False
+    for p in identity["matches"]:
+        if ("error" in p or not p.get("source_is_volume") or p.get("num_solids")!=1
+            or p.get("valid_solids")!=1 or p.get("free_edges")!=0 or p.get("invalid_faces")!=0
+            or p.get("native_face_witness_count")!=p.get("num_faces")
+            or p.get("volume_relative_difference") is None or p["volume_relative_difference"]>.01
+            or not np.isfinite(p.get("bbox_max_error_mm",np.inf))
+            or p["bbox_max_error_mm"]>2*tolerance
+            or max(p.get("mesh_to_step_max_mm",np.inf),p.get("step_to_mesh_max_mm",np.inf))+p.get("tessellation_deflection_mm",np.inf)>2*tolerance):
+            return False
+    return True
+
+
+def _accept_verified_occurrence_assembly(delivery, identity, body_reports, component_count, tolerance):
+    """Certify a large assembly by exhaustive per-occurrence witnesses.
+
+    The 500k aggregate sampling cap must not reject a complete assembly
+    solely because concatenating all source triangles is expensive. Every
+    occurrence must independently match its source geometry/volume, and
+    assembly-level topology/volume must be consistent. References, open
+    shells, missing parts and any repaired/unknown source stay outside A/B.
+    """
+    if (not identity.get("verified") or identity.get("expected")!=component_count
+            or identity.get("actual")!=component_count or len(body_reports)!=component_count
+            or not delivery.get("brep_valid") or not delivery.get("is_solid")
+            or delivery.get("num_solids")!=component_count or delivery.get("free_edges")!=0
+            or delivery.get("invalid_faces")!=0):
+        return False
+    parts=identity.get("matches",[])
+    if len(parts)!=component_count or any(
+        not p.get("verified") or not p.get("source_is_volume") or p.get("num_solids")!=1
+        or p.get("valid_solids")!=1 or p.get("free_edges")!=0 or p.get("invalid_faces")!=0
+        or p.get("native_face_witness_count")!=p.get("num_faces")
+        or p.get("volume_relative_difference") is None or p["volume_relative_difference"]>.01
+        or max(p["mesh_to_step_max_mm"],p["step_to_mesh_max_mm"])+p["tessellation_deflection_mm"]>tolerance
+        for p in parts):
+        return False
+    if any(b.get("part_delivery_grade") not in ("A","B") or b.get("preprocessing",{}).get("geometry_repair_applied")
+           or b.get("inward_source_reference") for b in body_reports):
+        return False
+    src_volume=sum(float(p["source_volume_mm3"]) for p in parts)
+    native_volume=sum(float(p["step_volume_mm3"]) for p in parts)
+    if src_volume<=0 or abs(native_volume-src_volume)/src_volume>.01 or abs(float(delivery["volume_mm3"])-native_volume)/src_volume>1e-5:
+        return False
+    delivery["deviation"]={"method":"per-occurrence bidirectional samples; every source occurrence and native face verified",
+        "reference":"source occurrence geometry in original positions",
+        "mesh_to_step":{"max_mm":max(p["mesh_to_step_max_mm"] for p in parts)},
+        "step_to_mesh":{"max_mm":max(p["step_to_mesh_max_mm"] for p in parts)},
+        "native_face_witness_count":sum(p["native_face_witness_count"] for p in parts),
+        "bbox_max_difference_mm":max(p["bbox_max_error_mm"] for p in parts),
+        "brep_tessellation_deflection_mm":max(p["tessellation_deflection_mm"] for p in parts),
+        "source_watertight":True,"source_connected_components":component_count,
+        "source_volume_mm3":src_volume,"volume_relative_difference":abs(native_volume-src_volume)/src_volume}
+    delivery["quality_grade"]="B" if any(b["part_delivery_grade"]=="B" for b in body_reports) else "A"
+    delivery["quality_reasons"]=[]
+    delivery["occurrence_only_assembly_acceptance"]=True
+    return True
+
+
 def split_and_reconstruct_assembly(
     input_path: str | Path,
     output_step: str | Path,
@@ -551,6 +624,7 @@ def split_and_reconstruct_assembly(
     use_instancing: bool = True,
     instance_tol_mm: float = 0.01,
     stage_callback=None,
+    _verified_stl_parts=None,
 ) -> dict[str, Any]:
     """Split a multi-body mesh into connected components, reconstruct each Solid, and export STEP Compound.
 
@@ -601,6 +675,16 @@ def split_and_reconstruct_assembly(
     # coordinates; welding them together would destroy source identity.
     raw_component_meta=[];structure_source="mesh_connectivity"
     raw_vf_components=None
+    if _verified_stl_parts is not None:
+        raw_vf_components=_verified_stl_parts
+        structure_source="stl_positive_closed_components"
+        for k in range(len(raw_vf_components)):
+            raw_component_meta.append({"source_geometry_id":k,"source_model_id":k,
+                "source_node_ids":[k],"source_node_path":[f"Component_{k+1:04d}"],
+                "source_subcomponent_index":0,"source_world_transform_mm":np.eye(4).tolist()})
+        # STL has no source instancing/scene identity. Initially preserve
+        # every detected positive shell as an independent named occurrence.
+        use_instancing=False
     if Path(input_path).suffix.lower()==".fbx":
         from ..io.fbx_loader import load_fbx_parts
         from ..io.mesh_loader import length_scale_for_unit
@@ -778,7 +862,7 @@ def split_and_reconstruct_assembly(
         body_cfg=effective_geometry_config(mesh_data,cfg)
         proto_shape=None
         part_report=None
-        if structure_source=="fbx_model_occurrences" and proto_idx not in inward_indices:
+        if structure_source in ("fbx_model_occurrences","stl_positive_closed_components") and proto_idx not in inward_indices:
             # Explicit objects use the complete production conversion per
             # prototype, including the same independent STEP readback and
             # repair as a standalone model. Assemble read-back topology,
@@ -786,19 +870,68 @@ def split_and_reconstruct_assembly(
             import tempfile
             from ..pipeline import convert_mesh_to_step
             from ..export.step_audit import read_step_shape
-            with tempfile.TemporaryDirectory(prefix="mesh2step_fbx_part_") as directory:
+            with tempfile.TemporaryDirectory(prefix="mesh2step_source_part_") as directory:
                 source=Path(directory)/"part.obj"
                 target=Path(directory)/"part.step"
                 with source.open("w",encoding="ascii") as stream:
                     np.savetxt(stream,p_verts,fmt="v %.17g %.17g %.17g")
                     np.savetxt(stream,p_faces+1,fmt="f %d %d %d")
                 part_report=convert_mesh_to_step(source,target,dataclasses.replace(
-                    body_cfg,input_unit="mm",step_export_style="single_solid"))
+                    body_cfg,input_unit="mm",step_export_style="single_solid"),
+                    stage_callback=(lambda name,elapsed:stage_callback(prefix+"_"+name,elapsed)) if stage_callback else None)
                 if not target.exists():
-                    raise RuntimeError(f"FBX source part {proto_idx} produced no readable STEP")
+                    raise RuntimeError(f"Structured source part {proto_idx} produced no readable STEP")
                 proto_shape=read_step_shape(target)
                 if proto_shape.IsNull():
-                    raise RuntimeError(f"FBX source part {proto_idx} returned null STEP")
+                    raise RuntimeError(f"Structured source part {proto_idx} returned null STEP")
+                # Last-resort exact reference is local to a *failed* part,
+                # not an excuse to replace valid neighboring prototypes.
+                # The complete production path (analytic and NURBS) has
+                # already been tried. Preserve strict source fidelity even
+                # when the original mesh cannot justify smooth recovery.
+                from ..export.xde_step_writer import audit_source_occurrence_shape
+                decision=audit_source_occurrence_shape(proto_shape,p_verts,p_faces,body_cfg.rms_threshold_mm)
+                # Do not destroy an already closed, native analytic body
+                # only because a stricter per-occurrence sampling pass
+                # disagrees with the first audit. Keep honest strict grade
+                # rejection, but use exact facets only as a real last resort
+                # (open, grossly mismatched or already faceted result).
+                from ..export.delivery_recovery import gross_source_mismatch
+                existing=part_report.delivery_audit
+                preserve_native=(part_report.is_solid and part_report.brep_valid
+                    and existing.get("analytic_area_ratio",0.)>=.999
+                    and not any(str(w).startswith(("FACETED_REFERENCE","FACETED_REDUCED","FACETED_INCOMPLETE","REGION_UNREPRESENTED")) for w in part_report.warnings)
+                    and not gross_source_mismatch(existing,body_cfg.rms_threshold_mm,part_report.warnings))
+                source_shells=(oriented_source_shells(p_verts,p_faces) if not decision["verified"]
+                               and not preserve_native
+                               and len(p_faces)<=min(25000,int(body_cfg.max_speculative_region_faces)) else [])
+                if len(source_shells)==1 and source_shells[0]["volume"]>0:
+                    from .brep_builder import build_ultra_safe_faceted_shape
+                    from ..export.step_audit import audit_delivery
+                    from types import SimpleNamespace
+                    try:
+                        reference,ref_info=build_ultra_safe_faceted_shape(mesh_data,max_tris=len(p_faces),
+                            max_source_tris=len(p_faces),max_exact_solid_tris=len(p_faces),preserve_small_source_triangles=True)
+                        if ref_info.get("source_triangle_coverage")==len(p_faces) and ref_info.get("exact_faceted_reference_solid"):
+                            ref_path=Path(directory)/"exact_source_reference.step"
+                            export_step(reference,ref_path,use_xde=False,step_schema=body_cfg.step_schema)
+                            ref_audit=audit_delivery(ref_path,SimpleNamespace(vertices=p_verts,faces=p_faces),body_cfg.rms_threshold_mm)
+                            ref_shape=read_step_shape(ref_path)
+                            verified=audit_source_occurrence_shape(ref_shape,p_verts,p_faces,body_cfg.rms_threshold_mm)
+                            if (verified["verified"] and ref_audit["is_solid"] and ref_audit["num_faces"]==len(p_faces)
+                                    and ref_audit["num_solids"]==1 and ref_audit["free_edges"]==0):
+                                initial=part_report.delivery_audit
+                                proto_shape=ref_shape;part_report.quality_grade="C"
+                                part_report.brep_valid=True;part_report.is_solid=True;part_report.volume_mm3=ref_audit["volume_mm3"]
+                                part_report.brep_rms_mm=max(ref_audit["deviation"]["mesh_to_step"]["rms_mm"],ref_audit["deviation"]["step_to_mesh"]["rms_mm"])
+                                part_report.brep_max_mm=max(ref_audit["deviation"]["mesh_to_step"]["max_mm"],ref_audit["deviation"]["step_to_mesh"]["max_mm"])
+                                ref_audit["quality_grade"]="C";ref_audit["initial_part_delivery"]=initial
+                                ref_audit["exact_source_component_reference"]=True
+                                ref_audit.setdefault("quality_reasons",[]).append("exact source component reference, not analytic recovery")
+                                part_report.delivery_audit=ref_audit
+                                part_report.warnings.append("FACETED_REFERENCE: independently verified exact source component after strict native part geometry failed; not reverse success.")
+                    except Exception as exc:
+                        part_report.warnings.append(f"Exact component reference declined: {exc}")
             brep_info={"brep_valid":part_report.brep_valid,"is_solid":part_report.is_solid,
                        "volume_mm3":part_report.volume_mm3,"brep_rms_mm":part_report.brep_rms_mm,
                        "brep_max_mm":part_report.brep_max_mm,"warnings":part_report.warnings,
@@ -895,7 +1028,7 @@ def split_and_reconstruct_assembly(
                 inst_shape = proto_shape.Moved(TopLoc_Location(trsf))
                 inst_elapsed = 0.0
             builder.Add(compound, inst_shape)
-            if structure_source=="fbx_model_occurrences":
+            if structure_source in ("fbx_model_occurrences","stl_positive_closed_components"):
                 from ..export.xde_step_writer import XdeOccurrenceSpec,CATEGORY_COLORS
                 meta=kept_source_meta[inst_idx]
                 leaf=f"Geometry_{meta['source_geometry_id']}_{meta['source_model_id']}_{meta['source_subcomponent_index']}"
@@ -972,7 +1105,7 @@ def split_and_reconstruct_assembly(
     # alone; even valid solids can have misplaced/missing instances.
     source_triangles=sum(len(f) for _,f in raw_components)
     source_ref=None
-    if source_triangles<=500000:
+    if source_triangles<=_ASSEMBLY_AGGREGATE_TRIANGLE_BUDGET:
         vertices=[];faces=[];offset=0
         for v,f in raw_components:
             vertices.append(v);faces.append(f+offset);offset+=len(v)
@@ -984,16 +1117,25 @@ def split_and_reconstruct_assembly(
         if repaired:
             source_ref.source_vertices=vv;source_ref.source_faces=ff
     delivery = audit_delivery(output_step,source_ref,cfg.rms_threshold_mm)
+    source_audit_key="fbx_occurrence_audit" if structure_source=="fbx_model_occurrences" else "stl_component_audit"
     if xde_occurrences:
         from ..export.xde_step_writer import audit_xde_occurrences
         try:
             source_identity=audit_xde_occurrences(output_step,xde_expected,cfg.rms_threshold_mm)
         except Exception as exc:
             source_identity={"verified":False,"error":str(exc)}
-        delivery["fbx_occurrence_audit"]=source_identity
+        delivery[source_audit_key]=source_identity
         if not source_identity["verified"]:
-            delivery["quality_grade"]="F"
-            delivery.setdefault("quality_reasons",[]).append("FBX occurrence hierarchy or geometry failed independent STEP readback")
+            bounded_reference=(structure_source=="stl_positive_closed_components"
+                and delivery.get("is_solid") and delivery.get("brep_valid")
+                and _bounded_closed_occurrence_reference(source_identity,len(raw_components),cfg.rms_threshold_mm))
+            if bounded_reference:
+                delivery["quality_grade"]="C"
+                delivery["bounded_closed_occurrence_reference"]=True
+                delivery.setdefault("quality_reasons",[]).append("Complete positive STL components preserved as closed reference; strict occurrence geometry not verified")
+            else:
+                delivery["quality_grade"]="F"
+                delivery.setdefault("quality_reasons",[]).append("Source occurrence hierarchy or geometry failed independent STEP readback")
     delivery["input_component_count"] = len(raw_components)
     delivery["requested_filtered_components"] = filtered_noise
     if source_ref is None:
@@ -1020,12 +1162,16 @@ def split_and_reconstruct_assembly(
         if delivery["quality_grade"] in ("A","B"):delivery["quality_grade"]="C"
     if xde_occurrences and any(b.get("part_delivery_grade")=="F" for b in body_reports):
         delivery["quality_grade"]="F"
-        delivery.setdefault("quality_reasons",[]).append("at least one explicit FBX prototype failed standalone delivery audit")
+        delivery.setdefault("quality_reasons",[]).append("at least one explicit source prototype failed standalone delivery audit")
     elif xde_occurrences and delivery["quality_grade"] in ("A","B") and any(b.get("part_delivery_grade")=="C" for b in body_reports):
         delivery["quality_grade"]="C"
-        delivery.setdefault("quality_reasons",[]).append("at least one explicit FBX prototype is reference-grade")
-    if xde_occurrences and not delivery.get("fbx_occurrence_audit",{}).get("verified",False):
-        delivery["quality_grade"]="F"
+        delivery.setdefault("quality_reasons",[]).append("at least one explicit source prototype is reference-grade")
+    if xde_occurrences and not delivery.get(source_audit_key,{}).get("verified",False):
+        if not delivery.get("bounded_closed_occurrence_reference"):
+            delivery["quality_grade"]="F"
+    elif (source_ref is None and xde_occurrences and not filtered_noise and not degraded and not inward_indices):
+        _accept_verified_occurrence_assembly(delivery,delivery.get(source_audit_key,{}),body_reports,
+                                             len(raw_components),float(cfg.rms_threshold_mm))
     stage_done("assembly_readback_audit")
     total_elapsed = time.perf_counter() - t0
 

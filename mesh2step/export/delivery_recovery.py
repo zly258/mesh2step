@@ -367,6 +367,21 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
     closed_original=bool(getattr(mesh,"is_watertight",False) and not repaired)
     reference_limit = 12000 if (not delivery.get("brep_valid") or
                                 (reference_needed and closed_original)) else 5000
+    # Moderate-sized closed industrial bodies may exceed the historical
+    # 12k rescue limit. Only a clean, source-proven single volume is eligible
+    # for this larger budget, and a *closed* independently read-back exact
+    # source reference is mandatory. This never upgrades the grade to A/B.
+    large_exact_closed=False
+    if (allow_recovery and reference_needed and closed_original
+            and not reference_accepted and cfg.step_export_style=="single_solid"
+            and 12000<len(mesh.faces)<=min(25000,int(cfg.max_speculative_region_faces))):
+        try:
+            from .step_audit import mesh_source_metrics
+            source=mesh_source_metrics(mesh.vertices,mesh.faces)
+            large_exact_closed=bool(source["is_volume"] and source["components"]==1)
+            if large_exact_closed:reference_limit=25000
+        except Exception:
+            pass
     # Coarse but circular-looking source rings can be incompatible with
     # the requested engineering fidelity: do not pretend a smooth
     # cylinder was recovered. Before the one-triangle-per-face rescue,
@@ -419,7 +434,10 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
         import os,tempfile
         from ..reconstructors.brep_builder import build_ultra_safe_faceted_shape
         try:
-            fallback,fb_info=build_ultra_safe_faceted_shape(mesh,max_tris=len(mesh.faces),max_source_tris=12000)
+            fallback,fb_info=build_ultra_safe_faceted_shape(mesh,max_tris=len(mesh.faces),
+                    max_source_tris=reference_limit if large_exact_closed else 12000,
+                    max_exact_solid_tris=reference_limit if large_exact_closed else 12000,
+                    preserve_small_source_triangles=large_exact_closed)
             if fb_info.get("source_triangle_coverage")==len(mesh.faces):
                 with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
                     reference=Path(root)/"exact_source_reference.step"
@@ -428,10 +446,15 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
                     maxdev=max(errs.get("mesh_to_step",{}).get("max_mm",float("inf")),
                                errs.get("step_to_mesh",{}).get("max_mm",float("inf")))
                     if (ref_audit.get("brep_valid") and
-                            (not optional_closed_reference or
+                            (not (optional_closed_reference or large_exact_closed) or
                              (ref_audit.get("is_solid") and fb_info.get("exact_faceted_reference_solid")
+                              and ref_audit.get("num_solids")==1 and ref_audit.get("free_edges")==0
+                              and ref_audit.get("invalid_faces")==0
                               and ref_audit.get("num_faces")==len(mesh.faces)
                               and errs.get("volume_relative_difference",float("inf"))<=1e-6))
+                            and (not large_exact_closed or
+                                 (maxdev<=min(1e-4,cfg.rms_threshold_mm*.01)
+                                  and errs.get("bbox_max_difference_mm",float("inf"))<=min(1e-4,cfg.rms_threshold_mm*.01)))
                             and maxdev+errs.get("brep_tessellation_deflection_mm",float("inf"))
                             <=cfg.rms_threshold_mm
                             and errs.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm):
@@ -443,6 +466,8 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
                         delivery["source_reference_recovery"]=True
                         delivery["exact_faceted_reference_solid"]=bool(fb_info.get("exact_faceted_reference_solid") and delivery.get("is_solid"))
                         delivery["quality_grade"]="C"
+                        if large_exact_closed:
+                            delivery["large_exact_source_reference"]=True
                         if optional_closed_reference:
                             delivery["source_reference_closed_alternative"]=True
                             warnings.append("FACETED_REFERENCE: mostly faceted open STEP replaced by an independently verified exact closed source reference; not analytic reconstruction.")

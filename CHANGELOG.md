@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Preserve explicit FBX object hierarchy, transforms, units and real rigid instances. For a positively oriented, independently closed STL multi-component source, reconstruct its original components separately and verify each native STEP occurrence, placement and volume.
+- Strengthen source-supported coaxial segmentation: precise cylindrical anchors recover ill-conditioned small fragments; independent measured meridian profiles recover cone/torus interfaces, including conical side holes and ordered periodic trims. Preserve every source triangle and avoid invented closures.
+- Add bounded measured radial and local NURBS alternatives before exact source facets, planar material-domain checks that preserve holes and source triangle multiplicity, and a bounded topology retry for small watertight open references. Strict A/B acceptance still depends on final native STEP readback; C references and F failures remain distinct.
+- Real-source validation: NIST scanner lens housing derived STL (79,434 triangles) now reconstructs into 38 native faces, 1 closed solid, 0 free edges, grade B, max sampled deviation 0.00739 mm. NIST complete scanner STL assembly (116,742 triangles) now has 98 native faces, five independently verified closed solids and zero free edges, grade B, max 0.01026 mm. See [real conversion validation](docs/VALIDATION_REPORT.md) for measured results, sources and actual comparison images.
+
 ## [4.1.0] - 2026-12-25
 
 ### Added

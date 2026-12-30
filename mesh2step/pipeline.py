@@ -53,6 +53,64 @@ def _compute_vertex_fit_errors(mesh, regions, fits) -> np.ndarray:
 
 
 
+def _assembly_reconstruction_report(a, input_path, output_step, backend, *, source_mesh_metrics=False):
+    BACKEND=backend
+    bodies=a["bodies"];audit=a["delivery_audit"];dev=audit.get("deviation",{})
+    counts=Counter()
+    for b in bodies:counts.update(b.get("primitive_counts",{}))
+    warnings=[w for b in bodies for w in b.get("warnings",[])]
+    # STL's legacy brep_rms_mm is the pre-export fit/evaluation metric,
+    # not independent bidirectional STEP readback RMS. Keep that public
+    # meaning across the component route; actual STEP acceptance is
+    # exclusively delivery_audit. FBX already exposed readback metrics.
+    if source_mesh_metrics:
+        rms=max((float(b.get("brep_rms_mm",0.)) for b in bodies),default=0.)
+        maximum=max((float(b.get("brep_max_mm",0.)) for b in bodies),default=0.)
+        mode="assembly_component_preexport"
+    else:
+        rms=max(dev.get(k,{}).get("rms_mm",0.) for k in ("mesh_to_step","step_to_mesh"))
+        maximum=max(dev.get(k,{}).get("max_mm",0.) for k in ("mesh_to_step","step_to_mesh"))
+        mode="assembly_delivery_readback"
+    return ReconstructionReport(input_path=str(input_path),output_step=str(output_step),occ_backend=BACKEND,
+        num_vertices=sum(b.get("num_vertices",0) for b in bodies),num_faces_in=sum(b.get("num_faces_in",0) for b in bodies),
+        num_regions=sum(b.get("num_regions",0) for b in bodies),primitive_counts=dict(counts),
+        fit_rms_mm=max((b.get("fit_rms_mm",0.) for b in bodies),default=0.),
+        fit_max_mm=max((b.get("fit_max_mm",0.) for b in bodies),default=0.),
+        brep_rms_mm=rms,brep_max_mm=maximum,eval_mode=mode,
+        brep_valid=bool(audit["brep_valid"]),is_solid=bool(audit["is_solid"]),volume_mm3=float(audit.get("volume_mm3",0.)),
+        elapsed_sec=a["elapsed_sec"],warnings=warnings,delivery_audit=audit,quality_grade=a["quality_grade"],
+        stage_seconds=a["stage_seconds"])
+
+
+def _verified_positive_stl_components(mesh, input_path, cfg):
+    """Recognize an unambiguous source assembly without guessing cavities.
+
+    A fast normalized adjacency count avoids re-reading single-component
+    STL. On multiple components, verify original raw winding independently;
+    never classify inward shells or open pieces as positive material.
+    """
+    if (Path(input_path).suffix.lower()!=".stl" or not cfg.auto_split_positive_stl
+            or not mesh.is_watertight or getattr(mesh,"preprocess_report",{}).get("geometry_repair_applied")
+            or cfg.enable_denoising or cfg.fill_holes or cfg.enable_spike_removal):
+        return None
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    adj=mesh.face_adjacency
+    if not len(adj):return None
+    graph=coo_matrix((np.ones(len(adj),np.int8),(adj[:,0],adj[:,1])),shape=(len(mesh.faces),len(mesh.faces))).tocsr()
+    count=connected_components(graph,directed=False,return_labels=False)
+    if not 2<=count<=1000:return None
+    from .io.mesh_loader import _weld_and_split_stl_components_fast
+    from .reconstructors.void_shells import oriented_source_shells
+    parts=_weld_and_split_stl_components_fast(Path(input_path),cfg.input_unit)
+    if parts is None or len(parts)!=count or sum(len(f) for _,f in parts)!=len(mesh.faces):
+        return None
+    for v,f in parts:
+        shells=oriented_source_shells(v,f)
+        if len(shells)!=1 or shells[0]["volume"]<=0:return None
+    return parts
+
+
 def convert_mesh_to_step(
     input_path: str | Path,
     output_step: str | Path,
@@ -75,24 +133,9 @@ def convert_mesh_to_step(
     if Path(input_path).suffix.lower()==".fbx":
         output_step=Path(output_step)
         if output_step.suffix.lower() not in (".stp",".step"):output_step=output_step.with_suffix(".stp")
-        # The public Python API and batch worker must preserve the same
-        # explicit FBX scene as the CLI, not reinterpret a flattened mesh.
         from .reconstructors.multi_body import split_and_reconstruct_assembly
         a=split_and_reconstruct_assembly(input_path,output_step,cfg,stage_callback=stage_callback)
-        bodies=a["bodies"];audit=a["delivery_audit"];dev=audit.get("deviation",{})
-        counts=Counter()
-        for b in bodies:counts.update(b.get("primitive_counts",{}))
-        warnings=[w for b in bodies for w in b.get("warnings",[])]
-        return ReconstructionReport(input_path=str(input_path),output_step=str(output_step),occ_backend=BACKEND,
-            num_vertices=sum(b.get("num_vertices",0) for b in bodies),num_faces_in=sum(b.get("num_faces_in",0) for b in bodies),
-            num_regions=sum(b.get("num_regions",0) for b in bodies),primitive_counts=dict(counts),
-            fit_rms_mm=max((b.get("fit_rms_mm",0.) for b in bodies),default=0.),
-            fit_max_mm=max((b.get("fit_max_mm",0.) for b in bodies),default=0.),
-            brep_rms_mm=max(dev.get(k,{}).get("rms_mm",0.) for k in ("mesh_to_step","step_to_mesh")),
-            brep_max_mm=max(dev.get(k,{}).get("max_mm",0.) for k in ("mesh_to_step","step_to_mesh")),
-            brep_valid=bool(audit["brep_valid"]),is_solid=bool(audit["is_solid"]),volume_mm3=float(audit.get("volume_mm3",0.)),
-            elapsed_sec=a["elapsed_sec"],warnings=warnings,delivery_audit=audit,quality_grade=a["quality_grade"],
-            stage_seconds=a["stage_seconds"])
+        return _assembly_reconstruction_report(a,input_path,output_step,BACKEND)
     requested_cfg=cfg
     output_step = Path(output_step)
     if output_step.suffix.lower() not in (".stp", ".step"):
@@ -110,6 +153,13 @@ def convert_mesh_to_step(
 
     mesh = load_and_preprocess(input_path, cfg)
     stage_done("load_preprocess")
+    positive_parts=_verified_positive_stl_components(mesh,input_path,cfg)
+    if positive_parts is not None:
+        from .reconstructors.multi_body import split_and_reconstruct_assembly
+        a=split_and_reconstruct_assembly(input_path,output_step,cfg,use_instancing=False,
+                            stage_callback=stage_callback,_verified_stl_parts=positive_parts)
+        return _assembly_reconstruction_report(a,input_path,output_step,BACKEND,source_mesh_metrics=True)
+
     # Scan-specific region pruning and regularization are more permissive
     # than the clean-CAD path. If the denoiser declined to change the
     # source, do not silently switch the segmentation algorithm anyway.
@@ -184,15 +234,35 @@ def convert_mesh_to_step(
     fit_rms_mm = float(np.sqrt(weighted_sq_err / (total_area + 1e-12))) if total_area > 0 else 0.0
 
     stage_done("regularize_features")
-    shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
+    reconstruction_error = None
+    from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
+    try:
+        shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
+    except ReferenceBudgetExceeded as exc:
+        if (not getattr(mesh,"is_watertight",False)
+                or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied")
+                or cfg.step_export_style!="single_solid"
+                or not 12000<len(mesh.faces)<=min(25000,int(cfg.max_speculative_region_faces))):
+            raise
+        # A rejected local region may exceed the legacy local faceting
+        # budget even though the entire original source is a moderate-size
+        # closed volume. Do not export a partial approximation. Submit the
+        # original source to the strictly verified exact C-rescue transaction.
+        reconstruction_error=exc
+        shape=None
+        output_step.parent.mkdir(parents=True,exist_ok=True)
+        brep_info={"brep_valid":False,"is_solid":False,"volume_mm3":0.,
+                   "brep_rms_mm":0.,"brep_max_mm":0.,
+                   "warnings":["Analytic reconstruction exhausted a local reference budget: "+str(exc)]}
     stage_done("reconstruct")
     if recognized_features.get("error"):
         brep_info.setdefault("warnings", []).append("Feature recognition failed: " + recognized_features["error"])
-    export_error = None
-    try:
-        export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
-    except Exception as exc:
-        export_error = exc
+    export_error = reconstruction_error
+    if reconstruction_error is None:
+        try:
+            export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
+        except Exception as exc:
+            export_error = exc
     stage_done("export")
     # The sole public topology/solid verdict is the actual file audit.
     from .export.step_audit import audit_delivery, try_promote_closed_shell, try_repair_source_intersection_readback
@@ -213,6 +283,12 @@ def convert_mesh_to_step(
                          brep_info.setdefault("warnings",[]),freeform_fraction)
     if export_error is not None and "initial_invalid_readback" not in delivery:
         raise export_error
+    if reconstruction_error is not None:
+        d=delivery.get("deviation",{})
+        forward=d.get("mesh_to_step",{});reverse=d.get("step_to_mesh",{})
+        brep_info["brep_rms_mm"]=max(float(forward.get("rms_mm",0.)),float(reverse.get("rms_mm",0.)))
+        brep_info["brep_max_mm"]=max(float(forward.get("max_mm",0.)),float(reverse.get("max_mm",0.)))
+        brep_info["eval_mode"]="independent_source_reference_readback"
     promoted = False
     if (delivery.get("brep_valid") and not delivery.get("is_solid")
             and delivery.get("free_edges")==0 and "initial_invalid_readback" not in delivery
@@ -276,6 +352,59 @@ def convert_mesh_to_step(
         analytic_fit_area_ratio=total_area / max(sum(float(r.area) for r in regions), 1e-12),
         stage_seconds=stage_seconds,
     )
+
+    # A clean, genuinely closed small mechanical source may have been
+    # over-merged by the default angular segmentation. One bounded
+    # alternate at a sharper angle is allowed; never loosen tolerances
+    # or promote C merely because it becomes a closed solid.
+    if (not _scan_segmentation_trial and not requested_cfg.safe_mode
+            and not requested_cfg.enable_denoising
+            and abs(requested_cfg.sharp_angle_deg-PipelineConfig().sharp_angle_deg)<1e-9
+            and 100<=len(mesh.faces)<=1500 and report.quality_grade=="C"
+            and report.brep_valid and not report.is_solid
+            and int(delivery.get("free_edges",0))>0
+            and delivery.get("deviation",{}).get("source_watertight")
+            and delivery.get("deviation",{}).get("source_connected_components")==1
+            and (delivery.get("deviation",{}).get("source_volume_mm3") or 0)>0
+            and elapsed<=75):
+        import os,shutil,tempfile
+        from .export.delivery_recovery import gross_source_mismatch
+        try:
+            with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                alt=Path(root)/output_step.name
+                alt_qa=Path(root)/"source_audit.html" if qa_report_path else None
+                alt_cfg=dataclasses.replace(requested_cfg,sharp_angle_deg=15.)
+                candidate=convert_mesh_to_step(input_path,alt,alt_cfg,qa_report_path=alt_qa,
+                    stage_callback=(lambda name,duration:stage_callback("topology_retry_"+name,duration))
+                    if stage_callback is not None else None)
+                old=report.delivery_audit;new=candidate.delivery_audit
+                a=old.get("deviation",{});b=new.get("deviation",{})
+                def worst(dev):
+                    return max(dev.get(k,{}).get("max_mm",float("inf"))
+                               for k in ("mesh_to_step","step_to_mesh"))
+                tol=cfg.rms_threshold_mm
+                better=(candidate.brep_valid and candidate.is_solid
+                    and new.get("num_solids")==1 and new.get("free_edges")==0
+                    and new.get("invalid_faces",0)==0
+                    and (b.get("volume_relative_difference") if b.get("volume_relative_difference") is not None else 1.)<=.01
+                    and not gross_source_mismatch(new,tol,candidate.warnings)
+                    and worst(b)<=max(worst(a),tol)+1e-7
+                    and b.get("bbox_max_difference_mm",float("inf"))<=max(a.get("bbox_max_difference_mm",0.),tol)+1e-7)
+                if better and alt.is_file():
+                    os.replace(alt,output_step)
+                    feature=alt.with_suffix(".features.json")
+                    if feature.is_file():shutil.copy2(feature,output_step.with_suffix(".features.json"))
+                    if qa_report_path and alt_qa.is_file():shutil.copy2(alt_qa,qa_report_path)
+                    candidate.output_step=str(output_step)
+                    candidate.elapsed_sec=time.perf_counter()-t0
+                    candidate.delivery_audit["initial_default_segmentation"]=old
+                    candidate.delivery_audit["selected_sharp_angle_deg"]=15.
+                    candidate.stage_seconds={"initial_"+k:v for k,v in stage_seconds.items()} | candidate.stage_seconds
+                    candidate.warnings.append("Alternate source segmentation recovered closed topology; original strict QA grade retained.")
+                    return candidate
+        except Exception as exc:
+            report.warnings.append("Bounded topology alternate declined: "+str(exc))
+        report.elapsed_sec=time.perf_counter()-t0
 
     # When scan denoising was explicitly requested but declined, the
     # clean-CAD path is always tried first. A rejected/reference result on

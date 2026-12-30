@@ -43,6 +43,13 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 
 [复杂案例完整结果、下载与复现](./docs/showcase/complex/README.md) · [48 模型历史基准验证方法](./docs/MODEL_TESTING.md)
 
+**真实工程数据验证：** NIST 扫描仪装配体 CAD 派生 STL，116,742 个源三角面重建成 98 个原生 CAD 面，5/5 原始零件保持有效闭合，0 自由边；实际 STEP 双向采样最大偏差 0.01026 mm（B 级）。独立逐件核验原始位置和几何，失败与参考级结果也全部公开，不把面片兜底计为逆向成功。
+
+<p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST 真实装配数据，原网格和实际 STEP 回读对比"></a></p>
+
+[真实数据转换验证报告与来源](./docs/VALIDATION_REPORT.md)
+
+
 ## 源码运行与其他下载渠道
 
 ```bash

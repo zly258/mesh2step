@@ -22,10 +22,13 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
             mesh, regions, fits, angle_tol_deg=cfg.coplanar_angle_tol_deg,
             offset_tol_mm=cfg.coplanar_offset_tol_mm,
         )
+    regions, fits = _split_source_plane_outliers(mesh, regions, fits, cfg)
     if len(mesh.faces)>=5000 and len(regions)>=80:
         regions, fits = _recover_dense_cylindrical_strips(mesh,regions,fits,cfg)
     regions, fits = _recover_ring_supported_cylinders(mesh, regions, fits, cfg)
     regions, fits = _recover_precise_ring_cylinder_fragments(mesh,regions,fits,cfg)
+    regions, fits = _recover_anchored_dense_cylinder_fragments(mesh,regions,fits,cfg)
+    regions, fits = _recover_precision_coaxial_profiles(mesh,regions,fits,cfg)
     regions, fits = _recover_spherical_fragments(mesh, regions, fits, cfg)
     if cfg.recover_coarse_cylinders:
         regions, fits = _merge_coarse_cylinder_bands(mesh, regions, fits, cfg)
@@ -42,6 +45,85 @@ def refine_automatic_regions(mesh, regions, fits, cfg):
     rag = {r.region_id: set(r.neighbor_ids) for r in regions}
     return regions, fits, rag, labels
 
+
+
+def _split_source_plane_outliers(mesh, regions, fits, cfg):
+    """Keep a measured plane without projecting attached non-planar faces.
+
+    Robust fitting can correctly identify a dominant flange plane despite
+    an erroneously grown bore/chamfer triangle. A single rejected vertex
+    must not force the entire flange into triangular reference geometry.
+    Split via *source* adjacency, retain and refit every outlier component.
+    """
+    from dataclasses import replace
+    from collections import deque
+    from ..core.types import PrimitiveType
+    from .fitting import fit_region_primitive
+    from .revolution_profile import _region
+
+    if cfg.enable_denoising or getattr(mesh,"preprocess_report",{}).get("geometry_repair_applied"):
+        return regions,fits
+    tol=float(cfg.rms_threshold_mm)
+    if tol<=0:return regions,fits
+    candidates=[]
+    for r in regions:
+        f=fits[r.region_id]
+        if f.ptype!=PrimitiveType.PLANE or len(r.face_indices)<8 or f.max_error<=tol:continue
+        p=np.asarray(mesh.vertices[mesh.faces[r.face_indices]],float); o=np.asarray(f.params["origin"]);n=np.asarray(f.params["normal"]);n=n/np.linalg.norm(n)
+        d=np.max(np.abs((p-o)@n),axis=1)
+        normal=np.abs(mesh.face_normals[r.face_indices]@n)
+        good=(d<=tol*.5)&(normal>=.995)
+        areas=mesh.face_areas[r.face_indices]
+        if not np.any(~good) or np.count_nonzero(good)<4:continue
+        if float(areas[good].sum())<.70*float(areas.sum()):continue
+        candidates.append((r,f,good))
+    if not candidates:return regions,fits
+    # Build only the boundary adjacency for the regions which need a split.
+    # Global adjacency is traversed once, not once per plane.
+    candidate_map={r.region_id:(r,f,good) for r,f,good in candidates}
+    affected={int(i):r.region_id for r,_,_ in candidates for i in r.face_indices}
+    graph={i:[] for i in affected}
+    for a,b in np.asarray(mesh.face_adjacency,int):
+        a=int(a);b=int(b)
+        if a in affected and b in affected and affected[a]==affected[b]:
+            graph[a].append(b);graph[b].append(a)
+    staged=[]
+    for r in regions:
+        f=fits[r.region_id]
+        if r.region_id not in candidate_map:
+            staged.append((r,f));continue
+        _,_,good=candidate_map[r.region_id]
+        parts=[]
+        for mask in (good,~good):
+            remaining=set(map(int,r.face_indices[mask]))
+            while remaining:
+                seed=min(remaining);remaining.remove(seed);q=deque([seed]);component=[seed]
+                while q:
+                    u=q.popleft()
+                    for v in graph.get(u,()):
+                        if v in remaining:
+                            remaining.remove(v);component.append(v);q.append(v)
+                ids=np.asarray(sorted(component),dtype=np.int64)
+                rg=_region(mesh,ids)
+                ft=fit_region_primitive(mesh,rg,cfg)
+                if cfg.enable_freeform_fallback and ft.rms_error>tol*1.5:
+                    ft.ptype=PrimitiveType.FREEFORM
+                parts.append((rg,ft))
+        # Verify exact partition before accepting the recovery.
+        ff=np.concatenate([rr.face_indices for rr,_ in parts])
+        if len(ff)!=len(r.face_indices) or not np.array_equal(np.sort(ff),np.sort(r.face_indices)):
+            staged.append((r,f));continue
+        staged.extend(parts)
+    out=[];out_fits={};labels=np.full(len(mesh.faces),-1,np.int64)
+    for rid,(r,f) in enumerate(staged):
+        rr=replace(r,region_id=rid,neighbor_ids=set())
+        if np.any(labels[rr.face_indices]!=-1):raise ValueError("source plane split overlap")
+        labels[rr.face_indices]=rid;out.append(rr);out_fits[rid]=replace(f,region_id=rid)
+    if np.any(labels<0):raise ValueError("source plane split omitted triangles")
+    for a,b in np.asarray(mesh.face_adjacency,int):
+        i,j=int(labels[a]),int(labels[b])
+        if i!=j:out[i].neighbor_ids.add(j);out[j].neighbor_ids.add(i)
+    return out,out_fits
 
 def _merge_coarse_cylinder_bands(mesh, regions, fits, cfg):
     """Complete a partial cylindrical fit with adjoining co-circular plane facets.
@@ -624,3 +706,276 @@ def _recover_precise_ring_cylinder_fragments(mesh,regions,fits,cfg):
     for a,b in np.unique(np.sort(boundary,axis=1),axis=0):
         out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
     return out,out_fits
+
+
+
+def _recover_anchored_dense_cylinder_fragments(mesh,regions,fits,cfg):
+    """Recover measured dense bore/wall fragments with ill-conditioned small fits.
+
+    Thin strips may fit a wildly different cylinder with tiny algebraic RMS.
+    Only a broad, already measured dense-strip cylinder is a support anchor.
+    Reclassify connected source triangles using actual vertices, normals,
+    and chord interiors, never the unreliable small-cylinder parameters.
+    Genuine flat ledges and disjoint or ambiguous supports are preserved.
+    """
+    from dataclasses import replace
+    from ..core.types import PrimitiveType,PrimitiveFit
+    from .revolution_profile import _region
+    from .complex_topology import _connected_components_in_subset
+    from .fitting import _orthonormal_basis
+    if len(mesh.faces)<10000 or cfg.safe_mode or cfg.enable_denoising:
+        return regions,fits
+    tol=min(.0003,float(cfg.rms_threshold_mm)*.006)
+    if tol<=0:return regions,fits
+    rm={r.region_id:r for r in regions}
+    def radial(points,o,ax):
+        d=points-o
+        return d-(d@ax)[...,None]*ax
+    def same(p,q):
+        a=np.asarray(p["axis"]);b=np.asarray(q["axis"])
+        return (abs(float(a@b))>1.-1e-8 and
+            abs(float(p["radius"])-float(q["radius"]))<=tol and
+            np.linalg.norm(np.cross(np.asarray(p["origin"])-np.asarray(q["origin"]),a))<=tol and
+            bool(p["outward"])==bool(q["outward"]))
+    anchors=[]
+    for r in sorted(regions,key=lambda g:-g.area):
+        f=fits[r.region_id];p=f.params
+        if (f.ptype!=PrimitiveType.CYLINDER or not p.get("source_dense_strips")
+                or len(r.face_indices)<40 or f.max_error>tol or p["radius"]<.02):
+            continue
+        ax=np.asarray(p["axis"]);o=np.asarray(p["origin"]);u,v=_orthonormal_basis(ax)
+        xy=radial(mesh.vertices[np.unique(mesh.faces[r.face_indices])],o,ax)
+        ang=np.sort(np.mod(np.arctan2(xy@v,xy@u),2*np.pi))
+        if 2*np.pi-max(np.diff(np.r_[ang,ang[0]+2*np.pi]))<np.deg2rad(60):continue
+        if not any(same(p,fits[i].params) for i in anchors):anchors.append(r.region_id)
+    if not anchors:return regions,fits
+    # The sparse candidates are bounded. Same-support broad patches can
+    # also join, but only through real source adjacency.
+    support={}
+    for i in anchors:
+        p=fits[i].params;o=np.asarray(p["origin"]);ax=np.asarray(p["axis"]);R=float(p["radius"])
+        eligible=set();unstable=set()
+        for r in regions:
+            f=fits[r.region_id];rid=r.region_id
+            if f.ptype not in (PrimitiveType.PLANE,PrimitiveType.CYLINDER):continue
+            equivalent=f.ptype==PrimitiveType.CYLINDER and same(p,f.params)
+            if not equivalent and len(r.face_indices)>180:continue
+            if f.ptype==PrimitiveType.PLANE and f.max_error<=max(5e-6,tol*.03):continue
+            t=mesh.vertices[mesh.faces[r.face_indices]]
+            e=float(np.max(np.abs(np.linalg.norm(radial(t,o,ax),axis=2)-R)))
+            if e>tol:continue
+            # A true plane remains preferable when its measured residual
+            # is at least as good as the independent cylinder witness.
+            if f.ptype==PrimitiveType.PLANE and f.max_error<=max(5e-6,2*e):continue
+            c=t.mean(axis=1);cr=radial(c,o,ax);rr=np.linalg.norm(cr,axis=1)
+            d=np.einsum("ij,ij->i",mesh.face_normals[r.face_indices],cr/np.maximum(rr,1e-12)[:,None])
+            if not p["outward"]:d=-d
+            if np.min(d)<.995:continue
+            witnesses=np.stack((c,(t[:,0]+t[:,1])*.5,(t[:,1]+t[:,2])*.5,(t[:,2]+t[:,0])*.5),axis=1)
+            if np.max(np.abs(np.linalg.norm(radial(witnesses,o,ax),axis=2)-R))>min(.005,R*.02,float(cfg.rms_threshold_mm)*.25):continue
+            eligible.add(rid)
+            if f.ptype==PrimitiveType.CYLINDER and not equivalent:
+                unstable.add(rid)
+        if unstable:support[i]=(eligible,unstable)
+    if not support:return regions,fits
+    # Reject ambiguous non-equivalent supports, then recover only actual
+    # connected source components containing a broad anchor and an
+    # independently demonstrated ill-conditioned curved fragment.
+    assignments={}
+    for i,(eligible,_) in support.items():
+        for j in eligible:assignments.setdefault(j,[]).append(i)
+    replacements={};used=set()
+    for i,(eligible,unstable) in support.items():
+        p=fits[i].params
+        keep={j for j in eligible if j not in used and all(same(p,fits[k].params) for k in assignments[j])}
+        if i not in keep:continue
+        remaining=set(keep)
+        while remaining:
+            seed=min(remaining);remaining.remove(seed);g={seed};pending=[seed]
+            while pending:
+                for n in rm[pending.pop()].neighbor_ids:
+                    if n in remaining:remaining.remove(n);g.add(n);pending.append(n)
+            if not g&unstable or not any(fits[j].params.get("source_dense_strips") and
+                fits[j].ptype==PrimitiveType.CYLINDER and same(p,fits[j].params) for j in g):
+                continue
+            ids=np.sort(np.concatenate([rm[j].face_indices for j in g]))
+            comp=list(_connected_components_in_subset(mesh,ids))
+            if len(comp)!=1 or len(comp[0])!=len(ids):continue
+            rr=_region(mesh,ids)
+            if not rr.boundary_loops:continue
+            ax=np.asarray(p["axis"]);o=np.asarray(p["origin"])
+            radii=np.linalg.norm(radial(mesh.vertices[np.unique(mesh.faces[ids])],o,ax),axis=1)
+            R=float(np.median(radii));err=np.abs(radii-R)
+            if err.max()>tol:continue
+            prm=dict(p,radius=R,source_anchored_cylinder_fragments=len(g)-1)
+            fit=PrimitiveFit(-1,PrimitiveType.CYLINDER,prm,float(np.sqrt(np.mean(err*err))),float(err.max()),1.)
+            replacements[min(g)]=(rr,fit);used.update(g)
+    if not replacements:return regions,fits
+    staged=[replacements[r.region_id] if r.region_id in replacements else (r,fits[r.region_id])
+            for r in regions if r.region_id in replacements or r.region_id not in used]
+    labels=np.full(len(mesh.faces),-1,dtype=np.int64);out=[];out_fits={}
+    for rid,(r,f) in enumerate(staged):
+        rr=replace(r,region_id=rid,neighbor_ids=set());labels[rr.face_indices]=rid
+        out.append(rr);out_fits[rid]=replace(f,region_id=rid)
+    adj=labels[mesh.face_adjacency];bound=adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)]
+    for a,b in np.unique(np.sort(bound,axis=1),axis=0):
+        out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
+    return out,out_fits
+
+
+
+def _recover_precision_coaxial_profiles(mesh,regions,fits,cfg):
+    """Topology needs a more precise source support than global fitting RMS.
+
+    At the interface of two measured coaxial surfaces, a single loose cone,
+    torus or sphere fit may meet .05 mm yet create hundreds of unsewable
+    edges. Use independent precise axes and exact meridian line/arc
+    partitions; every original triangle is covered. Already precise
+    untouched profiles are not repartitioned.
+    """
+    from dataclasses import replace
+    from ..core.types import PrimitiveType
+    from .revolution_profile import (_region,_axis_candidates,_profile,
+                                    _constrained_fit,split_revolution_profile)
+    from .complex_topology import _connected_components_in_subset
+    if (len(mesh.faces)<10000 or mesh.bbox_diag>100. or cfg.safe_mode
+            or cfg.enable_denoising):return regions,fits
+    tol=max(.0001,min(.0004,float(cfg.rms_threshold_mm)*.004))
+    allowable=(PrimitiveType.CYLINDER,PrimitiveType.CONE,PrimitiveType.TORUS,PrimitiveType.SPHERE)
+    def rebuild(parts):
+        labels=np.full(len(mesh.faces),-1,dtype=np.int64);out=[];out_fits={}
+        for rid,(r,f) in enumerate(parts):
+            rr=replace(r,region_id=rid,neighbor_ids=set());labels[rr.face_indices]=rid
+            out.append(rr);out_fits[rid]=replace(f,region_id=rid)
+        adj=labels[mesh.face_adjacency]
+        for a,b in np.unique(np.sort(adj[(adj[:,0]!=adj[:,1])&(adj>=0).all(axis=1)],axis=1),axis=0):
+            out[int(a)].neighbor_ids.add(int(b));out[int(b)].neighbor_ids.add(int(a))
+        return out,out_fits
+    parts=[];changed=False
+    for r in regions:
+        f=fits[r.region_id]
+        if (f.ptype not in allowable or not 300<=len(r.face_indices)<=40000
+                or f.max_error<=max(.0005,2.5*tol)):
+            parts.append((r,f));continue
+        # This routine already has compact-profile, independent-axis,
+        # source-adjacency, full-partition and precise residual gates.
+        split=split_revolution_profile(mesh,r,fits,cfg)
+        if split is None:
+            # A whole near-tangent segment can be fitted to the wrong
+            # primitive (e.g. a sphere in place of a ring-torus fillet).
+            # Refit its entire observed meridian, with both line and arc
+            # hypotheses, and only keep a substantially more precise fit.
+            best=None
+            for ax,o in _axis_candidates(mesh,r,fits,cfg):
+                q,_=_profile(mesh.vertices[np.unique(mesh.faces[r.face_indices])],ax,o)
+                c=q.mean(axis=0)
+                _,_,vt=np.linalg.svd(q-c,full_matrices=False);n=vt[-1]
+                choices=[("line",np.r_[n,n@c])]
+                # Center before algebraic circle fitting for conditioning.
+                qq=q-c;A=np.c_[2*qq,np.ones(len(qq))];b=np.einsum("ij,ij->i",qq,qq)
+                try:
+                    sol=np.linalg.lstsq(A,b,rcond=None)[0];radius2=sol[2]+sol[:2]@sol[:2]
+                    if radius2>0. and np.isfinite(radius2):
+                        choices.append(("circle",np.r_[c+sol[:2],np.sqrt(radius2)]))
+                except np.linalg.LinAlgError:pass
+                for kind,h in choices:
+                    try:trial=_constrained_fit(mesh,r.face_indices,ax,o,kind,h,tol)
+                    except Exception:continue
+                    if (trial is not None and trial.ptype in allowable and trial.max_error<=tol*2
+                            and trial.rms_error<f.rms_error*.1
+                            and (best is None or trial.rms_error<best.rms_error)):
+                        best=trial
+            if best is not None:split=[(r,best)]
+        if not split:
+            parts.append((r,f));continue
+        candidate_ids=np.sort(np.concatenate([g.face_indices for g,_ in split]))
+        if not np.array_equal(candidate_ids,np.sort(r.face_indices)):
+            parts.append((r,f));continue
+        changed=True
+        for g,nf in split:
+            parts.append((g,replace(nf,params=dict(nf.params,source_precision_profile_recovered=True))))
+    if not changed:return regions,fits
+    regions,fits=rebuild(parts);rm={r.region_id:r for r in regions}
+    # Merge same actual source support after exact partition. This is
+    # necessary when one physical cone/torus was previously split into
+    # multiple neighbouring segmentation fragments.
+    used=set();replacement={}
+    for r in sorted(regions,key=lambda g:-g.area):
+        rid=r.region_id;f=fits[rid];p=f.params
+        if rid in used or f.ptype not in (PrimitiveType.CONE,PrimitiveType.TORUS) or f.max_error>tol*2:
+            continue
+        ax=np.asarray(p["axis"],float)
+        if f.ptype==PrimitiveType.CONE:
+            o=np.asarray(p["origin"],float);slope=float(np.tan(p["half_angle"]))
+            n=np.array([-slope,1.]);n/=np.linalg.norm(n)
+            h=np.r_[n,n[1]*float(p["ref_radius"])];kind="line"
+        else:
+            o=np.asarray(p["center"],float);h=np.r_[0.,p["major_radius"],p["minor_radius"]];kind="circle"
+        def source_supported(other):
+            of=fits[other]
+            plane_strip=of.ptype==PrimitiveType.PLANE
+            if of.ptype not in allowable and not plane_strip:return False
+            ids=rm[other].face_indices
+            if plane_strip and len(ids)>64:return False
+            t=mesh.vertices[mesh.faces[ids]]
+            q,_=_profile(t.reshape(-1,3),ax,o)
+            dist=(np.abs(q@h[:2]-h[2]) if kind=="line" else np.abs(np.linalg.norm(q-h[:2],axis=1)-h[2]))
+            if dist.max()>(min(1e-5,tol*.05) if plane_strip else tol*2):return False
+            if plane_strip:
+                # A narrow original facet strip can be exactly planar
+                # even though all its vertices belong to a cone. Require
+                # independent source support, bounded chord and normal;
+                # exact planar strips must be surrounded by a single
+                # analytic region and occupy at most three meridians.
+                if of.max_error<=1e-5:
+                    if not rm[other].neighbor_ids or not rm[other].neighbor_ids<=group:return False
+                    from .fitting import _orthonormal_basis
+                    u,v=_orthonormal_basis(ax)
+                    rel=t.reshape(-1,3)-o
+                    a=np.sort(np.mod(np.arctan2(rel@v,rel@u),2*np.pi))
+                    gaps=np.diff(np.r_[a,a[0]+2*np.pi]);cut=int(np.argmax(gaps))
+                    width=2*np.pi-gaps[cut]
+                    if width>.12 or np.count_nonzero(gaps>5e-5)>3:return False
+                elif of.max_error<=max(2*float(dist.max()),1e-5):
+                    return False
+            cq,rad=_profile(mesh.face_centroids[ids],ax,o)
+            rd=rad/np.maximum(cq[:,1,None],1e-12)
+            if kind=="line":pred=n[1]*rd+n[0]*ax
+            else:pred=(cq[:,0]-h[0])[:,None]*ax+(cq[:,1]-h[1])[:,None]*rd
+            pred/=np.maximum(np.linalg.norm(pred,axis=1)[:,None],1e-12)
+            dots=np.einsum("ij,ij->i",mesh.face_normals[ids],pred)
+            if not p.get("outward",True):dots=-dots
+            if np.min(dots)<(.995 if plane_strip else .94):return False
+            # Chord interiors remain bounded by actual requested tolerance;
+            # no adjacent planar trim or unrelated material is swallowed.
+            qmid,_=_profile(t.mean(axis=1),ax,o)
+            mid=(np.abs(qmid@h[:2]-h[2]) if kind=="line" else np.abs(np.linalg.norm(qmid-h[:2],axis=1)-h[2]))
+            return mid.max()<=min(.005,float(cfg.rms_threshold_mm)*.25)
+        group={rid};pending=[rid];seen={rid}
+        while pending:
+            for nb in rm[pending.pop()].neighbor_ids:
+                if nb in seen or nb in used:continue
+                seen.add(nb)
+                if source_supported(nb):group.add(nb);pending.append(nb)
+        # A planar chord strip may initially border several pieces of
+        # the same cone. Once those pieces have been joined, reconsider
+        # that enclosed strip against the now-complete source support.
+        for nb in sorted({n for i in group for n in rm[i].neighbor_ids}-group-used):
+            if fits[nb].ptype==PrimitiveType.PLANE and source_supported(nb):
+                group.add(nb)
+        if len(group)<2 or not any(fits[i].params.get("source_precision_profile_recovered") for i in group):
+            continue
+        ids=np.sort(np.concatenate([rm[i].face_indices for i in group]))
+        comp=list(_connected_components_in_subset(mesh,ids))
+        if len(comp)!=1 or len(comp[0])!=len(ids):continue
+        try:trial=_constrained_fit(mesh,ids,ax,o,kind,h,tol)
+        except Exception:continue
+        if trial is None or trial.ptype!=f.ptype or trial.max_error>tol*2:continue
+        g=_region(mesh,ids)
+        if not g.boundary_loops:continue
+        trial=replace(trial,params=dict(trial.params,source_precision_profile_recovered=True,
+                                       source_profile_fragments=len(group)-1))
+        replacement[min(group)]=(g,trial);used.update(group)
+    if not replacement:return regions,fits
+    return rebuild([replacement[r.region_id] if r.region_id in replacement else (r,fits[r.region_id])
+                    for r in regions if r.region_id in replacement or r.region_id not in used])

@@ -83,3 +83,42 @@ def test_precise_ring_fragments_absorb_only_source_certified_cylinder():
     assert rr[cyl_part.region_id].ptype==PrimitiveType.CYLINDER
     assert rr[true_plane.region_id].ptype==PrimitiveType.PLANE
     assert np.array_equal(np.sort(np.concatenate([a.face_indices for a in refined])),np.arange(len(mesh.faces)))
+
+
+def test_dense_anchor_recovers_ill_conditioned_curved_fragment_not_cap():
+    from dataclasses import replace
+    from mesh2step.geometry.region_refinement import _recover_anchored_dense_cylinder_fragments
+    mesh,regs,fits=_fixture()
+    regs,fits=_recover_ring_supported_cylinders(mesh,regs,fits,PipelineConfig())
+    cyl=next(r for r in regs if fits[r.region_id].ptype==PrimitiveType.CYLINDER)
+    cap=next(r for r in regs if fits[r.region_id].ptype==PrimitiveType.PLANE and cyl.region_id in r.neighbor_ids)
+    split_cyl=np.sort(cyl.face_indices)[:6]
+    split_cap=np.sort(cap.face_indices)[:3]
+    parts=[]
+    for r in regs:
+        fit=fits[r.region_id]
+        split=split_cyl if r.region_id==cyl.region_id else split_cap if r.region_id==cap.region_id else None
+        ids=np.setdiff1d(r.face_indices,split) if split is not None else r.face_indices
+        if r.region_id==cyl.region_id:fit=replace(fit,params=dict(fit.params,source_dense_strips=True))
+        parts.append((_region(mesh,ids),fit))
+        if r.region_id==cyl.region_id:
+            # Ill-conditioned near-tangent strip admits an arbitrarily
+            # large fitted cylinder, despite being real R1 source.
+            bad=dict(fit.params,origin=np.array([3.,0.,0.]),radius=4.)
+            parts.append((_region(mesh,split_cyl),PrimitiveFit(-1,PrimitiveType.CYLINDER,bad,1e-7,1e-6,1.)))
+        elif r.region_id==cap.region_id:
+            parts.append((_region(mesh,split_cap),PrimitiveFit(-1,PrimitiveType.PLANE,fit.params,.001,.001,1.)))
+    labels=np.full(len(mesh.faces),-1,dtype=int);out=[];new_fits={}
+    for i,(r,f) in enumerate(parts):
+        rr=replace(r,region_id=i,neighbor_ids=set())
+        labels[rr.face_indices]=i;out.append(rr);new_fits[i]=replace(f,region_id=i)
+    for a,b in labels[mesh.face_adjacency]:
+        if a!=b:out[a].neighbor_ids.add(int(b));out[b].neighbor_ids.add(int(a))
+    refined,new=_recover_anchored_dense_cylinder_fragments(mesh,out,new_fits,PipelineConfig())
+    recovered=next(r for r in refined if np.all(np.isin(split_cyl,r.face_indices)))
+    cap_fragment=next(r for r in refined if np.all(np.isin(split_cap,r.face_indices)))
+    assert new[recovered.region_id].params["source_anchored_cylinder_fragments"]>=1
+    assert abs(new[recovered.region_id].params["radius"]-1.)<1e-7
+    assert len(recovered.face_indices)==len(cyl.face_indices)
+    assert new[cap_fragment.region_id].ptype==PrimitiveType.PLANE
+    assert np.array_equal(np.sort(np.concatenate([r.face_indices for r in refined])),np.arange(len(mesh.faces)))

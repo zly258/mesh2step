@@ -14,6 +14,7 @@ dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
     "trimesh>=4.0",
+    "shapely>=2.0",
     "cadquery-ocp>=7.7.2,<8.1",
 ]
 

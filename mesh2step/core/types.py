@@ -56,6 +56,7 @@ class PipelineConfig:
     safe_mode: bool = False
     enable_verified_reduced_reference: bool = False  # opt-in; requires optional desktop VTK
     enable_compound_split: bool = True
+    auto_split_positive_stl: bool = True  # only independently closed, positive oriented source shells
     # Bound expensive speculative fitting of a single unresolved region.
     # Clean analytic fits on dense meshes are not subject to this cap.
     max_speculative_region_faces: int = 150000

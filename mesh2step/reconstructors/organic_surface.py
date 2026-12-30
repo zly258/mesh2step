@@ -270,8 +270,18 @@ def _partition_organic_region(
         if not small_pids or len(unique_ids) <= 1:
             break
         changed = False
+        # On a dense cast/scan region, disconnected labels can number
+        # thousands even if initial k is small. Repeated full-label scans
+        # in the tiny-patch loop are quadratic. Build indexed membership
+        # once per pass, updating only the two touched groups after merges.
+        members = None
+        if m>=5000:
+            order=np.argsort(labels,kind="stable")
+            ends=np.r_[0,np.cumsum(counts)]
+            members={int(pid):order[ends[j]:ends[j+1]] for j,pid in enumerate(unique_ids)}
         for pid in small_pids:
-            idx = np.where(labels == pid)[0]
+            idx = (members.get(pid,np.empty(0,dtype=np.int64)) if members is not None
+                   else np.where(labels == pid)[0])
             if len(idx) == 0:
                 continue
             p_n = (normals[idx] * areas[idx, None]).sum(axis=0)
@@ -288,7 +298,8 @@ def _partition_organic_region(
             best_nb = None
             best_dot = -2.0
             for npid in nb_pids:
-                nidx = np.where(labels == npid)[0]
+                nidx = (members.get(npid,np.empty(0,dtype=np.int64)) if members is not None
+                        else np.where(labels == npid)[0])
                 if len(nidx) == 0:
                     continue
                 nn = (normals[nidx] * areas[nidx, None]).sum(axis=0)
@@ -300,6 +311,9 @@ def _partition_organic_region(
                         best_nb = npid
             if best_nb is not None:
                 labels[idx] = best_nb
+                if members is not None:
+                    members[best_nb]=np.sort(np.concatenate((members[best_nb],idx)))
+                    members.pop(pid,None)
                 changed = True
         if not changed:
             break
@@ -1076,23 +1090,29 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
             local=np.concatenate([local,sup],axis=0)
         core_owner=None
         ambiguous=np.zeros(len(grid),dtype=bool)
+        # Batched exact plane/UV coefficients eliminate thousands of tiny
+        # Python LAPACK dispatches. Keep rasterization order and overlap,
+        # halo, source witness and final STEP gates entirely unchanged.
+        local_uv=local[:,:,:2]
+        mats=np.concatenate((local_uv,np.ones((*local_uv.shape[:2],1))),axis=2)
+        plane_coeffs=np.linalg.solve(mats,local[:,:,2,None])[...,0]
+        edge_mats=np.stack((local_uv[:,1]-local_uv[:,0],local_uv[:,2]-local_uv[:,0]),axis=2)
+        inverses=np.linalg.inv(edge_mats)
+        lows=local_uv.min(axis=1)-1e-7*span
+        highs=local_uv.max(axis=1)+1e-7*span
+        ibeg=np.searchsorted(us,lows[:,0],side="left");iend=np.searchsorted(us,highs[:,0],side="left")
+        jbeg=np.searchsorted(vs,lows[:,1],side="left");jend=np.searchsorted(vs,highs[:,1],side="left")
         for k,t in enumerate(local):
             if k==core_count:
                 core_owner=owner.copy()
             is_halo=k>=core_count
-            mat = np.column_stack((t[:,:2],np.ones(3)))
-            coeff = np.linalg.solve(mat,t[:,2])
+            coeff=plane_coeffs[k]
             planes.append(coeff)
-            a,b,c=t[:,:2]
-            inv = np.linalg.inv(np.column_stack((b-a,c-a)))
-            # Rasterize only the occupied grid rectangle. On dense source
-            # tessellation this avoids rechecking thousands of distant
-            # grid points for every tiny triangle. The same barycentric
-            # and overlap tests apply to every potentially covered point.
-            low=t[:,:2].min(axis=0)-1e-7*span
-            high=t[:,:2].max(axis=0)+1e-7*span
-            i0,i1=np.searchsorted(us,[low[0],high[0]],side="left")
-            j0,j1=np.searchsorted(vs,[low[1],high[1]],side="left")
+            a=t[0,:2]
+            inv=inverses[k]
+            # Rasterize only occupied rectangles; source ordering retained.
+            i0,i1=ibeg[k],iend[k]
+            j0,j1=jbeg[k],jend[k]
             if i0>=i1 or j0>=j1:
                 continue
             ids=(np.arange(i0,i1)[:,None]*grid_n+np.arange(j0,j1)[None,:]).ravel()
@@ -1273,6 +1293,8 @@ def try_build_organic_bspline_faces(
     mesh: MeshData,
     refined_verts: np.ndarray,
     cfg: PipelineConfig | None = None,
+    *,
+    source_failure_cache=None,
 ) -> list[TopoDS_Shape] | None:
     """Reconstruct a closed or open organic/sculpted FREEFORM region as smooth bicubic B-Spline faces.
 
@@ -1322,6 +1344,20 @@ def try_build_organic_bspline_faces(
     labels, _adj = _partition_organic_region(tris, verts, normals, areas)
     n_patches = int(labels.max()) + 1
     if n_patches < 2:
+        return None
+    if n_tris>5000 and n_patches>96:
+        # This is not a 48-patch surface: disconnected fragments inflated
+        # the actual work well past the input budget. The bounded measured
+        # source route weighs coverage by area and keeps every residual
+        # triangle, so it can decline rather than make hundreds of guessed
+        # spline faces. Small physical models already tried that route.
+        if mesh.bbox_diag>100. and n_tris<=40000 and cfg is not None and not cfg.safe_mode:
+            recovered=build_dense_source_region_reference(mesh,region,cfg,failure_cache=source_failure_cache)
+            if recovered:
+                faces,info=recovered
+                result=OrganicPatchResult(faces)
+                result.faceted_triangles=info["exact_faceted_triangles"]
+                return result
         return None
 
     # 2. Extract oriented simple CCW boundary loops per patch
@@ -1647,7 +1683,12 @@ def _build_source_chart_patches(t, v, cfg, *, max_seconds, max_trials, max_depth
     a=n*.5
     normals=cross/n[:,None]
     labels,adj=_partition_organic_region(t,v,normals,a,max_patches=56 if len(t)>5000 else 48)
-    queue=deque((np.flatnonzero(labels==i),0) for i in np.unique(labels))
+    ids,counts=np.unique(labels,return_counts=True)
+    order=np.argsort(labels,kind="stable");ends=np.r_[0,np.cumsum(counts)]
+    parts=[order[ends[j]:ends[j+1]] for j in range(len(ids))]
+    if len(t)>5000:
+        parts.sort(key=lambda ix:-float(a[ix].sum()))
+    queue=deque((ix,0) for ix in parts)
     accepted=[];failed=[];smooth_area=0.;trials=0;halo_charts=0
     deadline=time.monotonic()+float(max_seconds)
     while queue:
@@ -1725,7 +1766,7 @@ def _build_source_chart_patches(t, v, cfg, *, max_seconds, max_trials, max_depth
     return independent,info
 
 
-def build_dense_source_region_reference(mesh, region, cfg):
+def build_dense_source_region_reference(mesh, region, cfg, *, failure_cache=None, max_seconds=75.):
     """Recover a dense measured freeform region without guessing a surface.
 
     Each local heightfield is source-trimmed and bidirectionally validated.
@@ -1735,17 +1776,28 @@ def build_dense_source_region_reference(mesh, region, cfg):
     count=len(region.face_indices)
     if not 5000<count<=40000:
         return None
+    # This source-only reconstruction does not use snapped or refined
+    # vertices. During one reconstruct_brep transaction the strip/refillet
+    # and direct builds can request the same expensive rejected chart.
+    # Memoize only negative results; do not reuse mutable native faces.
+    key=None
+    if failure_cache is not None:
+        key=(np.sort(np.asarray(region.face_indices,np.int64)).tobytes(),float(cfg.rms_threshold_mm),float(max_seconds))
+        if key in failure_cache:return None
+    def reject():
+        if key is not None:failure_cache.add(key)
+        return None
     t=np.asarray(mesh.faces[region.face_indices],dtype=int)
     v=np.asarray(mesh.vertices,float)
-    result=_build_source_chart_patches(t,v,cfg,max_seconds=75.,max_trials=200,
+    result=_build_source_chart_patches(t,v,cfg,max_seconds=max_seconds,max_trials=200,
                                   max_depth=3,min_area_ratio=.65,max_exact=6000,share_edges=True)
-    if result is None:return None
+    if result is None:return reject()
     faces,info=result
-    if info["source_triangle_coverage"]!=count:return None
+    if info["source_triangle_coverage"]!=count:return reject()
     # Require a complete source partition and all valid face geometry.
     # Whole assembly/export readback remains the final independent gate.
     if not all(BRepCheck_Analyzer(face).IsValid() for face in faces):
-        return None
+        return reject()
     return faces,info
 
 
@@ -1774,3 +1826,36 @@ def build_bounded_source_surface_reference(mesh, cfg):
     q=audit_shape(compound)
     if not q["brep_valid"] or q["num_faces"]!=len(faces):return None
     return compound,info
+
+
+def try_build_local_nurbs_reference(mesh, region, cfg, *, max_seconds=8.):
+    """Local, bounded, source-trimmed NURBS before exact triangle reference.
+
+    Geometry is fitted in this region's own coordinates regardless of the
+    overall assembly size. A physically unsupported freeform fit is rejected;
+    incomplete charts must not be mistaken for a successfully rebuilt solid.
+    """
+    import time
+    count=len(region.face_indices)
+    if not cfg.enable_freeform_fallback or not 24<=count<=5000 or max_seconds<=0:
+        return None
+    tris=np.asarray(mesh.faces[region.face_indices],dtype=np.int64)
+    verts=np.asarray(mesh.vertices,dtype=float)
+    deadline=time.monotonic()+max_seconds
+    # One compact, simply trimmed chart is far cheaper than partitioning.
+    if count<=3000:
+        for grid in (24,36,60):
+            if time.monotonic()>=deadline:break
+            candidate=_fit_source_heightfield_patch(tris,verts,float(cfg.rms_threshold_mm),grid_n=grid)
+            if candidate is not None and BRepCheck_Analyzer(candidate).IsValid():
+                return [candidate],{"spline_faces":1,"exact_faceted_triangles":0,
+                    "source_triangle_coverage":count,"smooth_source_area_ratio":1.}
+    remaining=deadline-time.monotonic()
+    if remaining<1 or count<80:return None
+    result=_build_source_chart_patches(tris,verts,cfg,max_seconds=remaining,max_trials=32,
+                    max_depth=2,min_area_ratio=.65,max_exact=min(1500,int(count*.35)),share_edges=True)
+    if result is None:return None
+    faces,info=result
+    if info["source_triangle_coverage"]!=count or not all(BRepCheck_Analyzer(x).IsValid() for x in faces):
+        return None
+    return faces,info
