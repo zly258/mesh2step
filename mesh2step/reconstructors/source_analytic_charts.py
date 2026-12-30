@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -710,7 +710,12 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                     expanded,left,updates,extension=extend_measured_heightfields(mesh,specs,residual,tol,height_charts,debug)
                     if extension:
                         specs,residual=expanded,left
-                        height_proofs=[updates.get(id(p),p) for p in height_proofs]
+                        # Retain the identity of each measured chart after extension.
+                        new_proofs=[updates.get(id(p),p) for p in height_proofs]
+                        for (old_ix,old_spec),(new_ix,new_spec) in zip(before_height[0],expanded):
+                            old=height_charts.get(id(old_spec[0]))
+                            if old is not None:height_charts[id(new_spec[0])]=updates.get(id(old),old)
+                        height_proofs=new_proofs
                         residual_proofs+=extension
                     else:before_height=None
                 except Exception:
@@ -789,6 +794,15 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
             more,left,proof=recover_residual_measured_cylindrical_strips(mesh,residual,regions,fits,tol,debug,include_freeform=True)
             if more:
                 projected_proofs=old_projected+proof
+                if recover_heightfield_groups:
+                    from .source_residual_primitives import extend_measured_heightfield_groups
+                    expanded,remaining,updates,extra=extend_measured_heightfield_groups(mesh,specs+more,left,tol,height_charts,debug)
+                    if extra:
+                        # Complete source coverage and strict shared-edge validation
+                        # must hold; otherwise preserve the prior measured strips.
+                        trial=finish(expanded,remaining,residual_proofs+proof+extra,
+                                     [updates.get(id(p),p) for p in height_proofs])
+                        if trial is not None:return trial
                 trial=finish(specs+more,left,residual_proofs+proof,height_proofs)
                 if trial is not None:return trial
         except Exception as error:

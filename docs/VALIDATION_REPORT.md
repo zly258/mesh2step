@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实机器人重建加速（第二十五阶段）](#phase-25) · [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [真实阀体折回面修复（第二十三阶段）](#phase-23) · [最新结构化实测记录](validation/phase_0174_results.json)
+**最新阶段 / Latest:** [真实源相邻曲面补全（第二十六阶段）](#phase-26) · [真实机器人重建加速（第二十五阶段）](#phase-25) · [真实粗分段曲线恢复（第二十四阶段）](#phase-24) · [最新结构化实测记录](validation/phase_0178_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1648,3 +1648,32 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 | festo_body09 | B | 214 | 0 | 0.019441676 |
 
 十真实control保持9 A/B、小GP8 C；完整69模块389通过、1跳过、0失败。
+
+
+<a id="phase-26"></a>
+
+## Phase 26: source-connected measured chart completion / 第二十六阶段
+
+[真实 STEP 读回及结构化记录](validation/phase_0178_results.json)。对真实已验证的测量高度曲面，尝试合并原始拓扑上真实相邻的剩余源三角小连通组：总剩余不超过200个、每组不超过12个，至少两条实际共享边且相邻原源法向dot≥0.97；孤立单片仅在一条实际共享边且法向dot≥0.995时尝试。整片已有曲面和新增原源片重新通过真实源域、裁剪、连续高度证明，再进行共享边重建和独立实际STEP双向验收；不凭空补面，不丢弃源片，不放宽0.05 mm。新候选不通过则保留此前实际通过的条带候选，重复验证未产生新证据时不重复尝试。
+
+| 真实模型 | 原始网格三角面 | 阶段24 → 本次生产CLI CAD面 | 原 → 本次源参考余片 | 原 → 本次参考面积比例 | 综合验收 mm | 实际秒 |
+|---|---:|---|---|---|---:|---:|
+| festo_body01 | 19,566 | B 178 → B 178 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019504939 | 157.65 |
+| festo_body02 | 4,838 | B 134 → B 134 | 0 → 0 | 0.00000000% → 0.00000000% | 0.035333728 | 117.71 |
+| festo_body04 | 10,786 | C 242 → C 206 | 41 → 5 | 0.00624733% → 0.00098563% | 0.038756390 | 196.31 |
+| festo_body05 | 31,110 | B 264 → B 264 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019358455 | 146.84 |
+| festo_body06 | 11,720 | C 259 → C 234 | 88 → 63 | 0.45272691% → 0.44527837% | 0.039561876 | 185.87 |
+| festo_body07 | 10,246 | C 419 → C 419 | 252 → 252 | 1.05308061% → 1.05308061% | 0.047054491 | 136.52 |
+| festo_body09 | 17,354 | B 214 → B 214 | 0 → 0 | 0.00000000% → 0.00000000% | 0.019441676 | 75.45 |
+
+阀体04实际STEP独立读回：242→206面，17组真实连续重证覆盖36源三角面，源参考余片41→5，实际面积0.00098563%，综合验收0.038756390 mm，实际等级C。仍含源参考片，不计逆向成功。
+
+![Actual source and independently reloaded STEP: valve 04](validation/images/phase26_festo_body04.jpg)
+
+阀体06实际STEP独立读回：259→234面，9组真实连续重证覆盖25源三角面，源参考余片88→63，实际面积0.44527837%，综合验收0.039561876 mm，实际等级C。仍含源参考片，不计逆向成功。
+
+![Actual source and independently reloaded STEP: valve 06](validation/images/phase26_festo_body06.jpg)
+
+十真实control保持原有几何验证等级；完整69模块391通过、1跳过、0失败。原数据均与历史真实源相同，不把重复验证计作新增成功。
+
+并发计时异常原记录及原阈值隔离复测一并保留。

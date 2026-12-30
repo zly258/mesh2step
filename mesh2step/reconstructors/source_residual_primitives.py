@@ -254,3 +254,67 @@ def extend_measured_heightfields(mesh,specs,residual,tol,measured,debug=False):
         out.append((combined,new_spec))
     if debug:print('EXTENDED_MEASURED_HEIGHTFIELD',len(proofs),sum(p['added_source_triangles'] for p in proofs),flush=True)
     return out,np.asarray(sorted(left),np.int64),updates,proofs
+
+def extend_measured_heightfield_groups(mesh,specs,residual,tol,measured,debug=False):
+    """Try connected, tiny residual groups supported by adjacent measured charts.
+    This is a bounded diagnostic; complete old+new provenance is re-proved.
+    """
+    from .organic_surface import _fit_source_heightfield_patch
+    if not measured or not 0<len(residual)<=200:return specs,residual,{},[]
+    n=len(mesh.faces);adj=[[] for _ in range(n)]
+    for a,b in mesh.face_adjacency:adj[a].append(b);adj[b].append(a)
+    left=set(map(int,residual));out=list(specs);proofs=[];updates={};attempts=0
+    # Existing chart owners, never split or move their source triangles.
+    owner=np.full(n,-1,np.int64)
+    original_proof={i:measured.get(id(spec[0])) for i,(_,spec) in enumerate(out)}
+    for i,(ix,_) in enumerate(out):owner[ix]=i
+    pending=set(left);groups=[]
+    while pending:
+        j=min(pending);pending.remove(j);stack=[j];g=[j]
+        while stack:
+            k=stack.pop()
+            for q in adj[k]:
+                if q in pending:pending.remove(q);stack.append(q);g.append(q)
+        groups.append(g)
+    # Prefer physically coherent larger patches rather than arbitrary singleton.
+    for g in sorted(groups,key=lambda g:-float(mesh.face_areas[g].sum())):
+        if len(g)>12 or attempts>=36:continue
+        gs=set(g);contacts={}
+        for j in g:
+            for k in adj[j]:
+                oi=int(owner[k])
+                if oi>=0:contacts.setdefault(oi,[]).append((j,k))
+        for i,edges in sorted(contacts.items(),key=lambda a:-len(a[1])):
+            ix,spec=out[i];old=measured.get(id(spec[0]))
+            if old is None or len(ix)+len(g)>500 or len(g)>max(4,len(ix)//4):continue
+            contact_dot=min(float(mesh.face_normals[j]@mesh.face_normals[k]) for j,k in edges)
+            # Only an isolated residual triangle with nearly aligned
+            # actual normals may use a single true source-edge contact.
+            # Complete trimmed-domain continuous proof remains required.
+            if len(edges)<2 and not (len(g)==1 and contact_dot>=.995):continue
+            if contact_dot<.97:continue
+            if np.min(mesh.face_normals[g]@mesh.face_normals[g].T)<.97:continue
+            combined=np.asarray(sorted(set(map(int,ix))|gs),np.int64)
+            ns=mesh.face_normals[combined];mean=(ns*mesh.face_areas[combined,None]).sum(0)
+            accepted=None
+            for axis in (None,-1,int(np.argmax(np.abs(mean)))):
+                if attempts>=36:break
+                attempts+=1;pp=[]
+                try:
+                    r=_fit_source_heightfield_patch(mesh.faces[combined],mesh.vertices,tol,
+                        grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
+                        axis_index=axis,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+                except Exception:r=None
+                if r is not None and r[1] is not None and pp:
+                    accepted=(r[1],pp[0]);break
+            if accepted is None:continue
+            new,p=accepted;updated=dict(old);updated.update(p)
+            updated['source_triangles']=len(combined);updated['added_source_triangles']=len(g)
+            updated['previous_source_triangles']=len(ix)
+            updates[id(original_proof[i])]=updated;measured[id(new[0])]=updated
+            out[i]=(combined,new);owner[g]=i;left.difference_update(g)
+            proofs.append({'kind':'measured_heightfield_connected_group_extension','source_triangles':len(combined),
+                'added_source_triangles':len(g),'continuous_height_bound_mm':p['continuous_height_bound_mm']})
+            break
+    if debug:print('CONNECTED_HEIGHT_GROUPS',len(proofs),sum(p['added_source_triangles'] for p in proofs),'attempts',attempts,flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,proofs

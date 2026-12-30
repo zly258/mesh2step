@@ -115,3 +115,72 @@ def test_measured_heightfield_extension_reproves_actual_adjacent_source_only():
     assert np.array_equal(unchanged[0][0],ix)
     assert np.array_equal(unclaimed,[missing,count])
     assert not no_updates and not no_proofs
+
+def test_connected_measured_heightfield_group_reproves_complete_source_patch():
+    from types import SimpleNamespace
+    import trimesh
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.reconstructors.source_residual_primitives import extend_measured_heightfield_groups
+    n=9
+    u,v=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    vertices=np.c_[u.ravel(),v.ravel(),(.15*u*u+.05*v*v+.02*u*v).ravel()]
+    triangles=[];missing=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n
+            if 3<=i<5 and 3<=j<5:missing.extend((len(triangles),len(triangles)+1))
+            triangles.extend([(a,b,b+1),(a,b+1,a+1)])
+    count=len(triangles)
+    extra=vertices[np.asarray(triangles[missing[0]])]+[5,0,0]
+    vertices=np.vstack((vertices,extra))
+    triangles=np.asarray(triangles+[tuple(range(n*n,n*n+3))],np.int64)
+    t=trimesh.Trimesh(vertices,triangles,process=False)
+    m=SimpleNamespace(vertices=t.vertices,faces=t.faces,face_normals=t.face_normals,
+        face_areas=t.area_faces,face_adjacency=t.face_adjacency)
+    keep=np.setdiff1d(np.arange(count),missing);proof=[]
+    r=_fit_source_heightfield_patch(m.faces[keep],m.vertices,.035,grid_n=40,
+        with_source_trim=True,multi_trim=True,dense=True,proof_records=proof,
+        force_measured_small=True,require_continuous_proof=True)
+    assert r is not None and r[1] is not None and proof
+    old=proof[0];spec=r[1];residual=np.asarray(missing+[count])
+    specs,left,updates,ext=extend_measured_heightfield_groups(m,[(keep,spec)],residual,.035,{id(spec[0]):old})
+    assert np.array_equal(left,[count]) and np.array_equal(specs[0][0],np.arange(count))
+    assert len(ext)==1 and ext[0]['added_source_triangles']==8
+    assert updates[id(old)]['source_triangles']==count
+    assert updates[id(old)]['continuous_height_bound_mm']<=.035
+    assert old['source_triangles']==count-8
+    # Revoke the chart's proven source ownership. No source gets claimed.
+    s,l,u,p=extend_measured_heightfield_groups(m,[(keep,spec)],residual,.035,{})
+    assert np.array_equal(l,residual) and np.array_equal(s[0][0],keep) and not u and not p
+
+def test_single_measured_boundary_triangle_requires_strong_actual_normal_contact():
+    from types import SimpleNamespace
+    import trimesh
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.reconstructors.source_residual_primitives import extend_measured_heightfield_groups
+    n=9
+    u,v=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    vertices=np.c_[u.ravel(),v.ravel(),(.04*u*u+.015*v*v+.008*u*v).ravel()]
+    triangles=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n
+            triangles.extend([(a,b,b+1),(a,b+1,a+1)])
+    t=trimesh.Trimesh(vertices,np.asarray(triangles),process=False)
+    m=SimpleNamespace(vertices=t.vertices,faces=t.faces,face_normals=t.face_normals.copy(),
+        face_areas=t.area_faces,face_adjacency=t.face_adjacency)
+    count=len(triangles);missing=2*(n-2)*(n-1)
+    contacts=[int(a if b==missing else b) for a,b in m.face_adjacency if missing in (a,b)]
+    assert len(contacts)==1 and m.face_normals[missing]@m.face_normals[contacts[0]]>=.995
+    keep=np.delete(np.arange(count),missing);proof=[]
+    r=_fit_source_heightfield_patch(m.faces[keep],m.vertices,.035,grid_n=40,
+        with_source_trim=True,multi_trim=True,dense=True,proof_records=proof,
+        force_measured_small=True,require_continuous_proof=True,axis_index=2)
+    assert r is not None and r[1] is not None and proof
+    spec=r[1];old=proof[0]
+    s,l,u,e=extend_measured_heightfield_groups(m,[(keep,spec)],np.array([missing]),.035,{id(spec[0]):old})
+    assert not len(l) and np.array_equal(s[0][0],np.arange(count)) and len(e)==1
+    assert u[id(old)]['continuous_height_bound_mm']<=.035
+    m.face_normals[missing]*=-1
+    s,l,u,e=extend_measured_heightfield_groups(m,[(keep,spec)],np.array([missing]),.035,{id(spec[0]):old})
+    assert np.array_equal(l,[missing]) and not u and not e
