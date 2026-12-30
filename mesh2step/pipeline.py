@@ -72,6 +72,27 @@ def convert_mesh_to_step(
     from .reconstructors.brep_builder import reconstruct_brep
 
     cfg = cfg or PipelineConfig()
+    if Path(input_path).suffix.lower()==".fbx":
+        output_step=Path(output_step)
+        if output_step.suffix.lower() not in (".stp",".step"):output_step=output_step.with_suffix(".stp")
+        # The public Python API and batch worker must preserve the same
+        # explicit FBX scene as the CLI, not reinterpret a flattened mesh.
+        from .reconstructors.multi_body import split_and_reconstruct_assembly
+        a=split_and_reconstruct_assembly(input_path,output_step,cfg,stage_callback=stage_callback)
+        bodies=a["bodies"];audit=a["delivery_audit"];dev=audit.get("deviation",{})
+        counts=Counter()
+        for b in bodies:counts.update(b.get("primitive_counts",{}))
+        warnings=[w for b in bodies for w in b.get("warnings",[])]
+        return ReconstructionReport(input_path=str(input_path),output_step=str(output_step),occ_backend=BACKEND,
+            num_vertices=sum(b.get("num_vertices",0) for b in bodies),num_faces_in=sum(b.get("num_faces_in",0) for b in bodies),
+            num_regions=sum(b.get("num_regions",0) for b in bodies),primitive_counts=dict(counts),
+            fit_rms_mm=max((b.get("fit_rms_mm",0.) for b in bodies),default=0.),
+            fit_max_mm=max((b.get("fit_max_mm",0.) for b in bodies),default=0.),
+            brep_rms_mm=max(dev.get(k,{}).get("rms_mm",0.) for k in ("mesh_to_step","step_to_mesh")),
+            brep_max_mm=max(dev.get(k,{}).get("max_mm",0.) for k in ("mesh_to_step","step_to_mesh")),
+            brep_valid=bool(audit["brep_valid"]),is_solid=bool(audit["is_solid"]),volume_mm3=float(audit.get("volume_mm3",0.)),
+            elapsed_sec=a["elapsed_sec"],warnings=warnings,delivery_audit=audit,quality_grade=a["quality_grade"],
+            stage_seconds=a["stage_seconds"])
     requested_cfg=cfg
     output_step = Path(output_step)
     if output_step.suffix.lower() not in (".stp", ".step"):

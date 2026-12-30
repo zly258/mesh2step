@@ -1,0 +1,902 @@
+# Real conversion validation / 真实模型转换验证
+
+> **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
+
+**Scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
+
+**验证基线：** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)，44 个测试模块全部通过（并行负载下唯一计时失败隔离复测通过）。核心 30 数据记录：6A、2B、22C；C/F 不计逆向成功。FBX 分件已在本次代码批次通过全套 45 模块回归与新解析器 11 项专项；NURBS 局部试验仍为开发候选，表中明确标注。数据来源与许可在每项下方，原始 CAD 派生 STL/FBX 非厂商直接发布网格。
+
+| 等级 Grade | 含义 Meaning |
+|---|---|
+| A | 有效闭合实体，解析重建，独立采样验收 / analytic recovered solid |
+| B | 有效闭合实体，混合曲面，独立采样验收 / mixed-surface recovered solid |
+| C | 参考级（可能闭合三角面、开放壳等），不计成功 / reference only |
+| F | 失败 / failed |
+
+## 数据总览 / Case index
+
+[结构化记录 / Machine-readable metrics](validation/results.json)
+
+| # | 数据 / Source case | 来源 / Source | Triangles | CAD faces | Solids | Grade | Max sample (mm) | Time (s) | Evidence |
+|---:|---|---|---:|---:|---:|---|---:|---:|---|
+| 1 | abb_irb6700_piston | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/piston.stl) | 1244 | 873 | 1 | C | 0.00000 | 14.89 | [actual comparison](validation/images/abb_irb6700_piston.jpg) |
+| 2 | abb_irb120_wrist | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support/meshes/irb120_3_58/visual/link_6.stl) | 898 | 99 | 0 | C | 0.06829 | 66.74 | [actual comparison](validation/images/abb_irb120_wrist.jpg) |
+| 3 | abb_irb6700_cylinder | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/cylinder.stl) | 2266 | 2266 | 1 | C | 0.00000 | 82.54 | [actual comparison](validation/images/abb_irb6700_cylinder.jpg) |
+| 4 | abb_irb4400_base | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/base_link.stl) | 692 | 376 | 1 | C | 0.00000 | 8.32 | [actual comparison](validation/images/abb_irb4400_base.jpg) |
+| 5 | motoman_gp12_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_link_6_t.stl) | 1124 | 14 | 1 | A | 0.04926 | 3.34 | [actual comparison](validation/images/motoman_gp12_wrist.jpg) |
+| 6 | motoman_gp110_base | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/base_link.stl) | 1222 | 1133 | 0 | C | 0.04494 | 13.76 | [actual comparison](validation/images/motoman_gp110_base.jpg) |
+| 7 | motoman_ar2010_base | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/base_link.stl) | 3497 | 3497 | 0 | C | 0.00000 | 65.29 | [actual comparison](validation/images/motoman_ar2010_base.jpg) |
+| 8 | abb_crb15000_link1 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_crb15000_support/meshes/crb15000_5_95/visual/link_1.stl) | 5068 | 3296 | 0 | C | 0.13719 | 58.93 | [actual comparison](validation/images/abb_crb15000_link1.jpg) |
+| 9 | abb_irb1600_base | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb1600_support/meshes/irb1600/visual/base_link.stl) | 1472 | 705 | 0 | C | 0.01430 | 11.09 | [actual comparison](validation/images/abb_irb1600_base.jpg) |
+| 10 | abb_irb2600_wrist | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb2600_support/meshes/irb2600_12_165/visual/link_6.stl) | 4410 | 3572 | 1 | C | 0.00000 | 95.55 | [actual comparison](validation/images/abb_irb2600_wrist.jpg) |
+| 11 | abb_irb4400_link5 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_5.stl) | 824 | 120 | 1 | C | 0.07862 | 29.65 | [actual comparison](validation/images/abb_irb4400_link5.jpg) |
+| 12 | abb_irb52_wrist | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb52_support/meshes/irb52/visual/link_6.stl) | 1752 | 105 | 1 | A | 0.04265 | 37.96 | [actual comparison](validation/images/abb_irb52_wrist.jpg) |
+| 13 | abb_irb6640_wrist | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_6.stl) | 10000 | 10000 | 0 | C | 0.00000 | 71.57 | [actual comparison](validation/images/abb_irb6640_wrist.jpg) |
+| 14 | abb_irb6650s_base | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6650s_support/meshes/irb6650s/visual/base_link.stl) | 2232 | 1358 | 1 | C | 0.00000 | 18.55 | [actual comparison](validation/images/abb_irb6650s_base.jpg) |
+| 15 | abb_irb7600_piston | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/meshes/irb7600/visual/balancer_piston.stl) | 1930 | 1930 | 0 | C | 0.00000 | 74.55 | [actual comparison](validation/images/abb_irb7600_piston.jpg) |
+| 16 | motoman_gp8_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_6_t.stl) | 636 | 636 | 1 | C | 0.00000 | 51.24 | [actual comparison](validation/images/motoman_gp8_wrist.jpg) |
+| 17 | motoman_ar2010_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/link_6_t.stl) | 1558 | 953 | 1 | C | 0.08556 | 10.09 | [actual comparison](validation/images/motoman_ar2010_wrist.jpg) |
+| 18 | motoman_gp110_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/link_6_t.stl) | 4736 | 3254 | 1 | C | 0.00000 | 80.13 | [actual comparison](validation/images/motoman_gp110_wrist.jpg) |
+| 19 | motoman_gp180_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/link_6_t.stl) | 4004 | 4004 | 0 | C | 0.00000 | 51.04 | [actual comparison](validation/images/motoman_gp180_wrist.jpg) |
+| 20 | motoman_gp200r_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp200r_support/meshes/gp200r/visual/link_6_t.stl) | 2850 | 2850 | 1 | C | 0.00000 | 85.51 | [actual comparison](validation/images/motoman_gp200r_wrist.jpg) |
+| 21 | motoman_gp50_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/meshes/gp50/visual/link_6_t.stl) | 1188 | 694 | 1 | C | 0.02434 | 6.39 | [actual comparison](validation/images/motoman_gp50_wrist.jpg) |
+| 22 | motoman_d500_link2 | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_motopos_d500_support/meshes/motopos_d500/visual/link_2.stl) | 4936 | 4936 | 0 | C | 0.00000 | 113.47 | [actual comparison](validation/images/motoman_d500_link2.jpg) |
+| 23 | motoman_sda10f_wrist | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_sda10f_support/meshes/sda10f/visual/link_t.stl) | 1074 | 387 | 2 | C | 0.08574 | 5.98 | [actual comparison](validation/images/motoman_sda10f_wrist.jpg) |
+| 24 | motoman_gp12_base | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_base_link.stl) | 9230 | 9230 | 1 | C | 0.00000 | 76.39 | [actual comparison](validation/images/motoman_gp12_base.jpg) |
+| 25 | nist_cmu_10mm_combination_wrench | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/10mm_combination_wrench.hh.sat.stp) | 552 | 22 | 1 | A | 0.00699 | 0.78 | [actual comparison](validation/images/nist_cmu_10mm_combination_wrench.jpg) |
+| 26 | nist_cmu_5mm_allen_wrench | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_allen_wrench.hh.sat.stp) | 460 | 20 | 1 | A | 0.00840 | 3.75 | [actual comparison](validation/images/nist_cmu_5mm_allen_wrench.jpg) |
+| 27 | nist_cmu_base | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/base.hh.sat.stp) | 728 | 21 | 1 | A | 0.00163 | 1.15 | [actual comparison](validation/images/nist_cmu_base.jpg) |
+| 28 | nist_cmu_gimble_ring | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/gimble-ring.hh.sat.stp) | 9432 | 27 | 1 | A | 0.01538 | 9.91 | [actual comparison](validation/images/nist_cmu_gimble_ring.jpg) |
+| 29 | nist_cmu_lens_housing | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/lens-housing.hh.sat.stp) | 23912 | 75 | 1 | B | 0.04401 | 74.25 | [actual comparison](validation/images/nist_cmu_lens_housing.jpg) |
+| 30 | nist_spectrometer_block_260896 | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp) | 260896 | 114 | 1 | B | 0.00657 | 38.38 | [actual comparison](validation/images/nist_spectrometer_block_260896.jpg) |
+| 31 | nist_scanner_assembly | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/scanner-all.hh.sat.stp) | 116742 | 142 | 4 | C | 0.03873 | 108.27 | [actual comparison](validation/images/nist_scanner_assembly.jpg) |
+| 32 | nist_spectrometer_flange | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/flange_pt201_11.hh.sat.stp) | 14728 | 53 | 1 | A | 0.02753 | 27.81 | [actual comparison](validation/images/nist_spectrometer_flange.jpg) |
+| 33 | nist_spectrometer_block | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp) | 143584 | 114 | 1 | B | 0.00549 | 32.83 | [actual comparison](validation/images/nist_spectrometer_block.jpg) |
+| 34 | nist_dense_lens_housing | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/lens-housing.hh.sat.stp) | 287650 | 98 | 1 | B | 0.00896 | 144.80 | [actual comparison](validation/images/nist_dense_lens_housing.jpg) |
+| 35 | nist_dense_gimble_ring | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/gimble-ring.hh.sat.stp) | 141528 | 31 | 1 | A | 0.01251 | 46.72 | [actual comparison](validation/images/nist_dense_gimble_ring.jpg) |
+| 36 | nist_scanner_fbx | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/scanner-all.hh.sat.stp) | 96898 | 130 | 5 | B | 0.03851 | 60.85 | [actual comparison](validation/images/nist_scanner_fbx.jpg) |
+| 37 | thingi_136634_cat_bowl | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/136634.stl) | 17180 | 9650 | 0 | C | 0.11490 | 222.01 | [source only](validation/images/thingi_136634_cat_bowl.jpg) |
+| 38 | thingi_39946_klein_bottle | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/39946.stl) | 8378 | 8378 | 1 | C | 0.00000 | 171.13 | [source only](validation/images/thingi_39946_klein_bottle.jpg) |
+| 39 | thingi_40261_spiral | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/40261.stl) | 25518 | 6348 | 0 | F | 1.25432 | 142.83 | [source only](validation/images/thingi_40261_spiral.jpg) |
+| 40 | thingi_40923_bunny | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/40923.stl) | 19644 | 6177 | 0 | F | — | 64.78 | [source only](validation/images/thingi_40923_bunny.jpg) |
+| 41 | thingi_41521_supershape_bowl | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/41521.stl) | 4372 | 4372 | 1 | C | 0.00000 | 204.71 | [source only](validation/images/thingi_41521_supershape_bowl.jpg) |
+| 42 | thingi_437347_scanned_wooden_moose | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/437347.stl) | 29596 | — | — | F | — | 84.81 | [source only](validation/images/thingi_437347_scanned_wooden_moose.jpg) |
+| 43 | thingi_44498_dolphin | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/44498.stl) | 2336 | 780 | 0 | C | 0.03583 | 185.65 | [actual comparison](validation/images/thingi_44498_dolphin.jpg) |
+| 44 | thingi_61585_shamrock_vessel | [source](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/61585.stl) | 9216 | 7504 | 0 | C | 0.05849 | 131.29 | [source only](validation/images/thingi_61585_shamrock_vessel.jpg) |
+| 45 | nasa_roman_telescope | [source](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Nancy%20Grace%20Roman%20Space%20Telescope/Nancy%20Grace%20Roman%20Space%20Telescope.stl) | 544774 | — | — | F | — | 172.30 | [source only](validation/images/nasa_roman_telescope.jpg) |
+| 46 | nasa_curiosity_rover | [source](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Curiosity%20Rover%20%28Simplified%29/Curiosity%20%28200uM%29.stl) | 384942 | 132858 | 17 | C | 0.01289 | 782.75 | [source only](validation/images/nasa_curiosity_rover.jpg) |
+| 47 | nasa_moon_mount_hadley | [source](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Moon%20-%20Mount%20Hadley/Moon%20-%20Mount%20Hadley.stl) | 950000 | — | — | F | — | 140.02 | [source only](validation/images/nasa_moon_mount_hadley.jpg) |
+| 48 | abb_irb6640_link_3 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_3.stl) | 46175 | — | — | F | — | 180.12 | [source only](validation/images/abb_irb6640_link_3.jpg) |
+| 49 | abb_irb6640_link_1 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_1.stl) | 45002 | — | — | F | — | 180.13 | [source only](validation/images/abb_irb6640_link_1.jpg) |
+| 50 | abb_irb6640_link_2 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_2.stl) | 35797 | — | — | 未验收 | — | — | [source only](validation/images/abb_irb6640_link_2.jpg) |
+| 51 | abb6700_link2 | [source](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700_200_260/visual/link_2.stl) | 13170 | 6688 | 0 | F | 2.93757 | 32.94 | [source only](validation/images/abb6700_link2.jpg) |
+| 52 | gp8_link2 | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_2_l.stl) | 20428 | 20428 | 1 | C | 0.00000 | 108.72 | [actual comparison](validation/images/gp8_link2.jpg) |
+| 53 | gp12_link2 | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_link_2_l.stl) | 16218 | 12418 | 0 | F | 1.14222 | 84.76 | [source only](validation/images/gp12_link2.jpg) |
+| 54 | gp180_base | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/base_link.stl) | 13228 | 8844 | 0 | F | 0.50398 | 139.98 | [source only](validation/images/gp180_base.jpg) |
+| 55 | nist_cmu_scanner_potentiometer_sleeve | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/potentiometer_sleeve.hh.sat.stp) | 2052 | 16 | 1 | A | 0.00954 | — | [actual comparison](validation/images/nist_cmu_scanner_potentiometer_sleeve.jpg) |
+| 56 | nist_cmu_scanner_support_frame | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/support_frame.hh.sat.stp) | 4256 | 73 | 1 | A | 0.01045 | — | [actual comparison](validation/images/nist_cmu_scanner_support_frame.jpg) |
+| 57 | nist_spectrometer_block_144882 | [source](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp) | 144882 | 107 | 1 | B | 0.00554 | 22.26 | [actual comparison](validation/images/nist_spectrometer_block_144882.jpg) |
+| 58 | gp8_local_spline_1 | [source](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_2_l.stl) | 40 | 1 | 0 | C | 0.03734 | — | [actual comparison](validation/images/gp8_local_spline_1.jpg) |
+
+## 分项效果 / Case comparisons
+
+每项记录可独立打开图像。所有图片源自实际几何；历史记录和当前回读等级可能不同，以对应记录版本、图示及 JSON 为准。
+
+<details>
+<summary>01 · abb_irb6700_piston · C · actual</summary>
+
+- Source: [abb_irb6700_piston](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/piston.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `8be60c11d2f2f9160c5fec9c6c475e5a84b5f37d9ebd3c292a418b39ae6aad3b`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source planar patch reference, not recovered analytic design; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb6700_piston — actual](validation/images/abb_irb6700_piston.jpg)
+
+</details>
+
+<details>
+<summary>02 · abb_irb120_wrist · C · actual</summary>
+
+- Source: [abb_irb120_wrist](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support/meshes/irb120_3_58/visual/link_6.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `c38e09e1e787164fbeacb52105d0d3016a34eaa495063a474a64718647a6ffbc`
+- Recorded reasons: not a fully valid closed solid or solid assembly; sampled bidirectional deviation exceeds tolerance; bounding box exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified
+
+![abb_irb120_wrist — actual](validation/images/abb_irb120_wrist.jpg)
+
+</details>
+
+<details>
+<summary>03 · abb_irb6700_cylinder · C · actual</summary>
+
+- Source: [abb_irb6700_cylinder](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700/visual/cylinder.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `ab59e02de09beae97313e40550631fee978119a88ef5f3cec3b8c6f27ab95dba`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb6700_cylinder — actual](validation/images/abb_irb6700_cylinder.jpg)
+
+</details>
+
+<details>
+<summary>04 · abb_irb4400_base · C · actual</summary>
+
+- Source: [abb_irb4400_base](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/base_link.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `71a57b3f05b81c1b5c3b7cd83adadae7d7858944db87a89e314363dd87d1a772`
+- Recorded reasons: source planar patch reference, not recovered analytic design; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb4400_base — actual](validation/images/abb_irb4400_base.jpg)
+
+</details>
+
+<details>
+<summary>05 · motoman_gp12_wrist · A · actual</summary>
+
+- Source: [motoman_gp12_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `45848ec278f7d789cdcbebd578e02abe227ac76073a520cacc8f196bb06a1582`
+
+![motoman_gp12_wrist — actual](validation/images/motoman_gp12_wrist.jpg)
+
+</details>
+
+<details>
+<summary>06 · motoman_gp110_base · C · actual</summary>
+
+- Source: [motoman_gp110_base](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/base_link.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `5dfe2b6286eeaf9d5c9eaeb1b479e3afb4567e62a70b60a5e88f5b5636fd1342`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp110_base — actual](validation/images/motoman_gp110_base.jpg)
+
+</details>
+
+<details>
+<summary>07 · motoman_ar2010_base · C · actual</summary>
+
+- Source: [motoman_ar2010_base](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/base_link.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `a45502cd0e7556af8c2faa3978856fe00ee72259bfa395aefe739db29d51553f`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_ar2010_base — actual](validation/images/motoman_ar2010_base.jpg)
+
+</details>
+
+<details>
+<summary>08 · abb_crb15000_link1 · C · actual</summary>
+
+- Source: [abb_crb15000_link1](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_crb15000_support/meshes/crb15000_5_95/visual/link_1.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `b492eba1bfd2bf89f74768d834dea242e0b254186d023b099a275a092d5e7ce7`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![abb_crb15000_link1 — actual](validation/images/abb_crb15000_link1.jpg)
+
+</details>
+
+<details>
+<summary>09 · abb_irb1600_base · C · actual</summary>
+
+- Source: [abb_irb1600_base](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb1600_support/meshes/irb1600/visual/base_link.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `a77b3aa83a74d148b78f976444015ef7d40f1f9efbf76398da60864a219526c7`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb1600_base — actual](validation/images/abb_irb1600_base.jpg)
+
+</details>
+
+<details>
+<summary>10 · abb_irb2600_wrist · C · actual</summary>
+
+- Source: [abb_irb2600_wrist](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb2600_support/meshes/irb2600_12_165/visual/link_6.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `cca83fb5200d20a11edde06c822a2ddf7ee1c992b0c3965da61f9bee910ec0c3`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source planar patch reference, not recovered analytic design; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb2600_wrist — actual](validation/images/abb_irb2600_wrist.jpg)
+
+</details>
+
+<details>
+<summary>11 · abb_irb4400_link5 · C · actual</summary>
+
+- Source: [abb_irb4400_link5](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb4400_support/meshes/irb4400l_30_243/visual/link_5.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `93ecb4bd38828a13f83093ca81a3285905401d93f05e6b2db86e48bf96d277e8`
+- Recorded reasons: sampled bidirectional deviation exceeds tolerance; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb4400_link5 — actual](validation/images/abb_irb4400_link5.jpg)
+
+</details>
+
+<details>
+<summary>12 · abb_irb52_wrist · A · actual</summary>
+
+- Source: [abb_irb52_wrist](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb52_support/meshes/irb52/visual/link_6.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `5b7bc1c84ba756a1a04e7ba5b3faea6ed11dcbd46aa81991702f5d1d21a0af23`
+
+![abb_irb52_wrist — actual](validation/images/abb_irb52_wrist.jpg)
+
+</details>
+
+<details>
+<summary>13 · abb_irb6640_wrist · C · actual</summary>
+
+- Source: [abb_irb6640_wrist](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_6.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `4c051301df04b87fdaedd083d15f094c8aab40606eba44ac68b0d64dd3f785a0`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb6640_wrist — actual](validation/images/abb_irb6640_wrist.jpg)
+
+</details>
+
+<details>
+<summary>14 · abb_irb6650s_base · C · actual</summary>
+
+- Source: [abb_irb6650s_base](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6650s_support/meshes/irb6650s/visual/base_link.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `179753e4f27e9ba5a3e5a76a395d09754884bbfb0159d5559974dfb21271c213`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source planar patch reference, not recovered analytic design; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb6650s_base — actual](validation/images/abb_irb6650s_base.jpg)
+
+</details>
+
+<details>
+<summary>15 · abb_irb7600_piston · C · actual</summary>
+
+- Source: [abb_irb7600_piston](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb7600_support/meshes/irb7600/visual/balancer_piston.stl)
+- License: Apache-2.0
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `ae68adefbb34044a6434b908bba778e15d9391996a7c07c20f4b44bb67c361d7`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![abb_irb7600_piston — actual](validation/images/abb_irb7600_piston.jpg)
+
+</details>
+
+<details>
+<summary>16 · motoman_gp8_wrist · C · actual</summary>
+
+- Source: [motoman_gp8_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `96b447d0b63871ef6a3a77521e49a54e577b59c7ec59cadf6966e58260fbd0dc`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp8_wrist — actual](validation/images/motoman_gp8_wrist.jpg)
+
+</details>
+
+<details>
+<summary>17 · motoman_ar2010_wrist · C · actual</summary>
+
+- Source: [motoman_ar2010_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_ar2010_support/meshes/visual/link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `ecd700ab1b91a99e8f2c4013062fc9c8e408f6fe4f76b4e646eb640a0a745481`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; sampled bidirectional deviation exceeds tolerance; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_ar2010_wrist — actual](validation/images/motoman_ar2010_wrist.jpg)
+
+</details>
+
+<details>
+<summary>18 · motoman_gp110_wrist · C · actual</summary>
+
+- Source: [motoman_gp110_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp110_support/meshes/gp110/visual/link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `0c42c1fcd60af3a6e8fcab2edc2f7b92fe96198e6d16c07523bb905166c1d005`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source planar patch reference, not recovered analytic design; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp110_wrist — actual](validation/images/motoman_gp110_wrist.jpg)
+
+</details>
+
+<details>
+<summary>19 · motoman_gp180_wrist · C · actual</summary>
+
+- Source: [motoman_gp180_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `a55a4c6eea4ddf4253fab1bee3cc2469e1fa0143a8c10d5dcea1bbb69e921e02`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp180_wrist — actual](validation/images/motoman_gp180_wrist.jpg)
+
+</details>
+
+<details>
+<summary>20 · motoman_gp200r_wrist · C · actual</summary>
+
+- Source: [motoman_gp200r_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp200r_support/meshes/gp200r/visual/link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `7f5d747bcaa0f5e9a164cf60e3f4393556720b5c5b8449f501ec3901a7734139`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp200r_wrist — actual](validation/images/motoman_gp200r_wrist.jpg)
+
+</details>
+
+<details>
+<summary>21 · motoman_gp50_wrist · C · actual</summary>
+
+- Source: [motoman_gp50_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp50_support/meshes/gp50/visual/link_6_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `dc841aa7fdad89f43587e2ad6e6ad49cc0cd3ca0c7068cee1a29b30feee472e3`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp50_wrist — actual](validation/images/motoman_gp50_wrist.jpg)
+
+</details>
+
+<details>
+<summary>22 · motoman_d500_link2 · C · actual</summary>
+
+- Source: [motoman_d500_link2](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_motopos_d500_support/meshes/motopos_d500/visual/link_2.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `ef8947f40d99ac3eb752cc71c709c51e5aa0d5759bc69674e8922290536c52ff`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_d500_link2 — actual](validation/images/motoman_d500_link2.jpg)
+
+</details>
+
+<details>
+<summary>23 · motoman_sda10f_wrist · C · actual</summary>
+
+- Source: [motoman_sda10f_wrist](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_sda10f_support/meshes/sda10f/visual/link_t.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `5c1314b38605e859988455e7bc9d529d343f9a2eefe9356f6094b2df23d62915`
+- Recorded reasons: sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_sda10f_wrist — actual](validation/images/motoman_sda10f_wrist.jpg)
+
+</details>
+
+<details>
+<summary>24 · motoman_gp12_base · C · actual</summary>
+
+- Source: [motoman_gp12_base](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_base_link.stl)
+- License: BSD-3-Clause
+- Evidence: 2355 (GitHub e355255)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `db524d029ddf112457a13a4bfb8ecb679c73e847136503068262b0f350fb2d18`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![motoman_gp12_base — actual](validation/images/motoman_gp12_base.jpg)
+
+</details>
+
+<details>
+<summary>25 · nist_cmu_10mm_combination_wrench · A · actual</summary>
+
+- Source: [nist_cmu_10mm_combination_wrench](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/10mm_combination_wrench.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_10mm_combination_wrench — actual](validation/images/nist_cmu_10mm_combination_wrench.jpg)
+
+</details>
+
+<details>
+<summary>26 · nist_cmu_5mm_allen_wrench · A · actual</summary>
+
+- Source: [nist_cmu_5mm_allen_wrench](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/Tools/5mm_allen_wrench.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_5mm_allen_wrench — actual](validation/images/nist_cmu_5mm_allen_wrench.jpg)
+
+</details>
+
+<details>
+<summary>27 · nist_cmu_base · A · actual</summary>
+
+- Source: [nist_cmu_base](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/base.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_base — actual](validation/images/nist_cmu_base.jpg)
+
+</details>
+
+<details>
+<summary>28 · nist_cmu_gimble_ring · A · actual</summary>
+
+- Source: [nist_cmu_gimble_ring](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/gimble-ring.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_gimble_ring — actual](validation/images/nist_cmu_gimble_ring.jpg)
+
+</details>
+
+<details>
+<summary>29 · nist_cmu_lens_housing · B · actual</summary>
+
+- Source: [nist_cmu_lens_housing](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/lens-housing.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_lens_housing — actual](validation/images/nist_cmu_lens_housing.jpg)
+
+</details>
+
+<details>
+<summary>30 · nist_spectrometer_block_260896 · B · actual</summary>
+
+- Source: [nist_spectrometer_block_260896](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2355 (GitHub e355255)
+- Input unit: mm; comparisons in mm.
+
+![nist_spectrometer_block_260896 — actual](validation/images/nist_spectrometer_block_260896.jpg)
+
+</details>
+
+<details>
+<summary>31 · nist_scanner_assembly · C · actual</summary>
+
+- Source: [nist_scanner_assembly](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/scanner-all.hh.sat.stp)
+- License: NIST public-domain repository
+- Evidence: historical actual output; independent visual readback
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; 0.005 mm / 0.08 rad
+- Input SHA-256: `10431c07f93115208e640c723e88f4501927551cf35e6384d3184df651b90362`
+- Recorded reasons: not a fully valid closed solid or solid assembly; source volume unavailable or differs by more than 1%; multi-component identity has not been verified
+
+![nist_scanner_assembly — actual](validation/images/nist_scanner_assembly.jpg)
+
+</details>
+
+<details>
+<summary>32 · nist_spectrometer_flange · A · actual</summary>
+
+- Source: [nist_spectrometer_flange](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/flange_pt201_11.hh.sat.stp)
+- License: NIST public-domain repository
+- Evidence: historical actual output; independent visual readback
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; 0.005 mm / 0.08 rad
+- Input SHA-256: `9bdd76954460d27bafcc64cbcf42dc54461ab1174ccdff5ac9ed89dd13fba9ea`
+
+![nist_spectrometer_flange — actual](validation/images/nist_spectrometer_flange.jpg)
+
+</details>
+
+<details>
+<summary>33 · nist_spectrometer_block · B · actual</summary>
+
+- Source: [nist_spectrometer_block](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)
+- License: NIST public-domain repository
+- Evidence: historical actual output; independent visual readback
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; 0.005 mm / 0.08 rad
+- Input SHA-256: `fac84fd7f83ec13d930d988fe74f5da5da2fa9808fb9b8a62777dc7cbd1ae9cd`
+
+![nist_spectrometer_block — actual](validation/images/nist_spectrometer_block.jpg)
+
+</details>
+
+<details>
+<summary>34 · nist_dense_lens_housing · B · actual</summary>
+
+- Source: [nist_dense_lens_housing](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/lens-housing.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2254 historical actual output
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; 0.001 mm / 0.04 rad
+- Input SHA-256: `78a89012ed52ff5ab556ba9e2b6934a169daf02ab476d2ae07c5e777ff0607a0`
+
+![nist_dense_lens_housing — actual](validation/images/nist_dense_lens_housing.jpg)
+
+</details>
+
+<details>
+<summary>35 · nist_dense_gimble_ring · A · actual</summary>
+
+- Source: [nist_dense_gimble_ring](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/gimble-ring.hh.sat.stp)
+- License: NIST public domain
+- Evidence: 2254 historical actual output
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; 0.001 mm / 0.04 rad
+- Input SHA-256: `ef7be24064136b47d5901dc156eeb86f95a5076506e7a72f3c64e63e25c1f835`
+
+![nist_dense_gimble_ring — actual](validation/images/nist_dense_gimble_ring.jpg)
+
+</details>
+
+<details>
+<summary>36 · nist_scanner_fbx · B · actual</summary>
+
+- Source: [nist_scanner_fbx](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner-2/scanner-all.hh.sat.stp)
+- License: NIST public-domain repository
+- Evidence: FBX development trial, not yet in main
+- Input unit: mm; comparisons in mm.
+- Note: Five exact source solids tessellated individually, corrected only triangle orientation; grouping and names are test metadata. Not an original vendor FBX.
+
+![nist_scanner_fbx — actual](validation/images/nist_scanner_fbx.jpg)
+
+</details>
+
+<details>
+<summary>37 · thingi_136634_cat_bowl · C · source_only</summary>
+
+- Source: [thingi_136634_cat_bowl](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/136634.stl)
+- License: Creative Commons - Attribution
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Decorative Cat Bowls by pmoews, Creative Commons - Attribution, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `76d10993fd8252e1307b5a533f7690c4916c99d1ce9696555e3723b953426e44`
+- Recorded reasons: not a fully valid closed solid or solid assembly; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_136634_cat_bowl — source_only](validation/images/thingi_136634_cat_bowl.jpg)
+
+</details>
+
+<details>
+<summary>38 · thingi_39946_klein_bottle · C · source_only</summary>
+
+- Source: [thingi_39946_klein_bottle](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/39946.stl)
+- License: Public Domain
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Bachmann Klein Bottle by Nbickford, Public Domain, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `b959ce6f885a3e431744b7e2705273ff230361f8445ab1dee2b676b5b6b112a2`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_39946_klein_bottle — source_only](validation/images/thingi_39946_klein_bottle.jpg)
+
+</details>
+
+<details>
+<summary>39 · thingi_40261_spiral · F · source_only</summary>
+
+- Source: [thingi_40261_spiral](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/40261.stl)
+- License: Public Domain
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Economic Spiral by Zydac, Public Domain, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `faa32af2990bad0273c90212b6b91be0a786a502abfa4504eada9d1c2519caa6`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source is not a closed oriented volume; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_40261_spiral — source_only](validation/images/thingi_40261_spiral.jpg)
+
+</details>
+
+<details>
+<summary>40 · thingi_40923_bunny · F · source_only</summary>
+
+- Source: [thingi_40923_bunny](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/40923.stl)
+- License: Public Domain
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Roy the Bunny by JonMonaghan, Public Domain, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `10c94fcb614376b04b77e67af5fe72a33e30e0c0e4b5be9a284a79fc2eb6fcab`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; deviation verification failed: ValueError: OCCT tessellation missing a face; source comparison is incomplete; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_40923_bunny — source_only](validation/images/thingi_40923_bunny.jpg)
+
+</details>
+
+<details>
+<summary>41 · thingi_41521_supershape_bowl · C · source_only</summary>
+
+- Source: [thingi_41521_supershape_bowl](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/41521.stl)
+- License: Public Domain
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: SuperShapes in OpenScad by WilliamAAdams, Public Domain, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `9c872fdf2972d13e69835b5c9ad7e955a5b7a04231bcc699f70149b8451e4142`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_41521_supershape_bowl — source_only](validation/images/thingi_41521_supershape_bowl.jpg)
+
+</details>
+
+<details>
+<summary>42 · thingi_437347_scanned_wooden_moose · F · source_only</summary>
+
+- Source: [thingi_437347_scanned_wooden_moose](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/437347.stl)
+- License: Creative Commons - Attribution
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Digitized Swedish hand-carved wooden moose sculpture by CreativeTools, Creative Commons - Attribution, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `525eb8c7c1299e3bbf482af129f92fe33b0355e3118a72a080d1f5ad4ae7e937`
+
+![thingi_437347_scanned_wooden_moose — source_only](validation/images/thingi_437347_scanned_wooden_moose.jpg)
+
+</details>
+
+<details>
+<summary>43 · thingi_44498_dolphin · C · actual</summary>
+
+- Source: [thingi_44498_dolphin](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/44498.stl)
+- License: Public Domain
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Dolphin Automata by Brinny, Public Domain, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `28a962f7239e14a9892ef02114b2eac4a2f11a1e1fae6e77a1727518b20ebb60`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_44498_dolphin — actual](validation/images/thingi_44498_dolphin.jpg)
+
+</details>
+
+<details>
+<summary>44 · thingi_61585_shamrock_vessel · C · source_only</summary>
+
+- Source: [thingi_61585_shamrock_vessel](https://huggingface.co/datasets/Thingi10K/Thingi10K/resolve/2d5d3b2f3cd3711028ad75b12788c13b25559ec6/raw_meshes/61585.stl)
+- License: Creative Commons - Public Domain Dedication
+- Evidence: historical 2109 or 2233 (dolphin)
+- Input unit: mm; comparisons in mm.
+- Note: Shamrock Shot by Landru, Creative Commons - Public Domain Dedication, via Thingi10K; STL print coordinates assumed mm for testing; not certified manufacturing dimensions
+- Input SHA-256: `098660efb3c6234154ae8b1a1dbe49c6f73c2c4d8b61fcff54e17c71a4de9867`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; source region includes a faceted reference fallback, reduction or omission
+
+![thingi_61585_shamrock_vessel — source_only](validation/images/thingi_61585_shamrock_vessel.jpg)
+
+</details>
+
+<details>
+<summary>45 · nasa_roman_telescope · F · source_only</summary>
+
+- Source: [nasa_roman_telescope](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Nancy%20Grace%20Roman%20Space%20Telescope/Nancy%20Grace%20Roman%20Space%20Telescope.stl)
+- License: NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.
+- Evidence: historical pressure test
+- Input unit: mm; comparisons in mm.
+- Note: Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.
+- Input SHA-256: `cda908cfddfacc719a6c0e08720f125009b85b52d138147d2db59a8dbc3b2580`
+
+![nasa_roman_telescope — source_only](validation/images/nasa_roman_telescope.jpg)
+
+</details>
+
+<details>
+<summary>46 · nasa_curiosity_rover · C · source_only</summary>
+
+- Source: [nasa_curiosity_rover](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Curiosity%20Rover%20%28Simplified%29/Curiosity%20%28200uM%29.stl)
+- License: NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.
+- Evidence: historical pressure test
+- Input unit: mm; comparisons in mm.
+- Note: Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.
+- Input SHA-256: `baf0e822a46bea22b23a7c0bee968f82d4f309b49c53f7e33fa642a0e176fe8a`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; multi-component identity has not been verified; one or more assembly source regions use reference facets
+
+![nasa_curiosity_rover — source_only](validation/images/nasa_curiosity_rover.jpg)
+
+</details>
+
+<details>
+<summary>47 · nasa_moon_mount_hadley · F · source_only</summary>
+
+- Source: [nasa_moon_mount_hadley](https://raw.githubusercontent.com/nasa/NASA-3D-Resources/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Printing/Moon%20-%20Mount%20Hadley/Moon%20-%20Mount%20Hadley.stl)
+- License: NASA repository states resources free and without copyright; NASA usage guidelines apply. Public printable visualization model, not manufacturing CAD. No endorsement.
+- Evidence: historical pressure test
+- Input unit: mm; comparisons in mm.
+- Note: Test assumes STL native print coordinates in millimetres; source does not certify engineering dimensions.
+- Input SHA-256: `e6ded6b87b3515de2aefe423a06e9460c4133246dca1e76fd115af79bc33cae3`
+
+![nasa_moon_mount_hadley — source_only](validation/images/nasa_moon_mount_hadley.jpg)
+
+</details>
+
+<details>
+<summary>48 · abb_irb6640_link_3 · F · source_only</summary>
+
+- Source: [abb_irb6640_link_3](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_3.stl)
+- License: Apache-2.0
+- Evidence: historical pressure test; no validated output retained
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `cb8c59550fa4c1f323d44b72ed6317e78a04c7f025809f1488a890acc1fc5119`
+
+![abb_irb6640_link_3 — source_only](validation/images/abb_irb6640_link_3.jpg)
+
+</details>
+
+<details>
+<summary>49 · abb_irb6640_link_1 · F · source_only</summary>
+
+- Source: [abb_irb6640_link_1](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_1.stl)
+- License: Apache-2.0
+- Evidence: historical pressure test; no validated output retained
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `9c1a746c364f9a53b3b1383153c336734cea306ff1dcb179adcd576c0e5789e4`
+
+![abb_irb6640_link_1 — source_only](validation/images/abb_irb6640_link_1.jpg)
+
+</details>
+
+<details>
+<summary>50 · abb_irb6640_link_2 · 未验收 · source_only</summary>
+
+- Source: [abb_irb6640_link_2](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6600_support/meshes/irb6640/visual/link_2.stl)
+- License: Apache-2.0
+- Evidence: historical pressure test; no validated output retained
+- Input unit: m; comparisons in mm.
+- Note: 已收集的真实源文件；当前没有此前实际转换结果，不计测试成功或失败。
+- Input SHA-256: `b549df6c408185bc769895a6fb1084a3913bfd499f8c221966680acedc7753d6`
+
+![abb_irb6640_link_2 — source_only](validation/images/abb_irb6640_link_2.jpg)
+
+</details>
+
+<details>
+<summary>51 · abb6700_link2 · F · source_only</summary>
+
+- Source: [abb6700_link2](https://raw.githubusercontent.com/ros-industrial/abb/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb6700_support/meshes/irb6700_200_260/visual/link_2.stl)
+- License: Apache-2.0
+- Evidence: historical dense guard (new NURBS trial GP8)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `8fa044929a731e39b1f30619c4cdbfc6a01120ea5615a577651036566928768f`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission
+
+![abb6700_link2 — source_only](validation/images/abb6700_link2.jpg)
+
+</details>
+
+<details>
+<summary>52 · gp8_link2 · C · actual</summary>
+
+- Source: [gp8_link2](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_2_l.stl)
+- License: BSD-3-Clause
+- Evidence: historical dense guard (new NURBS trial GP8)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `521f448f29717011e6a0f89d9f9429b4f95e1439fb6938ee40ed4c4669156272`
+- Recorded reasons: predominantly triangular planar facets; not reconstructed analytic geometry; source region includes a faceted reference fallback, reduction or omission
+
+![gp8_link2 — actual](validation/images/gp8_link2.jpg)
+
+</details>
+
+<details>
+<summary>53 · gp12_link2 · F · source_only</summary>
+
+- Source: [gp12_link2](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp12_support/meshes/visual/gp12_link_2_l.stl)
+- License: BSD-3-Clause
+- Evidence: historical dense guard (new NURBS trial GP8)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `e4376c5b707348a34cf86acba0ee0233c1221dde98ccc0c13aa14d60cabc8eb8`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; sampled bidirectional deviation exceeds tolerance; bounding box exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission
+
+![gp12_link2 — source_only](validation/images/gp12_link2.jpg)
+
+</details>
+
+<details>
+<summary>54 · gp180_base · F · source_only</summary>
+
+- Source: [gp180_base](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp180_support/meshes/gp180_120/visual/base_link.stl)
+- License: BSD-3-Clause
+- Evidence: historical dense guard (new NURBS trial GP8)
+- Input unit: m; comparisons in mm.
+- Input SHA-256: `1eb84adb0a185cceb11e55a7388385c24cf3b76f50bb3c7bea90319800921ce3`
+- Recorded reasons: not a fully valid closed solid or solid assembly; predominantly triangular planar facets; not reconstructed analytic geometry; sampled bidirectional deviation exceeds tolerance; source volume unavailable or differs by more than 1%; multi-component identity has not been verified; gross source mismatch; no verified reference recovery; source region includes a faceted reference fallback, reduction or omission
+
+![gp180_base — source_only](validation/images/gp180_base.jpg)
+
+</details>
+
+<details>
+<summary>55 · nist_cmu_scanner_potentiometer_sleeve · A · actual</summary>
+
+- Source: [nist_cmu_scanner_potentiometer_sleeve](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/potentiometer_sleeve.hh.sat.stp)
+- License: NIST public domain
+- Evidence: historical actual output 2234
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_scanner_potentiometer_sleeve — actual](validation/images/nist_cmu_scanner_potentiometer_sleeve.jpg)
+
+</details>
+
+<details>
+<summary>56 · nist_cmu_scanner_support_frame · A · actual</summary>
+
+- Source: [nist_cmu_scanner_support_frame](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/scanner/support_frame.hh.sat.stp)
+- License: NIST public domain
+- Evidence: historical actual output 2234
+- Input unit: mm; comparisons in mm.
+
+![nist_cmu_scanner_support_frame — actual](validation/images/nist_cmu_scanner_support_frame.jpg)
+
+</details>
+
+<details>
+<summary>57 · nist_spectrometer_block_144882 · B · actual</summary>
+
+- Source: [nist_spectrometer_block_144882](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)
+- License: NIST public-domain repository
+- Evidence: 2355 actual re-run
+- Input unit: mm; comparisons in mm.
+- Note: CAD-derived mesh; .002 mm / .08 rad
+- Input SHA-256: `07e5037c50ab09b949b988d61222c0f2ede4e6a09081ee120908ec7d42e8c302`
+
+![nist_spectrometer_block_144882 — actual](validation/images/nist_spectrometer_block_144882.jpg)
+
+</details>
+
+<details>
+<summary>58 · gp8_local_spline_1 · C · actual</summary>
+
+- Source: [gp8_local_spline_1](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_2_l.stl)
+- License: BSD-3-Clause
+- Evidence: NURBS trial: isolated true source patch, open reference only
+- Input unit: mm; comparisons in mm.
+- Note: 从 GP8 link2 原始网格选取40三角面的曲面，非整个构件；原数据单位 m，局部归一 mm。
+- Input SHA-256: `5b780bc729ee444c6f60f0b24774fda777e928528cb4863e8e69f54fb6fab698`
+- Recorded reasons: not a fully valid closed solid or solid assembly; source is not a closed oriented volume; source volume unavailable or differs by more than 1%; multi-component identity has not been verified
+
+![gp8_local_spline_1 — actual](validation/images/gp8_local_spline_1.jpg)
+
+</details>
+
+## FBX 独立层级与坐标验证 / FBX hierarchy and placement
+
+真实 NIST scanner CAD 原五个实体逐件网格化，保持原位置（FBX 分组与名称为测试数据，不是厂商原始文件）。96,898 三角面 → 130 个 STEP CAD 面、5 个闭合实体、零自由边、零无效面；逐件 4A+1B，整体 B，60.85 s，整体积误差 0.015233%。另用 Assimp 自带三份公开 ASCII 7.5 场景及一份原生二进制 FBX 测试原始层级、镜像、旋转中心、同名/Unicode、文件单位；13 个原始 occurrence 与独立 Assimp 读取的世界坐标一对一，最大顶点差 0.000016 mm。这些是格式回归，不是机械模型成功率。
+
+## NURBS 局部验证 / Genuine NURBS fallback
+
+GP8 真实工业铸件 20,428 三角面最终仍是闭合精确面片 C；不能宣传为成功逆向。真实局部非平面 40 三角面的源片转换成一个原生 B 样条曲面，局部双向采样误差 0.037324 / 0.037342 mm，开放参考 C（非完整实体）。目标是解析面优先、源支持光滑曲面其次、面片只作最后参考。
+
+## 注意 / Limitations
+
+- 几何误差为确定性双向采样估计，不是连续 Hausdorff 证明。所有源单位应核对。厂家可视化网格不是原制造 CAD。
+- 同型号不同网格密度作为独立输入记录，不重复计为不同制造零件。历史未完整保留的结果不能认定为当前成功。
+- 所有数据使用来源声明许可，图片供公开技术验证；NASA 资源遵守其使用指南，不暗示其背书或认证。
+
+## Strict failure triage / 严格失败分类
+
+核心 22 个 C 级工业件中，原输入有 5 个非闭合网格，17 个存在同轴/同心圆弦高下界超过 0.05 mm 的局部源分辨率冲突（两类重叠，合计 18 个）。这是局部源证据，不代表整个模型不可改进，更不证明名义设计尺寸。剩余 IRB120、D500、GP50、GP8 四件优先严格修复，严格阈值不放宽。详见 [真实分类记录](validation/strict_failure_triage.json)。

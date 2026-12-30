@@ -45,6 +45,18 @@ class XdePartSpec:
     instances: list[gp_Trsf] | None = None
 
 
+@dataclass(slots=True)
+class XdeOccurrenceSpec:
+    # World-space prototype and rigid placement; group labels carry the
+    # exact source hierarchy. Non-rigid FBX transforms are baked in mesh data.
+    prototype_id: int
+    shape: TopoDS_Shape
+    node_path: tuple[tuple[int, str], ...]
+    leaf_name: str
+    location: gp_Trsf
+    color_rgb: tuple[float, float, float]
+
+
 def _get_xcaf_application():
     """Return the singleton XCAFApp_Application with fallback for older bindings."""
     try:
@@ -104,9 +116,10 @@ def export_xde_step(
     output_path: str | Path,
     assembly_name: str = "Mesh2STEP_Assembly",
     step_schema: str = "AP214",
+    occurrences: list[XdeOccurrenceSpec] | None = None,
 ) -> Path:
     """Export XDE assembly with part names, RGB colors, and shared-prototype instances to STEP AP214."""
-    if not parts:
+    if not parts and not occurrences:
         raise ValueError("Cannot export XDE STEP: parts list is empty.")
     for idx, part in enumerate(parts):
         if part.shape is None or part.shape.IsNull():
@@ -144,6 +157,31 @@ def export_xde_step(
 
         asm_label = shape_tool.NewShape()
         _set_label_name(asm_label, assembly_name)
+
+        if occurrences:
+            groups = {(): asm_label}
+            prototypes = {}
+            for item in occurrences:
+                path = ()
+                parent = asm_label
+                for node_id, node_name in item.node_path:
+                    path = path + (node_id,)
+                    if path not in groups:
+                        label = shape_tool.NewShape()
+                        _set_label_name(label, node_name)
+                        link = shape_tool.AddComponent(parent, label, TopLoc_Location())
+                        _set_label_name(link, node_name)
+                        groups[path] = label
+                    parent = groups[path]
+                if item.prototype_id not in prototypes:
+                    label = shape_tool.AddShape(item.shape, False)
+                    _set_label_name(label, item.leaf_name)
+                    color_tool.SetColor(label, Quantity_Color(*_clamp_rgb(item.color_rgb), Quantity_TOC_RGB),
+                                        XCAFDoc_ColorGen)
+                    prototypes[item.prototype_id] = label
+                link = shape_tool.AddComponent(parent, prototypes[item.prototype_id],
+                                                TopLoc_Location(item.location))
+                _set_label_name(link, item.leaf_name)
 
         for part in parts:
             proto_label = shape_tool.AddShape(part.shape, False)
@@ -203,3 +241,87 @@ def export_xde_step(
                 pass
 
     return out
+
+
+def read_xde_occurrences(path: str | Path):
+    """Independently read actual product occurrences, paths and placed B-Reps."""
+    from OCP.STEPCAFControl import STEPCAFControl_Reader
+    from OCP.XCAFDoc import XCAFDoc_ShapeTool
+    from OCP.TDF import TDF_Label
+    try:
+        from OCP.TDF import TDF_LabelSequence as Labels
+    except ImportError:
+        from OCP.collections import Sequence_TDF_Label as Labels
+    app = _get_xcaf_application()
+    doc = _create_xcaf_document(app)
+    try:
+        reader=STEPCAFControl_Reader()
+        reader.SetNameMode(True)
+        if reader.ReadFile(str(path))!=IFSelect_RetDone or not reader.Transfer(doc):
+            raise RuntimeError("Cannot independently read STEP names and hierarchy")
+        shape_tool=XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+        roots=Labels();shape_tool.GetFreeShapes(roots)
+        def name(label):
+            a=TDataStd_Name()
+            if label.FindAttribute(TDataStd_Name.GetID_s(),a):
+                return a.Get().ToExtString()
+            return ""
+        result=[]
+        def visit(label,prefix,loc,depth,include):
+            if depth>256:raise RuntimeError("STEP assembly hierarchy too deep")
+            n=name(label)
+            here=prefix+(n,) if include else prefix
+            target=TDF_Label()
+            if XCAFDoc_ShapeTool.GetReferredShape_s(label,target):
+                loc=loc.Multiplied(XCAFDoc_ShapeTool.GetLocation_s(label))
+            else:target=label
+            children=Labels()
+            if XCAFDoc_ShapeTool.GetComponents_s(target,children,False) and children.Length():
+                for i in range(1,children.Length()+1):
+                    visit(children.Value(i),here,loc,depth+1,True)
+            else:
+                shape=XCAFDoc_ShapeTool.GetShape_s(target).Moved(loc)
+                result.append((here,shape))
+        for i in range(1,roots.Length()+1):
+            visit(roots.Value(i),(),TopLoc_Location(),0,False)
+        return result
+    finally:
+        try:app.Close(doc)
+        except Exception:pass
+
+
+def audit_xde_occurrences(path, expected, tolerance):
+    """Per-source occurrence check, independent of assembly-wide samples.
+
+    expected maps exact source leaf path -> (vertices, faces). Incompatible
+    coincident bodies cannot mask one another's missing or changed geometry.
+    """
+    import numpy as np
+    from .step_audit import audit_shape,_surface_distances,_component_surface_witnesses
+    from ..geometry.brep_sampling import _extract_brep_triangulation
+    matches=[];errors=[];readback=read_xde_occurrences(path);seen=set()
+    for key,shape in readback:
+        if key not in expected or key in seen:
+            errors.append({"path":list(key),"reason":"unexpected_or_duplicate_occurrence"});continue
+        seen.add(key);v,f=expected[key]
+        a=audit_shape(shape)
+        bbox=np.stack([v.min(0),v.max(0)])
+        err=float(np.max(np.abs(bbox.ravel()-np.asarray(a["bbox_mm"]))))
+        # Bound the sampling cost independently for each part. Never
+        # silently certify a missing tessellation or unavailable witness.
+        deflection=max(.0005,min(.005,tolerance/10))
+        tv,tf=_extract_brep_triangulation(shape,linear_deflection=deflection,angular_deflection=.12)
+        if not len(tf):
+            errors.append({"path":list(key),"reason":"no_native_tessellation"});continue
+        d1=_surface_distances(_component_surface_witnesses(v,f,count=128),tv,tf)
+        d2=_surface_distances(_component_surface_witnesses(tv,tf,count=128),v,f)
+        worst=max(float(d1.max()),float(d2.max()))
+        valid=bool(a["brep_valid"] and np.isfinite(worst)
+                   and worst+deflection<=tolerance and err<=tolerance)
+        matches.append({"path":list(key),"bbox_max_error_mm":err,"mesh_to_step_max_mm":float(d1.max()),
+                        "step_to_mesh_max_mm":float(d2.max()),"tessellation_deflection_mm":deflection,
+                        "num_solids":a["num_solids"],"free_edges":a["free_edges"],"verified":valid})
+        if not valid:errors.append({"path":list(key),"reason":"geometry_or_topology_mismatch"})
+    for key in set(expected)-seen:errors.append({"path":list(key),"reason":"missing_occurrence"})
+    return {"expected":len(expected),"actual":len(readback),"verified":not errors,
+            "matches":matches,"errors":errors}

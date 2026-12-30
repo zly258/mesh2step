@@ -596,8 +596,37 @@ def split_and_reconstruct_assembly(
         cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
         return float(0.5 * np.sum(np.sqrt(cx * cx + cy * cy + cz * cz)))
 
+    # Explicit FBX occurrences take priority over geometric connectivity.
+    # Two distinct model nodes can touch or even share identical boundary
+    # coordinates; welding them together would destroy source identity.
+    raw_component_meta=[];structure_source="mesh_connectivity"
+    raw_vf_components=None
+    if Path(input_path).suffix.lower()==".fbx":
+        from ..io.fbx_loader import load_fbx_parts
+        from ..io.mesh_loader import length_scale_for_unit
+        try:
+            parts=load_fbx_parts(input_path,length_scale_for_unit(input_path,cfg.input_unit))
+        except ValueError as exc:
+            if "Legacy FBX has no explicit model identity" not in str(exc):raise
+            parts=[]
+        if parts:
+            raw_vf_components=[];structure_source="fbx_model_occurrences"
+            for part in parts:
+                # Only weld inside this explicit source occurrence.
+                local=trimesh.Trimesh(vertices=part.vertices,faces=part.faces,process=False)
+                local.merge_vertices()
+                pieces=list(local.split(only_watertight=False,repair=False)) or [local]
+                for k,c in enumerate(pieces):
+                    raw_vf_components.append((np.ascontiguousarray(c.vertices,dtype=np.float64),
+                                              np.ascontiguousarray(c.faces,dtype=np.int64)))
+                    raw_component_meta.append({"source_geometry_id":part.geometry_id,
+                        "source_model_id":part.model_id,"source_node_path":list(part.model_path),
+                        "source_node_ids":list(part.model_path_ids),
+                        "source_subcomponent_index":k,
+                        "source_world_transform_mm":part.world_transform_mm.tolist()})
     # Fast pure-NumPy/SciPy STL splitting (avoids trimesh load/split & networkx overhead)
-    raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path), cfg.input_unit)
+    if raw_vf_components is None:
+        raw_vf_components = _weld_and_split_stl_components_fast(Path(input_path), cfg.input_unit)
     if raw_vf_components is None:
         raw_mesh = load_mesh_with_fbx_bridge(input_path, cfg.input_unit)
         # STL/OBJ files may store unshared per-triangle vertices; merge before splitting
@@ -617,18 +646,20 @@ def split_and_reconstruct_assembly(
     total_area = float(sum(comp_areas))
     area_cutoff = total_area * float(min_component_area_ratio)
 
-    kept_items: list[tuple[float, np.ndarray, np.ndarray]] = []
-    for (v, f), area in zip(raw_vf_components, comp_areas):
+    kept_items=[]
+    for idx,((v, f), area) in enumerate(zip(raw_vf_components, comp_areas)):
         if len(f) >= min_component_faces and area >= area_cutoff:
-            kept_items.append((area, v, f))
+            kept_items.append((area, v, f,idx))
 
     if not kept_items:
         best_i = int(np.argmax(comp_areas))
-        kept_items = [(comp_areas[best_i], raw_vf_components[best_i][0], raw_vf_components[best_i][1])]
+        kept_items = [(comp_areas[best_i], raw_vf_components[best_i][0], raw_vf_components[best_i][1],best_i)]
 
-    # Deterministic ordering: largest surface area first
+    # Deterministic ordering: largest surface area first; source node
+    # identity follows the index through sorting and reconstruction.
     kept_items.sort(key=lambda item: item[0], reverse=True)
-    kept_components: list[tuple[np.ndarray, np.ndarray]] = [(v, f) for _, v, f in kept_items]
+    kept_components: list[tuple[np.ndarray, np.ndarray]] = [(v, f) for _, v, f,_ in kept_items]
+    kept_source_meta=[raw_component_meta[i] if raw_component_meta else {} for _,_,_,i in kept_items]
     raw_components = raw_vf_components
     filtered_noise = len(raw_components) - len(kept_components)
     # Explicit assembly splitting must not silently turn inward source
@@ -650,7 +681,27 @@ def split_and_reconstruct_assembly(
 
     # Optional mesh-level rigid-body prototype deduplication (reconstruct identical parts once)
     proto_groups: list[tuple[int, list[tuple[int, np.ndarray, np.ndarray]]]] = []
-    if use_instancing and len(kept_components) >= 2:
+    if use_instancing and structure_source=="fbx_model_occurrences":
+        # Source-assigned geometry identities, not near-equal bounding boxes.
+        # Reuse only a proper rigid transform verified against every vertex
+        # and triangle. Mirrored/scaled variants remain separate prototypes.
+        assigned=set()
+        for i,(v,f) in enumerate(kept_components):
+            if i in assigned:continue
+            a=kept_source_meta[i];assigned.add(i)
+            inst=[(i,np.eye(3),np.zeros(3))]
+            for j,(w,g) in enumerate(kept_components):
+                if j<=i or j in assigned or i in inward_indices or j in inward_indices:continue
+                b=kept_source_meta[j]
+                if a["source_geometry_id"]!=b["source_geometry_id"] or a["source_subcomponent_index"]!=b["source_subcomponent_index"]:continue
+                if v.shape!=w.shape or f.shape!=g.shape or not np.array_equal(f,g):continue
+                transform=np.asarray(b["source_world_transform_mm"])@np.linalg.inv(np.asarray(a["source_world_transform_mm"]))
+                R,t=transform[:3,:3],transform[:3,3]
+                if not np.allclose(R.T@R,np.eye(3),rtol=0,atol=1e-9) or abs(np.linalg.det(R)-1)>1e-9:continue
+                if np.max(np.linalg.norm(v@R.T+t-w,axis=1))>1e-7:continue
+                assigned.add(j);inst.append((j,R,t))
+            proto_groups.append((i,inst))
+    elif use_instancing and len(kept_components) >= 2:
         try:
             from .mesh_instancer import (
                 _ComponentRecord,
@@ -709,6 +760,7 @@ def split_and_reconstruct_assembly(
     body_reports_map: dict[int, dict[str, Any]] = {}
     total_volume = 0.0
     xde_groups: list[tuple[TopoDS_Shape, list[Any]]] = []
+    xde_occurrences=[];xde_expected={}
 
     from .mesh_instancer import to_gp_trsf
     from OCP.gp import gp_Trsf
@@ -725,7 +777,36 @@ def split_and_reconstruct_assembly(
         from ..io.mesh_loader import effective_geometry_config
         body_cfg=effective_geometry_config(mesh_data,cfg)
         proto_shape=None
-        if proto_idx in inward_indices:
+        part_report=None
+        if structure_source=="fbx_model_occurrences" and proto_idx not in inward_indices:
+            # Explicit objects use the complete production conversion per
+            # prototype, including the same independent STEP readback and
+            # repair as a standalone model. Assemble read-back topology,
+            # not unverified pre-export shapes.
+            import tempfile
+            from ..pipeline import convert_mesh_to_step
+            from ..export.step_audit import read_step_shape
+            with tempfile.TemporaryDirectory(prefix="mesh2step_fbx_part_") as directory:
+                source=Path(directory)/"part.obj"
+                target=Path(directory)/"part.step"
+                with source.open("w",encoding="ascii") as stream:
+                    np.savetxt(stream,p_verts,fmt="v %.17g %.17g %.17g")
+                    np.savetxt(stream,p_faces+1,fmt="f %d %d %d")
+                part_report=convert_mesh_to_step(source,target,dataclasses.replace(
+                    body_cfg,input_unit="mm",step_export_style="single_solid"))
+                if not target.exists():
+                    raise RuntimeError(f"FBX source part {proto_idx} produced no readable STEP")
+                proto_shape=read_step_shape(target)
+                if proto_shape.IsNull():
+                    raise RuntimeError(f"FBX source part {proto_idx} returned null STEP")
+            brep_info={"brep_valid":part_report.brep_valid,"is_solid":part_report.is_solid,
+                       "volume_mm3":part_report.volume_mm3,"brep_rms_mm":part_report.brep_rms_mm,
+                       "brep_max_mm":part_report.brep_max_mm,"warnings":part_report.warnings,
+                       "fillets_rebuilt":part_report.fillets_rebuilt}
+            regions=[];fits={};reg_summary=part_report.regularization_summary
+            fit_rms_mm=part_report.fit_rms_mm;max_fit_err=part_report.fit_max_mm
+            stage_done(prefix+"_full_production_readback")
+        elif proto_idx in inward_indices:
             # Keep exact source orientation as a reference shell. No
             # containment or subtraction is guessed. Preserve raw winding.
             from .feature_surfaces import _build_indexed_triangle_faces,_pack_connected_reference_patches
@@ -793,13 +874,13 @@ def split_and_reconstruct_assembly(
                 brep_info.setdefault("warnings", []).append(f"Body {proto_idx} isolated fallback: {exc}")
 
         stage_done(prefix + "_reconstruct")
-        if (proto_idx not in inward_indices and body_cfg.safe_mode
+        if (part_report is None and proto_idx not in inward_indices and body_cfg.safe_mode
                 and body_cfg.enable_verified_reduced_reference):
             from .assembly_reference import recover_explicit_prototype_reference
             proto_shape,brep_info=recover_explicit_prototype_reference(proto_shape,brep_info,mesh_data,body_cfg)
             stage_done(prefix + "_source_preflight")
         body_elapsed = time.perf_counter() - tb0
-        prim_counts = dict(Counter(f.ptype.value for f in fits.values()))
+        prim_counts = part_report.primitive_counts if part_report else dict(Counter(f.ptype.value for f in fits.values()))
         vol = float(brep_info["volume_mm3"])
         group_trsfs: list[Any] = []
 
@@ -814,18 +895,29 @@ def split_and_reconstruct_assembly(
                 inst_shape = proto_shape.Moved(TopLoc_Location(trsf))
                 inst_elapsed = 0.0
             builder.Add(compound, inst_shape)
+            if structure_source=="fbx_model_occurrences":
+                from ..export.xde_step_writer import XdeOccurrenceSpec,CATEGORY_COLORS
+                meta=kept_source_meta[inst_idx]
+                leaf=f"Geometry_{meta['source_geometry_id']}_{meta['source_model_id']}_{meta['source_subcomponent_index']}"
+                xde_expected[tuple(meta["source_node_path"])+(leaf,)]=kept_components[inst_idx]
+                xde_occurrences.append(XdeOccurrenceSpec(proto_idx,proto_shape,
+                    tuple(zip(meta["source_node_ids"],meta["source_node_path"])),leaf,
+                    group_trsfs[-1],CATEGORY_COLORS["solid"]))
             total_volume += vol
             body_reports_map[inst_idx] = {
                 "body_index": inst_idx,
+                **kept_source_meta[inst_idx],
                 "prototype_index": proto_idx,
                 "is_reused_instance": inst_idx != proto_idx,
                 "num_vertices": len(mesh_data.vertices),
                 "num_faces_in": len(mesh_data.faces),
-                "num_regions": len(regions),
+                "num_regions": part_report.num_regions if part_report else len(regions),
+                "part_delivery_grade":part_report.quality_grade if part_report else None,
+                "part_delivery_audit":part_report.delivery_audit if part_report else None,
                 # Primitive counts describe the attempted fitting stage,
                 # not the final STEP when a source-reference rescue wins.
                 "primitive_counts": prim_counts,
-                "analytic_fit_performed":bool(regions),
+                "analytic_fit_performed":bool(regions) or bool(part_report and part_report.num_regions),
                 "reference_kind":("inward_source_shell" if inst_idx in inward_indices else
                     "reduced_source_facets" if brep_info.get("reduced_reference_evidence") else
                     "exact_source_facets" if brep_info.get("assembly_reference_preflight") and
@@ -859,13 +951,18 @@ def split_and_reconstruct_assembly(
         solid_exp.Next()
 
     assembly_valid = bool(BRepCheck_Analyzer(compound).IsValid())
-    export_step(
-        compound,
-        output_step,
-        export_style=cfg.step_export_style,
-        step_schema=cfg.step_schema,
-        prebuilt_xde_groups=xde_groups if len(body_reports) >= 2 else None,
-    )
+    if xde_occurrences:
+        from ..export.xde_step_writer import export_xde_step
+        # Do not use the generic shape-similarity grouping for a source
+        # assembly. Explicit occurrence identities must survive STEP export.
+        export_xde_step([],output_step,assembly_name=Path(output_step).stem,
+                        step_schema=cfg.step_schema,occurrences=xde_occurrences)
+    else:
+        export_step(
+            compound, output_step, export_style=cfg.step_export_style,
+            step_schema=cfg.step_schema,
+            prebuilt_xde_groups=xde_groups if len(body_reports) >= 2 else None,
+        )
     stage_done("assembly_export")
     from ..export.step_audit import audit_delivery
     from ..export.delivery_recovery import gross_source_mismatch
@@ -887,6 +984,16 @@ def split_and_reconstruct_assembly(
         if repaired:
             source_ref.source_vertices=vv;source_ref.source_faces=ff
     delivery = audit_delivery(output_step,source_ref,cfg.rms_threshold_mm)
+    if xde_occurrences:
+        from ..export.xde_step_writer import audit_xde_occurrences
+        try:
+            source_identity=audit_xde_occurrences(output_step,xde_expected,cfg.rms_threshold_mm)
+        except Exception as exc:
+            source_identity={"verified":False,"error":str(exc)}
+        delivery["fbx_occurrence_audit"]=source_identity
+        if not source_identity["verified"]:
+            delivery["quality_grade"]="F"
+            delivery.setdefault("quality_reasons",[]).append("FBX occurrence hierarchy or geometry failed independent STEP readback")
     delivery["input_component_count"] = len(raw_components)
     delivery["requested_filtered_components"] = filtered_noise
     if source_ref is None:
@@ -911,6 +1018,14 @@ def split_and_reconstruct_assembly(
         delivery["degraded_regions"]=degraded
         delivery.setdefault("quality_reasons", []).append("one or more assembly source regions use reference facets")
         if delivery["quality_grade"] in ("A","B"):delivery["quality_grade"]="C"
+    if xde_occurrences and any(b.get("part_delivery_grade")=="F" for b in body_reports):
+        delivery["quality_grade"]="F"
+        delivery.setdefault("quality_reasons",[]).append("at least one explicit FBX prototype failed standalone delivery audit")
+    elif xde_occurrences and delivery["quality_grade"] in ("A","B") and any(b.get("part_delivery_grade")=="C" for b in body_reports):
+        delivery["quality_grade"]="C"
+        delivery.setdefault("quality_reasons",[]).append("at least one explicit FBX prototype is reference-grade")
+    if xde_occurrences and not delivery.get("fbx_occurrence_audit",{}).get("verified",False):
+        delivery["quality_grade"]="F"
     stage_done("assembly_readback_audit")
     total_elapsed = time.perf_counter() - t0
 
@@ -919,6 +1034,8 @@ def split_and_reconstruct_assembly(
         "output_step": str(output_step),
         "occ_backend": BACKEND,
         "raw_components": len(raw_components),
+        "structure_source":structure_source,
+        "explicit_source_occurrences":len({(a["source_geometry_id"],a["source_model_id"]) for a in raw_component_meta}),
         "filtered_noise_components": filtered_noise,
         "num_bodies": len(body_reports),
         "unique_prototypes": len(proto_groups),

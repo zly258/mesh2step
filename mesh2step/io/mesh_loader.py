@@ -715,6 +715,17 @@ def load_mesh_with_fbx_bridge(path: str | Path, length_unit: str | None = "auto"
         return loaded
 
     if ext in SUPPORTED_BRIDGE_FORMATS:
+        import trimesh
+        from .fbx_loader import load_fbx_parts
+        try:
+            parts=load_fbx_parts(file_path,explicit_scale)
+        except ValueError as exc:
+            if "Legacy FBX has no explicit model identity" not in str(exc):raise
+        else:
+            vv=[];ff=[];off=0
+            for part in parts:
+                vv.append(part.vertices);ff.append(part.faces+off);off+=len(part.vertices)
+            return trimesh.Trimesh(vertices=np.vstack(vv),faces=np.vstack(ff),process=False)
         backend = detect_fbx_backend()
         if backend == "pyassimp":
             loaded = _load_fbx_via_pyassimp(file_path)

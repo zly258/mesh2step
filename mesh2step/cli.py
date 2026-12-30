@@ -477,6 +477,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    # FBX carries scene objects; preserve them by default in all CLI conversions.
+    if args.command=="convert" and Path(args.input).suffix.lower()==".fbx":
+        args.assembly=True
     # The complete machine-readable stdout contract applies to the real
     # CLI process, not only Python print calls. OCCT/C++ may write or flush
     # diagnostics to native stdout *after* Python prints the JSON report.

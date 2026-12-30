@@ -382,7 +382,11 @@ class ReverseEngineeringSession:
         stem = Path(self.input_path).stem if self.input_path else "session_mesh"
         cached_stp = cache_dir / f"{stem}_{os.getpid()}.stp"
 
-        if self.mesh is not None and self.regions and self.fits:
+        if self.input_path and Path(self.input_path).suffix.lower()==".fbx":
+            if self.has_manual_edits():
+                raise RuntimeError("FBX 按原始对象重建；全局网格编辑尚不能安全映射到各子件，请先撤销手工分割修改。")
+            info=safe_reconstruct_to_step(self.input_path,cached_stp,self.cfg,progress_cb=progress_cb,cancel_event=cancel_event)
+        elif self.mesh is not None and self.regions and self.fits:
             info = safe_reconstruct_from_state(
                 self.mesh,
                 self.regions,

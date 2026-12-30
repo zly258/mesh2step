@@ -1288,6 +1288,9 @@ class MainWindow(QtWidgets.QMainWindow):
         seg_sig = (round(float(cfg.sharp_angle_deg), 4), round(float(cfg.rms_threshold_mm), 4))
 
         def _work() -> dict[str, Any]:
+            if self.session.input_path and Path(self.session.input_path).suffix.lower()==".fbx":
+                self._emit_prog(8,"按 FBX 原始装配层级逐件逆向...")
+                return self.session.rebuild_brep_isolated(progress_cb=self._emit_prog,cancel_event=self._cancel_event)
             need_seg = (
                 not self.session.regions
                 or not self.session.fits

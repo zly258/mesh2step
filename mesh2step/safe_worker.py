@@ -319,7 +319,7 @@ def _apply_delivery_audit(payload, output_step, mesh=None, cfg=None, existing_au
     degraded = [w for w in payload.get("warnings", [])
                 if str(w).startswith(("FACETED_REFERENCE", "FACETED_REDUCED", "FACETED_INCOMPLETE", "REGION_UNREPRESENTED"))]
     if degraded:
-        audit["quality_grade"] = "C" if audit.get("brep_valid") and not audit.get("source_reference_unsafe") else "F"
+        audit["quality_grade"] = "C" if audit.get("brep_valid") and not audit.get("source_reference_unsafe") and audit.get("quality_grade")!="F" else "F"
         audit.setdefault("quality_reasons", []).append("source region includes a faceted reference fallback, reduction or omission")
         audit["degraded_regions"] = degraded
     if resolution_conflicts:audit["source_resolution_conflicts"]=resolution_conflicts
@@ -366,7 +366,9 @@ def _run_child_entry(
                 "fallback_tier": mode,
                 "output_step": str(output_step),
                 "num_solids": int(res.get("num_solids", 0)),
-                "num_components": int(res.get("num_components", 0)),
+                "num_components": int(res.get("num_bodies", 0)),
+                "structure_source":res.get("structure_source"),
+                "bodies":res.get("bodies",[]),
                 "brep_valid": True,
                 "is_solid": int(res.get("num_solids", 0)) > 0,
                 "elapsed_sec": round(time.perf_counter() - t0, 3),
@@ -819,6 +821,9 @@ def _run_with_3tier_fallback(
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("用户已取消重建任务")
 
+    if input_mesh and Path(input_mesh).suffix.lower()==".fbx":
+        raise RuntimeError(f"FBX source assembly reconstruction failed; refusing flattened emergency output: {reason1}; {reason2}")
+
     # Tier 3: Ultra-Safe Pure Faceted Triangle Compound (never uses sewing/ShapeFix/assembly split)
     if progress_cb:
         progress_cb(75, "安全模式仍受异常影响，正在启用极简三角曲面兜底导出...")
@@ -906,7 +911,7 @@ def safe_reconstruct_to_step(
         output_step=output_step,
         input_mesh=str(input_mesh),
         cfg=cfg,
-        assembly=False,
+        assembly=Path(input_mesh).suffix.lower()==".fbx",
         progress_cb=progress_cb,
         cancel_event=cancel_event,
         timeout_sec=timeout_sec,
@@ -993,6 +998,8 @@ def _run_batch_worker_loop() -> int:
                 raise FileNotFoundError(f"输入网格文件不存在: {input_mesh}")
 
             if mode == "ultra_safe":
+                if Path(input_mesh).suffix.lower()==".fbx":
+                    raise RuntimeError("Refusing flattened FBX emergency reference")
                 mesh_u = load_and_preprocess(input_mesh, cfg)
                 if len(mesh_u.faces)>max(1000,int(cfg.max_speculative_region_faces)):
                     raise ValueError("Emergency triangle reference exceeds configured source budget; no source faces omitted.")
@@ -1327,6 +1334,8 @@ class _PersistentWorker:
         reason2 = _format_fault_reason(rc2, rep2, err2)
         _append_crash_log("BATCH_WORKER_TIER2_FAULT", in_str, reason2, err2)
 
+        if Path(in_str).suffix.lower()==".fbx":
+            raise RuntimeError(f"FBX source assembly reconstruction failed; refusing flattened emergency output: {reason1}; {reason2}")
         rc3, rep3, err3 = self.run_once(
             in_str, out_str, cfg, mode="ultra_safe", timeout_sec=remaining(),
         )
