@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实阀体原生曲面恢复（第十九阶段）](#phase-19) · [大型整件复测与局部 NURBS（第十八阶段）](#phase-18) · [大型 STL 分块（第十六阶段）](#phase-16) · [最新结构化实测记录](validation/phase_0150_results.json)
+**最新阶段 / Latest:** [真实阀体零参考面片（第二十阶段）](#phase-20) · [复杂阀体解析面恢复（第十九阶段）](#phase-19) · [大型整件与局部 NURBS（第十八阶段）](#phase-18) · [最新结构化实测记录](validation/phase_0153_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1474,3 +1474,54 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 ![festo_body09 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body09.jpg)
 
 全量回归 68 模块、373 项通过、1 项跳过、0 项失败；10 项真实控制维持 9 项 A/B，GP8 仍 C。独立采样误差加 STEP 细分弦高及源规范化允许误差不超过 0.05 mm（不是全表面 Hausdorff 误差保证）。 首次候选复制漏带原仓库 scripts 测试依赖，修复测试工作区后完整模块通过；这是测试环境收集错误，未改产品或测试阈值。
+
+
+<a id="phase-20"></a>
+
+## Phase 20: complete measured native surface coverage / 第二十阶段
+
+[真实 STEP 读回及结构化实测记录](validation/phase_0153_results.json)
+
+第十九阶段的阀体02仍有7个真实残余三角面。源邻接分析显示它们分别位于三片已独立证明的连续曲面（135、28、29 个原三角面）旁边，每个残片与同一已证明曲面至少共享两条实际源拓扑边，法向与邻接源面一致；不是猜测补洞。逐一尝试将这些三角面纳入原曲面，重新执行完整的高度场、原边界和连续误差证明。三片分别覆盖136、31、32个真实源三角面，重新证明的连续高度误差上限分别约0.03149、0.03150、0.03148 mm。扩展失败则保留原分析面及此前已验收的紧凑参考候选，独立最终 STEP 读回失败也不提升等级。
+
+阀体02完整生产 CLI 转换由第十九阶段 **C 141 面，7参考片** 改善至 **B 134 面，零参考片**；真实源网格规范化后的全部 4,846 个原三角面恰好被覆盖。独立最终 STEP 读回有效、闭合1实体、自由边0、无效面0。B 表示通过本次几何与拓扑验收的混合原生曲面实体，不表示恢复了原始设计特征、尺寸约束或制造认证。来源与许可沿用第十九阶段同一真实模型（FreeCAD Library，CC BY 3.0）。本次同时复测此前两个真实 B 级阀体及10个真实控制。各测试耗时不是同机隔离速度对比。
+
+| 真实源 / Source | 源三角面（原始 → 规范化） | 先前 → 当前等级及 CAD 面 | 实体 / 自由边 / 无效面 | 残片数 / 物理面积比例 | 最大双向采样误差 mm | 本次 elapsed s |
+|---|---:|---:|---:|---:|---:|---:|
+| festo_body02 | 4,838 → 4,846 | C 141 → B 134 | 1 / 0 / 0 | 0 / 0.00000% | 0.025328048 | 114.52 |
+| festo_body05 | 31,110 → 31,150 | B 264 → B 264 | 1 / 0 / 0 | 0 / 0.00000% | 0.009355785 | 130.44 |
+| festo_body09 | 17,354 → 17,394 | B 214 → B 214 | 1 / 0 / 0 | 0 / 0.00000% | 0.009440314 | 53.64 |
+
+| 真实源 / Source | 平面 Plane | 圆柱 Cylinder | 圆锥 Cone | B 样条曲面 | 偏差+弦高+源允许误差 mm |
+|---|---:|---:|---:|---:|---:|
+| festo_body02 | 66 | 30 | 7 | 31 | 0.035333728 |
+| festo_body05 | 110 | 34 | 60 | 60 | 0.019358455 |
+| festo_body09 | 134 | 22 | 52 | 6 | 0.019441676 |
+
+![festo_body02 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase20_festo_body02.jpg)
+
+![festo_body05 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body05.jpg)
+
+![festo_body09 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body09.jpg)
+
+
+### Additional four real valve retests / 其他四件真实阀体复测
+
+以下先以正式 main ae9f968 复测了曾失败的真实阀体，再用本次候选重新完成独立STEP读回。历史→阶段19→当前均为实际CAD面数；同一来源不重复计入成功率，C仍不计逆向成功。
+
+| 真实源 | 原始源三角面 | CAD面数：历史 → 阶段19 → 当前 | 当前等级 | 参考残片数 / 源面积 | 最大采样偏差 mm | 耗时 s |
+|---|---:|---:|---|---:|---:|---:|
+| festo_body01 | 19,566 | 199 → 180 → 180 | C | 1 / 8.25 × 10⁻⁸% | 0.009487289 | 161.24 |
+| festo_body04 | 10,786 | 1465 → 294 → 268 | C | 107 / 0.824577% | 0.028756390 | 229.81 |
+| festo_body06 | 11,720 | 1281 → 317 → 305 | C | 158 / 1.496472% | 0.029560543 | 199.65 |
+| festo_body07 | 10,246 | 1626 → 419 → 419 | C | 252 / 1.053081% | 0.037051771 | 140.02 |
+
+![festo_body01 actual source and actual independently reloaded STEP](validation/images/phase20_festo_body01.jpg)
+
+![festo_body04 actual source and actual independently reloaded STEP](validation/images/phase20_festo_body04.jpg)
+
+![festo_body06 actual source and actual independently reloaded STEP](validation/images/phase20_festo_body06.jpg)
+
+![festo_body07 actual source and actual independently reloaded STEP](validation/images/phase20_festo_body07.jpg)
+
+全量回归 68 模块、374 项通过、1 项跳过、0 项失败；10 项真实控制维持 9 项 A/B，GP8 仍 C。独立采样误差加 STEP 细分弦高及源规范化允许误差不超过 0.05 mm（不是全表面 Hausdorff 误差保证）。

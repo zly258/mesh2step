@@ -483,13 +483,16 @@ def convert_mesh_to_step(
         import os,tempfile
         from .reconstructors.source_analytic_charts import build_analytic_charts
         initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
-        for with_residual_recovery in (True,False):
+        skip_native_height_retry=False
+        for with_residual_recovery,with_height_extension in ((True,True),(True,False),(False,False)):
+            if skip_native_height_retry and with_residual_recovery and not with_height_extension:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension)
                 if result is not None:
                     candidate_shape,evidence=result
                     changed=bool(evidence.get('residual_analytic_proofs'))
+                    extended_height=any(p.get('kind')=='measured_heightfield_extension' for p in evidence.get('residual_analytic_proofs',[]))
                     residual=int(evidence.get("faceted_source_triangles",0))
                     native_types=evidence["pre_export"]["surface_types"]
                     native_curves=sum(int(native_types.get(k,0)) for k in ("GeomAbs_Cylinder","GeomAbs_Cone","GeomAbs_Sphere","GeomAbs_Torus","GeomAbs_BSplineSurface"))
@@ -534,6 +537,10 @@ def convert_mesh_to_step(
                                 break
                 if result is None or not changed:
                     break
+                if with_height_extension and not extended_height:
+                    # The first candidate already had no height-field
+                    # extension; the middle retry would be identical.
+                    skip_native_height_retry=True
             except Exception:
                 pass
         stage_done("source_indexed_mixed_reference_candidate")

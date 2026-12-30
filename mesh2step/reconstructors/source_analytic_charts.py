@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -602,7 +602,7 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     from ..core.occ_compat import as_shell
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepLib import BRepLib
-    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];ruled_proofs=[]
+    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];ruled_proofs=[];height_charts={}
     # Complex source-conformed models may have many separate small
     # curved details. Budget per supported chart population rather than
     # aborting after the first 80 attempts, while retaining an upper
@@ -659,7 +659,10 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                 native,left,proofs=_local_measured_source_charts(mesh,ix,tol,height_budget)
                 if native:
                     ans=native;residual.extend(left)
-                    height_proofs.extend({"region_id":int(r.region_id),**p} for p in proofs)
+                    for (_,measured_spec),p in zip(native,proofs):
+                        proof={"region_id":int(r.region_id),**p}
+                        height_proofs.append(proof)
+                        height_charts[id(measured_spec[0])]=proof
                     if debug:print("LOCAL_NATIVE_NURBS",r.region_id,len(ix),len(left),len(native),flush=True)
             if ans is None:
                 if debug:print("CHART_FAIL",r.region_id,f.ptype,len(ix),f.max_error,flush=True)
@@ -670,9 +673,11 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     residual=np.asarray(residual,dtype=np.int64)
     baseline_specs=list(specs)
     baseline_residual=residual.copy()
+    baseline_height=list(height_proofs)
+    before_height=None
     residual_proofs=[]
     if allow_reference_residual and recover_residual and len(residual):
-        from .source_residual_primitives import recover_residual_primitives,extend_source_charts
+        from .source_residual_primitives import recover_residual_primitives,extend_source_charts,extend_measured_heightfields
         try:
             # Remove broad measured planar stations before re-evaluating
             # the neighboring cylindrical strips that they interrupted.
@@ -685,9 +690,20 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
             if len(residual):
                 specs,residual,extension=extend_source_charts(mesh,specs,residual,tol,debug)
                 residual_proofs+=extension
+            if recover_heightfields and len(residual):
+                before_height=(list(specs),residual.copy(),list(residual_proofs),list(height_proofs))
+                try:
+                    expanded,left,updates,extension=extend_measured_heightfields(mesh,specs,residual,tol,height_charts,debug)
+                    if extension:
+                        specs,residual=expanded,left
+                        height_proofs=[updates.get(id(p),p) for p in height_proofs]
+                        residual_proofs+=extension
+                    else:before_height=None
+                except Exception:
+                    before_height=None
         except Exception:
-            specs=baseline_specs;residual=baseline_residual;residual_proofs=[]
-    def finish(specs,residual,residual_proofs):
+            specs=baseline_specs;residual=baseline_residual;residual_proofs=[];height_proofs=baseline_height
+    def finish(specs,residual,residual_proofs,height_proofs):
         if not np.array_equal(np.sort(np.concatenate([i for i,_ in specs]+[residual])),np.arange(len(t))):return None
         residual_area=float(mesh.face_areas[residual].sum()/mesh.face_areas.sum())
         # A highly tessellated small feature can contain many source triangles
@@ -746,7 +762,9 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                   "reference_grade":"C" if len(residual) else None}
         return (solid,evidence) if return_evidence else solid
 
-    result=finish(specs,residual,residual_proofs)
+    result=finish(specs,residual,residual_proofs,height_proofs)
+    if result is None and before_height is not None:
+        result=finish(*before_height)
     if result is None and residual_proofs:
-        return finish(baseline_specs,baseline_residual,[])
+        return finish(baseline_specs,baseline_residual,[],baseline_height)
     return result

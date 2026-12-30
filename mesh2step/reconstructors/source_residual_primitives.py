@@ -189,3 +189,68 @@ def extend_source_charts(mesh,specs,residual,tol,debug=False):
         else:out.append((ix,spec))
     if debug:print('EXTENDED_MEASURED_ANALYTIC',len(proof),sum(p['added_source_triangles'] for p in proof),flush=True)
     return out,np.flatnonzero(left),proof
+
+
+def extend_measured_heightfields(mesh,specs,residual,tol,measured,debug=False):
+    """Reprove a measured heightfield after absorbing its adjacent source slivers.
+
+    Each added triangle must share two source edges with the same
+    previously proven chart and align with both observed adjacent normals.
+    Only original connected triangles are accepted. Every modified chart
+    goes through the entire continuous-height proof again.
+    """
+    from .organic_surface import _fit_source_heightfield_patch
+    if not measured or not 0<len(residual)<=200:
+        return specs,residual,{},[]
+    n=len(mesh.faces);adj=[[] for _ in range(n)]
+    for a,b in mesh.face_adjacency:
+        adj[a].append(b);adj[b].append(a)
+    left=set(map(int,residual));out=[];updates={};proofs=[];attempts=0
+    for ix,spec in specs:
+        old=measured.get(id(spec[0]))
+        if old is None or len(ix)>500 or not left or attempts>=24:
+            out.append((ix,spec));continue
+        base=set(map(int,ix));frontier={j for i in base for j in adj[i] if j in left}
+        add=[]
+        for j in sorted(frontier):
+            neighbors=[i for i in adj[j] if i in base]
+            if len(neighbors)<2:continue
+            if min(float(mesh.face_normals[i]@mesh.face_normals[j]) for i in neighbors)<.97:continue
+            add.append(j)
+        if not add:
+            out.append((ix,spec));continue
+        combined=np.asarray(sorted(base|set(add)),np.int64)
+        if len(combined)>500 or len(add)>max(4,len(ix)//4):
+            out.append((ix,spec));continue
+        ns=mesh.face_normals[combined]
+        # Prefer the measured mean direction, followed by a true world
+        # coordinate frame with aligned source normals. No extrapolation
+        # outside the explicitly revalidated source-domain trim.
+        mean=(ns*mesh.face_areas[combined,None]).sum(0)
+        axes=(None,-1,int(np.argmax(np.abs(mean))))
+        accepted=None
+        for axis in axes:
+            attempts+=1
+            pp=[]
+            try:
+                result=_fit_source_heightfield_patch(mesh.faces[combined],mesh.vertices,tol,
+                       grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
+                       axis_index=axis,proof_records=pp,force_measured_small=True)
+            except Exception:
+                result=None
+            if result is not None and result[1] is not None and pp:
+                accepted=(result[1],pp[0]);break
+            if attempts>=24:break
+        if accepted is None:
+            out.append((ix,spec));continue
+        new_spec,p=accepted;left.difference_update(add)
+        updated=dict(old);updated.update(p)
+        updated['source_triangles']=int(len(combined))
+        updated['added_source_triangles']=len(add)
+        updated['previous_source_triangles']=int(len(ix))
+        updates[id(old)]=updated
+        proofs.append({'kind':'measured_heightfield_extension','source_triangles':int(len(combined)),
+                       'added_source_triangles':len(add),'continuous_height_bound_mm':p['continuous_height_bound_mm']})
+        out.append((combined,new_spec))
+    if debug:print('EXTENDED_MEASURED_HEIGHTFIELD',len(proofs),sum(p['added_source_triangles'] for p in proofs),flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,proofs

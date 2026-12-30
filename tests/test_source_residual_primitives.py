@@ -74,3 +74,44 @@ def test_analytic_extension_only_over_adjacent_eligible_source():
     assert len(result)==1 and np.array_equal(left,[100,101])
     assert np.array_equal(result[0][0],np.arange(22))
     assert proof[0]['added_source_triangles']==2
+
+
+def test_measured_heightfield_extension_reproves_actual_adjacent_source_only():
+    from mesh2step.reconstructors.organic_surface import _fit_source_heightfield_patch
+    from mesh2step.reconstructors.source_residual_primitives import extend_measured_heightfields
+    n=9
+    u,v=np.meshgrid(np.linspace(-1,1,n),np.linspace(-1,1,n),indexing='ij')
+    vertices=np.c_[u.ravel(),v.ravel(),(.15*u*u+.05*v*v+.02*u*v).ravel()]
+    triangles=[]
+    for i in range(n-1):
+        for j in range(n-1):
+            a=i*n+j;b=a+n
+            triangles.extend([(a,b,b+1),(a,b+1,a+1)])
+    count=len(triangles);missing=2*(3*(n-1)+3)
+    extra=vertices[np.asarray(triangles[missing])]+[5,0,0]
+    vertices=np.vstack((vertices,extra))
+    triangles=np.asarray(triangles+[tuple(range(n*n,n*n+3))],np.int64)
+    t=trimesh.Trimesh(vertices,triangles,process=False)
+    m=SimpleNamespace(vertices=t.vertices,faces=t.faces,face_normals=t.face_normals,
+        face_areas=t.area_faces,face_adjacency=t.face_adjacency)
+    ix=np.delete(np.arange(count),missing);proof=[]
+    result=_fit_source_heightfield_patch(m.faces[ix],m.vertices,.035,grid_n=40,
+        with_source_trim=True,multi_trim=True,dense=True,proof_records=proof,force_measured_small=True)
+    assert result is not None and result[1] is not None and proof
+    spec=result[1];old=proof[0]
+    specs,left,updates,extension=extend_measured_heightfields(m,[(ix,spec)],np.array([missing,count]),
+                                  .035,{id(spec[0]):old})
+    assert np.array_equal(left,[count])
+    assert np.array_equal(specs[0][0],np.arange(count))
+    assert updates[id(old)]['source_triangles']==count
+    assert updates[id(old)]['added_source_triangles']==1
+    assert updates[id(old)]['continuous_height_bound_mm']<=.035
+    assert old['source_triangles']==count-1 # untouched fallback proof
+    assert extension[0]['kind']=='measured_heightfield_extension'
+    # A geometrically plausible but unproven chart has no authority to
+    # consume new source faces.
+    unchanged,unclaimed,no_updates,no_proofs=extend_measured_heightfields(
+        m,[(ix,spec)],np.array([missing,count]),.035,{})
+    assert np.array_equal(unchanged[0][0],ix)
+    assert np.array_equal(unclaimed,[missing,count])
+    assert not no_updates and not no_proofs
