@@ -1504,8 +1504,10 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
         chart_edge_keys=set()
         for spec in specs:
             reverse=False
-            edge_projector=None
-            if len(spec)==4:
+            edge_projector=None;apex_ids=set()
+            if len(spec)==5:
+                surf,loops,reverse,edge_projector,apex_ids=spec
+            elif len(spec)==4:
                 surf,loops,reverse,edge_projector=spec
             elif len(spec)==3 and isinstance(spec[2],(bool,np.bool_)):
                 surf,loops,reverse=spec
@@ -1520,8 +1522,36 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
                 for i,(ia,ib) in enumerate(zip(ids,np.roll(ids,-1))):
                     ia=int(ia);ib=int(ib)
                     key=(min(ia,ib),max(ia,ib))
-                    if ia==ib:return fail("duplicate vertex")
                     u0=np.asarray(xy[i]);u1=np.asarray(xy[(i+1)%len(ids)])
+                    if ia==ib:
+                        if ia not in apex_ids or abs(u0[1]-u1[1])>1e-9 or abs(u1[0]-u0[0])<1e-8:
+                            return fail("unmeasured duplicate vertex")
+                        # One degenerate UV edge, one existing source
+                        # apex vertex with distinct oriented parameters.
+                        from OCP.TopoDS import TopoDS_Edge
+                        from OCP.TopAbs import TopAbs_FORWARD,TopAbs_REVERSED
+                        from ..core.occ_compat import as_vertex
+                        source_pt=source[ia]
+                        uv=u0+(u1-u0)*np.linspace(0,1,9)[:,None]
+                        on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
+                        rr=float(np.max(np.linalg.norm(on-source_pt,axis=1)))
+                        if not np.isfinite(rr) or rr>min(1e-5,tolerance_mm*.001):
+                            return fail("source apex does not match")
+                        if ia not in points:points[ia]=BRepBuilderAPI_MakeVertex(_to_pnt(source_pt)).Vertex()
+                        vertex=points[ia];edge=TopoDS_Edge();bb.MakeEdge(edge);bb.Degenerated(edge,True)
+                        length=abs(float(u1[0]-u0[0]))
+                        poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*u0));poles.SetValue(2,gp_Pnt2d(*u1))
+                        knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
+                        mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
+                        pc=Geom2d_BSplineCurve(poles,knots,mult,1,False)
+                        edge_tol=max(1e-7,rr+1e-7)
+                        bb.UpdateEdge(edge,pc,surf,loc,edge_tol);bb.Range(edge,surf,loc,0.,length)
+                        vf=as_vertex(vertex.Oriented(TopAbs_FORWARD));vr=as_vertex(vertex.Oriented(TopAbs_REVERSED))
+                        bb.Add(edge,vf);bb.Add(edge,vr)
+                        bb.UpdateVertex(vf,0.,edge,surf,loc,edge_tol);bb.UpdateVertex(vr,length,edge,surf,loc,edge_tol)
+                        bb.SameParameter(edge,True);bb.SameRange(edge,True)
+                        bb.Add(wire,edge)
+                        continue
                     if ia>ib:u0,u1=u1,u0
                     a,b=source[key[0]],source[key[1]]
                     length=float(np.linalg.norm(b-a))

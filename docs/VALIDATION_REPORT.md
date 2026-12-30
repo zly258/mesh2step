@@ -1224,3 +1224,35 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 ![Actual source mesh and independently reloaded STEP: irb4400](validation/images/phase12_irb4400.jpg)
 
 ![Actual source mesh and independently reloaded STEP: gp8](validation/images/phase12_gp8.jpg)
+
+
+## Phase 13: source-supported cone tips and complete measured native charts / 第十三阶段
+
+[真实 CLI 回读、源文件和 STEP SHA256、连续误差证明、全量回归](validation/phase_0106_results.json)
+
+圆锥尖端不再作为必然余片：只使用原网格真实尖端顶点，以合法退化 UV 边和有界非线性源边投影连接共享拓扑；逐源三角检查方向与连续误差界。局部复杂曲面图样的试验预算根据实际源三角数及区域数有界增加（最多 200 次子区域试验），避免较早的曲面耗尽预算导致其余真实曲面退回面片。阈值不放宽，无余片、完整源覆盖、独立实际 STEP 回读符合原严格误差门槛时才接收 A/B。
+
+| 数据 / Source | 原三角数 → 精确规范化后 | CAD faces | 平面 / 圆柱 / 圆锥 / B样条 | 实体 | 自由边 / 无效面 | 原余片 | Grade | Maximum sampled mm | Seconds |
+|---|---:|---:|---|---:|---:|---:|---|---:|---:|
+| FESTO 阀体 09 | 17,354 → 17,394 | 229 | 134 / 22 / 52 / 21 | 1 | 0 / 0 | 0 | B | 0.009440 | 50.64 |
+| FESTO 阀体 05 | 31,110 → 31,150 | 307 | 110 / 34 / 60 / 103 | 1 | 0 / 0 | 0 | B | 0.009356 | 135.48 |
+
+阀体 09 以前为 C 开壳（195 面、30 自由边）；阶段 12 变为 491 面闭合 C。本阶段所有源三角均得到原生曲面支持，不再用尖端三角作为余片。阀体 05 原先 240s 超时 F，阶段12 94.89s 得到 2,441 面闭合 C（46 个 B 样条），现在 307 面、103 个原生 B 样条且没有精确源余片。C 转 B 增加了求解预算，不能把本阶段 135s 误报成比阶段12 C 参考更快；比过去无法完成的 240s 超时已实现完整可验证的曲面结果。
+
+全量 353 passed、1 skipped，66 模块；10 个真实控制对象的 9 个原 A/B 等级保持通过，GP8 仍 C（不计成功）。独立采样误差不是连续 Hausdorff 距离，也不是制造级认证；图上 STEP 原生拓扑边保留真实源链，原生边数不等同于曲面面数。
+
+来源均为 [FreeCAD Library 公共实际 FESTO STEP](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)，贡献者 berserkdesign，CC BY 3.0；原始 CAD 只用于生成对应源 STL，拟合不读取原 STEP。原始模型及转换 STEP 不公开打包。
+
+**仍待解决：** 以下为同阶段上一候选真实测得而非本批最终构建结果，均未达 A/B，不得计成功。
+
+| Source | Grade | STEP faces | Solids | Free edges | Maximum sampled mm |
+|---|---|---:|---:|---:|---:|
+| festo_body01 | C | 2216 | 0 | 1334 | 0.048464 |
+| festo_body02 | C | 2327 | 1 | 0 | 0.003732 |
+| festo_body04 | C | 6439 | 0 | 1566 | 0.100302 |
+| festo_body06 | C | 7547 | 0 | 1942 | 0.100301 |
+| festo_body07 | C | 6460 | 0 | 1422 | 0.049499 |
+
+![Actual source mesh and independently reloaded STEP: festo_body09](validation/images/phase13_festo_body09.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body05](validation/images/phase13_festo_body05.jpg)

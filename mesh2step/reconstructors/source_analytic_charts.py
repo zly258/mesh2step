@@ -90,7 +90,7 @@ def _cylinder_spec(v,t,fit,tol):
     if loops is None:return None
     return Geom_CylindricalSurface(gp_Ax3(gp_Pnt(*origin),gp_Dir(*axis),gp_Dir(*u)),radius),loops,s<0
 
-def _cone_source_bound(uv,xyz,origin,axis,u,v,r,alpha,limit,max_depth=15,max_triangles=300000):
+def _cone_source_bound(uv,xyz,origin,axis,u,v,r,alpha,limit,max_depth=15,max_triangles=300000,allow_apex=False):
     # S(theta,w)=origin+w*cos(a)*axis+(r+w*sin(a))*radial(theta).
     # Hessian bounds |S_uu|=radius, |S_uv|=|sin(a)|, S_vv=0.
     p=np.asarray(uv,float);q=np.asarray(xyz,float);checked=0;sa=np.sin(alpha);ca=np.cos(alpha)
@@ -98,7 +98,10 @@ def _cone_source_bound(uv,xyz,origin,axis,u,v,r,alpha,limit,max_depth=15,max_tri
         checked+=len(p)
         if checked>max_triangles:return False
         rad=r+sa*p[:,:,1]
-        if np.any(rad<=1e-9):return False
+        if allow_apex:
+            if np.any(rad<-1e-10):return False
+            rad=np.maximum(rad,0.)
+        elif np.any(rad<=1e-9):return False
         predicted=origin+ca*p[:,:,1,None]*axis+rad[:,:,None]*(np.cos(p[:,:,0,None])*u+np.sin(p[:,:,0,None])*v)
         err=np.linalg.norm(predicted-q,axis=2).max(1)
         if not np.isfinite(err).all() or np.any(err>limit):return False
@@ -119,7 +122,7 @@ def _cone_source_bound(uv,xyz,origin,axis,u,v,r,alpha,limit,max_depth=15,max_tri
     return False
 
 
-def _cone_support_bound(xyz,origin,axis,radius,alpha,limit,max_depth=14,max_triangles=300000):
+def _cone_support_bound(xyz,origin,axis,radius,alpha,limit,max_depth=14,max_triangles=300000,allow_apex=False):
     """Continuous normal-distance bound to a measured cone, not its trim.
 
     The signed residual cos(a)*(rho-r)-sin(a)*z is convex on source
@@ -139,7 +142,9 @@ def _cone_support_bound(xyz,origin,axis,radius,alpha,limit,max_depth=14,max_tria
         # The closest projected generator must not reach the cone apex,
         # including the lower radial bound over each entire triangle.
         projected_radius_lower=radius+sa*ca*z+sa*sa*(np.einsum("ijk,ik->ij",rad,u)-radius)
-        if np.any(projected_radius_lower<=1e-9):return False
+        if allow_apex:
+            if np.any(projected_radius_lower<-1e-8):return False
+        elif np.any(projected_radius_lower<=1e-9):return False
         bound=np.maximum(signed.max(axis=1),-lower.min(axis=1))
         bad=bound>limit
         if not np.any(bad):return True
@@ -313,6 +318,121 @@ def _cone_without_source_apex(mesh,ix,fit,tol):
     return ix[tip],_connected_indices(mesh,ix[~tip])
 
 
+def _native_source_cone_tip(mesh,indices,fit,tol):
+    """Native cone sectors at an actually observed source apex.
+
+    The singular UV edge is degenerate, with one existing source vertex
+    at both ends. Use a reference radius/plane translated from the measured
+    tip along the measured axis; no synthetic tip point is introduced.
+    """
+    from OCP.Geom import Geom_ConicalSurface
+    from OCP.gp import gp_Ax3,gp_Pnt,gp_Dir
+    v=mesh.vertices;t=mesh.faces[indices];ids=np.unique(t)
+    # We only receive the original tip fan: one unique vertex common to
+    # every incident source triangle.
+    common=set(map(int,t[0]))
+    for tri in t[1:]:common.intersection_update(map(int,tri))
+    if len(common)!=1:return None
+    apex_id=next(iter(common));apex=v[apex_id]
+    axis=np.asarray(fit["axis"],float).copy();axis/=np.linalg.norm(axis)
+    alpha=float(fit["half_angle"]);old_radius=float(fit["ref_radius"])
+    old_apex=np.asarray(fit["origin"],float)-old_radius/np.tan(alpha)*axis
+    if np.linalg.norm(apex-old_apex)>min(tol*.05,.001):return None
+    if alpha<0:axis=-axis;alpha=-alpha
+    # Parametric reference shift leaves an exact measured apex, with the
+    # actual original triangle fans rechecked on the resulting support.
+    shift=max(.01,float(np.median((v[ids]-apex)@axis))*.5)
+    origin=apex+shift*axis;radius=shift*np.tan(alpha);va=-radius/np.sin(alpha)
+    if radius<=0 or not _cone_support_bound(v[t],origin,axis,radius,alpha,tol*.8,allow_apex=True):return None
+    radial=v[t].mean(1)-apex;radial-=(radial@axis)[:,None]*axis
+    base=np.eye(3)[np.argmin(np.abs(axis))];base=np.cross(axis,base);base/=np.linalg.norm(base);second=np.cross(axis,base)
+    az=np.mod(np.arctan2(radial@second,radial@base),2*np.pi)
+    for sectors in (4,8,16):
+        result=[];labels=np.floor(az*sectors/(2*np.pi)).astype(int);failed=False
+        for j in range(sectors):
+            ix=indices[labels==j]
+            if not len(ix):continue
+            for sub in _connected_indices(mesh,ix):
+                tri=mesh.faces[sub]
+                from .organic_surface import _trace_patch_boundary_loops
+                loops=_trace_patch_boundary_loops(tri)
+                if loops is None or len(loops)!=1 or list(loops[0]).count(apex_id)!=1:
+                    failed=True;break
+                loop=np.asarray(loops[0],dtype=np.int64);k=int(np.flatnonzero(loop==apex_id)[0]);loop=np.roll(loop,-k)
+                ring=loop[1:];q=v[ring]-origin;z=q@axis;rad=q-z[:,None]*axis
+                angles=np.sort(np.arctan2(rad@second,rad@base));gaps=np.diff(np.r_[angles,angles[0]+2*np.pi]);k=int(np.argmax(gaps));seam=angles[k]+gaps[k]*.5
+                u=np.cos(seam)*base+np.sin(seam)*second;vv=np.cross(axis,u)
+                theta=np.mod(np.arctan2(rad@vv,rad@u),2*np.pi)
+                if np.ptp(theta)>=np.pi or len(ring)<2:failed=True;break
+                w=z*np.cos(alpha)+(np.linalg.norm(rad,axis=1)-radius)*np.sin(alpha)
+                if np.any(w<=va+1e-9):failed=True;break
+                # Same actual apex vertex appears twice only in UV:
+                # the closing pcurve at constant apex V has zero 3-D length.
+                uv=np.vstack(([theta[0],va],np.c_[theta,w],[theta[-1],va]))
+                src=np.r_[loop,apex_id]
+                area=.5*np.sum(uv[:,0]*np.roll(uv[:,1],-1)-uv[:,1]*np.roll(uv[:,0],-1))
+                if abs(area)<1e-12:failed=True;break
+                reverse=bool(area<0)
+                if reverse:src=src[::-1];uv=uv[::-1]
+                from shapely.geometry import Polygon
+                if not Polygon(uv).is_valid:failed=True;break
+                # The outer edge may have a large axial slope. Its
+                # affine UV chord is not the actual projected boundary.
+                # Reuse exact source-line parameters with a bounded
+                # nonlinear projection. Only the observed singular apex
+                # receives its duplicated angular endpoints.
+                def make_projector(origin,u,vv,radius,va):
+                    cache={}
+                    def project(a,b,uv0,uv1):
+                        key=tuple(np.r_[a,b,uv0,uv1])
+                        if key in cache:return cache[key]
+                        for intervals in (1,2,4,8,16,32,64):
+                            w=np.linspace(0.,1.,intervals+1);xyz=a+w[:,None]*(b-a)
+                            rel=xyz-origin;axial=rel@axis;radial=rel-axial[:,None]*axis
+                            rho=np.linalg.norm(radial,axis=1)
+                            expected=uv0[0]+w*(uv1[0]-uv0[0])
+                            theta=np.arctan2(radial@vv,radial@u)
+                            theta+=2*np.pi*np.round((expected-theta)/(2*np.pi))
+                            near=rho<1e-8
+                            if np.any(near & (np.linalg.norm(xyz-apex,axis=1)>1e-7)):return None
+                            theta[near]=expected[near]
+                            y=axial*np.cos(alpha)+(rho-radius)*np.sin(alpha)
+                            params=np.c_[theta,y]
+                            if np.max(np.abs(params[[0,-1]]-np.stack((uv0,uv1))))>1e-7:return None
+                            params[0]=uv0;params[-1]=uv1
+                            euv=np.stack((params[:-1],params[1:],params[:-1]),axis=1)
+                            exyz=np.stack((xyz[:-1],xyz[1:],xyz[:-1]),axis=1)
+                            if _cone_source_bound(euv,exyz,origin,axis,u,vv,radius,alpha,tol*.8,allow_apex=True):
+                                cache[key]=(w,params);return w,params
+                        return None
+                    return project
+                edge_projector=make_projector(origin,u,vv,radius,va)
+                boundaries=[]
+                for i in range(len(src)):
+                    j=(i+1)%len(src)
+                    e=edge_projector(v[src[i]],v[src[j]],uv[i],uv[j])
+                    if e is None:failed=True;break
+                    boundaries.append(e[1][:-1])
+                if failed:break
+                boundary=np.vstack(boundaries)
+                if not Polygon(boundary).is_valid:failed=True;break
+                # Every non-singular generator direction has the same
+                # measured normal orientation throughout each fan triangle.
+                pts=v[tri]-origin;z=pts@axis;rad=pts-z[:,:,None]*axis
+                th=np.mod(np.arctan2(rad@vv,rad@u),2*np.pi)
+                tips=tri==apex_id
+                th[tips]=np.sum(np.where(tips,0.,th),axis=1)/2.
+                triuv=np.stack((th,z),axis=2)
+                if not _cone_projection_orientation(v[tri],triuv,axis,u,vv,alpha,-1 if reverse else 1):
+                    failed=True;break
+                surface=Geom_ConicalSurface(gp_Ax3(gp_Pnt(*origin),gp_Dir(*axis),gp_Dir(*u)),alpha,radius)
+                result.append((sub,(surface,[(src,uv)],reverse,edge_projector,{apex_id})))
+            if failed:break
+        if not failed and result and np.array_equal(np.sort(np.concatenate([i for i,_ in result])),np.sort(indices)):
+            return result
+    return None
+
+
 def _local_measured_source_charts(mesh,indices,tol,budget):
     """Try native measured height charts on difficult small source regions.
 
@@ -355,7 +475,12 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     from ..core.occ_compat import as_shell
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepLib import BRepLib
-    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];height_budget=[80]
+    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[]
+    # Complex source-conformed models may have many separate small
+    # curved details. Budget per supported chart population rather than
+    # aborting after the first 80 attempts, while retaining an upper
+    # bound and the same geometry proof for every accepted chart.
+    height_budget=[min(200,max(80,2*len(regions))) if len(t)>25000 else 80]
     if not getattr(mesh,"is_watertight",False) or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):
         return None
     if not 500<=len(t)<=(50000 if allow_reference_residual else 25000) or not 2<=len(regions)<=200:return None
@@ -381,6 +506,11 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                             if sr is None:remaining.extend(map(int,sub))
                             else:partial+=sr
                         if partial:
+                            tip_native=_native_source_cone_tip(mesh,tip,f.params,tol)
+                            if tip_native is not None:
+                                partial+=tip_native
+                                tipset=set(map(int,tip));remaining=[x for x in remaining if x not in tipset]
+                                if debug:print("NATIVE_MEASURED_CONE_APEX",r.region_id,len(tip),len(tip_native),flush=True)
                             residual.extend(remaining);ans=partial
                             if debug:print("CONE_APEX_REFERENCE",r.region_id,len(remaining),sum(len(j) for j,_ in partial),flush=True)
             else:ans=None

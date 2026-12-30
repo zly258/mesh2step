@@ -85,7 +85,7 @@ def test_cone_normal_support_proof_rejects_real_coarse_chord():
     assert not _cone_support_bound(tri(1.9),o,axis,1.,alpha,.028)
 
 
-def test_unique_source_cone_apex_produces_explicit_reference_residual(tmp_path):
+def test_unique_source_cone_apex_rebuilds_native_without_residual(tmp_path):
     import numpy as np,trimesh
     from mesh2step.io.mesh_loader import load_and_preprocess
     from mesh2step.core.types import PipelineConfig,PrimitiveType
@@ -108,13 +108,15 @@ def test_unique_source_cone_apex_produces_explicit_reference_residual(tmp_path):
     fs={r.region_id:fit_region_primitive(md,r,cfg) for r in rs}
     rs,fs,*_=refine_automatic_regions(md,rs,fs,cfg)
     assert any(f.ptype==PrimitiveType.CONE for f in fs.values())
-    # The singular actual source vertex cannot be silently relabelled as
-    # a fabricated native tip. Keep source triangles as a marked reference.
+    # The actual singular source vertex is retained by a valid degenerate
+    # pcurve. All source triangles must be covered without residual facets.
     result=build_analytic_charts(md,rs,fs,.035,compact=False,return_evidence=True,allow_reference_residual=True)
     assert result is not None
     shape,ev=result;out=tmp_path/'actual_tip.step';export_step(shape,out)
     a=audit_delivery(out,md,.05)
     assert a['is_solid'] and a['num_solids']==1 and a['free_edges']==0
-    assert ev['reference_grade']=='C' and not ev['source_analytic_only']
+    assert ev['reference_grade'] is None and ev['source_native_only']
     assert ev['source_triangle_coverage']==len(md.faces)
-    assert ev['faceted_source_triangles']==n
+    assert ev['faceted_source_triangles']==0
+    assert a['quality_grade'] in ('A','B') and a['invalid_faces']==0
+    assert a['degenerate_edges']>0
