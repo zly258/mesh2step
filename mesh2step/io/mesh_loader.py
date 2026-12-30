@@ -454,6 +454,26 @@ def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
                 f,proof=fixed
                 conformed=_build_meshdata_from_vf_fast(md.vertices,f,cfg,weld=False)
                 if conformed is not None and conformed.is_watertight:
+                    # The initial T-junction normalization can expose an
+                    # isolated original binary-STL foldback sliver. A
+                    # source-supported diagonal flip preserves the exact
+                    # oriented outer patch boundary and every source vertex.
+                    # Charge the two independently proved bounds additively.
+                    if ulp_mm>0:
+                        from .source_conformance import unfold_serialized_source_slivers
+                        flip=unfold_serialized_source_slivers(conformed.vertices,conformed.faces,
+                            serialized_coordinate_ulp_mm=ulp_mm,tolerance_mm=cfg.rms_threshold_mm)
+                        if flip is not None:
+                            flipped,foldback=flip
+                            initial=float(proof["bounded_geometry_change_mm"])
+                            total=initial+float(foldback["bounded_geometry_change_mm"])
+                            if total<=min(2*ulp_mm,cfg.rms_threshold_mm*.001,5.e-5):
+                                corrected=_build_meshdata_from_vf_fast(conformed.vertices,flipped,cfg,weld=False)
+                                if corrected is not None and corrected.is_watertight and len(corrected.faces)==len(conformed.faces):
+                                    conformed=corrected
+                                    proof["pre_foldback_bounded_geometry_change_mm"]=initial
+                                    proof["serialized_foldback"]=foldback
+                                    proof["bounded_geometry_change_mm"]=total
                     conformed.preprocess_report={"geometry_repair_applied":False,
                         "source_faces":len(md.faces),"result_faces":len(f),"source_watertight":False,
                         "result_watertight":True,"unit":"mm","source_topology_conformance":proof}

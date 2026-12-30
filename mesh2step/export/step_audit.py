@@ -801,11 +801,38 @@ def audit_delivery(path, mesh=None, tolerance_mm=0.05) -> dict[str, Any]:
                     raise ValueError("invalid source serialization proof")
                 limit=max(limit,min(ulp,tolerance_mm*.001,5.e-5))
             limit=min(limit,chain_limit)
+            foldback=source_conformance.get("serialized_foldback")
+            if foldback is not None:
+                # A second normalization has its own binary serialization
+                # proof. Only an isolated, boundary-preserving diagonal
+                # change is eligible; the full additive observed bound is
+                # still charged to the *same* strict final STEP tolerance.
+                old_bound=float(source_conformance.get("pre_foldback_bounded_geometry_change_mm",float("inf")))
+                new_bound=float(foldback.get("bounded_geometry_change_mm",float("inf")))
+                offset_limit=min(ulp,tolerance_mm*.0005,2.5e-5)
+                patches=foldback.get("patches",[])
+                if (ulp<=0 or not np.isfinite(old_bound) or not 0<=old_bound<=limit
+                        or not np.isfinite(new_bound) or not 0<new_bound<=offset_limit
+                        or foldback.get("method")!="isolated_serialized_foldback_diagonal_flip"
+                        or foldback.get("new_vertices")!=0 or foldback.get("removed_faces")!=0
+                        or foldback.get("filled_holes")!=0 or not foldback.get("preserved_oriented_patch_boundaries")
+                        or not 1<=len(patches)<=32
+                        or not 0<=float(foldback.get("area_relative_difference",float("inf")))<=1e-7
+                        or not 0<=float(foldback.get("signed_volume_relative_difference",float("inf")))<=1e-7):
+                    raise ValueError("invalid source foldback serialization proof")
+                patch_bounds=[float(x.get("max_bidirectional_bound_mm",float("inf"))) for x in patches]
+                if (not all(np.isfinite(x) and 0<x<=offset_limit for x in patch_bounds)
+                        or abs(max(patch_bounds)-new_bound)>1e-12
+                        or abs(conformance_allowance-old_bound-new_bound)>1e-12):
+                    raise ValueError("unbounded source foldback serialization proof")
+                limit=min(2*ulp,tolerance_mm*.001,5.e-5)
         if not np.isfinite(conformance_allowance) or conformance_allowance<0 or conformance_allowance>limit:
             raise ValueError("unbounded source topology conformance")
         if source_conformance:
             errs["source_topology_conformance_allowance_mm"]=conformance_allowance
             errs["reference"]="source edge subdivisions with bounded serialization roundoff; no filled source boundary"
+            if source_conformance.get("serialized_foldback"):
+                errs["reference"]+="; isolated source foldback diagonal flip, additive geometry bound"
         if not m["is_volume"]:
             result["quality_reasons"].append("source is not a closed oriented volume")
         # Conservative sampled gate; metrics remain distinct from proof of manufacturing accuracy.

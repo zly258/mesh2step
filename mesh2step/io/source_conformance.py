@@ -112,3 +112,71 @@ def conform_source_t_junctions(vertices, triangles, *, tolerance_mm=.05, max_bou
               "max_local_area_delta_mm2":max_area_delta,"area_relative_difference":abs(a1-a0)/a0,
               "signed_volume_relative_difference":abs(vol1-vol0)/abs(vol0),
               "new_vertices":0,"filled_holes":0,"source_winding_preserved":True}
+
+def unfold_serialized_source_slivers(vertices,triangles,*,serialized_coordinate_ulp_mm,tolerance_mm):
+    """Flip a source diagonal only across an isolated near-collinear foldback.
+
+    The sliver's middle source vertex is within one measured binary STL
+    coordinate ULP of its long edge. Replacing the two triangles with the
+    other diagonal preserves their exact oriented boundary and all source
+    vertices. Both triangulations have an exact common limit: the main
+    triangle split at the orthogonal projection of the middle vertex onto
+    the old diagonal. The old sliver lies between that diagonal and the
+    new two-edge chain. Matching the same axial coordinate gives a distance
+    bound equal to that middle-vertex offset in both directions.
+    """
+    v=np.asarray(vertices,float);f=np.asarray(triangles,np.int64)
+    eps=min(float(serialized_coordinate_ulp_mm),float(tolerance_mm)*.0005,2.5e-5)
+    if not np.isfinite(eps) or eps<=0 or len(f)<4 or len(f)>100000:return None
+    p=v[f];cross=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]);length=np.linalg.norm(cross,axis=1)
+    if np.any(length<=0):return None
+    normals=cross/length[:,None]
+    lens=np.linalg.norm(p-np.roll(p,-1,axis=1),axis=2)
+    major=np.argmax(lens,axis=1);longest=lens[np.arange(len(f)),major]
+    height=length/longest
+    suspects=np.flatnonzero((height<=eps)&(longest>=1000*eps))
+    if not len(suspects) or len(suspects)>32:return None
+    edges={}
+    for i,t in enumerate(f):
+        for a,b in zip(t,np.roll(t,-1)):
+            k=tuple(sorted((int(a),int(b))))
+            edges.setdefault(k,[]).append((i,int(a),int(b)))
+    if any(len(x)!=2 or x[0][1:]==x[1][1:] for x in edges.values()):return None
+    used=set();patches=[];out=f.copy()
+    for i in suspects:
+        j=major[i];A,B,M=map(int,f[i,[(j)%3,(j+1)%3,(j+2)%3]])
+        ab=v[B]-v[A];u=float((v[M]-v[A])@ab/(ab@ab));h=float(np.linalg.norm(v[M]-(v[A]+u*ab)))
+        if not .05<u<.95 or h>eps:continue
+        ne=[]
+        for a,b in ((A,B),(B,M),(M,A)):
+            z=edges[tuple(sorted((a,b)))];ne.append(z[0][0] if z[1][0]==i else z[1][0])
+        if len(set(ne))!=3 or any(x in used for x in [i,*ne]):continue
+        if np.max(normals[ne]@normals[i])>-.95:continue
+        K=ne[0];oth=[int(x) for x in f[K] if x not in (A,B)]
+        if len(oth)!=1:continue
+        D=oth[0]
+        if M==D or tuple(sorted((M,D))) in edges:continue
+        if np.min(normals[ne[1:]]@normals[K])<.95 or height[K]<100*eps:continue
+        nt=np.asarray([[B,M,D],[M,A,D]],np.int64);q=v[nt];nc=np.cross(q[:,1]-q[:,0],q[:,2]-q[:,0]);nl=np.linalg.norm(nc,axis=1)
+        if np.min(nl)<=0 or np.min(nc@normals[K]/nl)<.99:continue
+        if abs(float(nl.sum()-length[i]-length[K]))*.5>eps*longest[i]*2:continue
+        # Exact oriented external boundary, no new position, same face count.
+        def boundary(tt):
+            ll=[(int(a),int(b)) for row in tt for a,b in zip(row,np.roll(row,-1))]
+            return sorted(x for x in ll if x[::-1] not in ll)
+        if boundary(f[[i,K]])!=boundary(nt):continue
+        out[i],out[K]=nt;used.update([i,*ne]);patches.append({'old_source_faces':[int(i),int(K)],'original_long_edge':[A,B],'middle_vertex':M,'diagonal_opposite_vertex':D,'projected_parameter':u,'max_bidirectional_bound_mm':h})
+    if not patches:return None
+    # All flipped patches are disjoint; maximum bound covers the union.
+    ed=np.concatenate([out[:,[0,1]],out[:,[1,2]],out[:,[2,0]]]);ue=np.sort(ed,axis=1);o=np.lexsort((ue[:,1],ue[:,0]));ue=ue[o]
+    st=np.r_[0,np.flatnonzero(np.any(ue[1:]!=ue[:-1],axis=1))+1,len(ed)]
+    if not np.all(np.diff(st)==2) or np.any(np.all(ed[o[st[:-1]]]==ed[o[st[:-1]+1]],axis=1)):return None
+    if not np.array_equal(np.unique(f),np.unique(out)):return None
+    def metrics(t):
+        p=v[t]-v.mean(0);nc=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0])
+        return float(np.linalg.norm(nc,axis=1).sum()*.5),float(np.einsum('ij,ij->i',p[:,0],nc).sum()/6.)
+    a0,w0=metrics(f);a1,w1=metrics(out)
+    if a0<=0 or w0<=0 or w1<=0:return None
+    da=abs(a1-a0)/a0;dw=abs(w1-w0)/w0
+    if da>1e-7 or dw>1e-7:return None
+    return out,{'area_relative_difference':da,'signed_volume_relative_difference':dw,'method':'isolated_serialized_foldback_diagonal_flip','patches':patches,'bounded_geometry_change_mm':max(x['max_bidirectional_bound_mm'] for x in patches),'max_patch_offset_mm':eps,'new_vertices':0,'removed_faces':0,'filled_holes':0,'preserved_oriented_patch_boundaries':True}
