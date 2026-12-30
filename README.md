@@ -3,7 +3,7 @@
 <p align="center"><b>将 STL/OBJ 等三角网格重建为 STEP BRep：识别解析曲面并减少三角面碎片，便于 CAD 二次编辑与工程逆向；转换效果取决于原始网格。</b></p>
 <p align="center">Free &amp; Offline Mesh-to-CAD Converter</p>
 
-<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./docs/VALIDATION_REPORT.md"><b>真实模型测试报告</b></a></p>
 
 <p align="center">
   <a href="https://github.com/zly258/mesh2step/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge&logo=windows" alt="下载 Windows 便携版"></a>
@@ -35,28 +35,22 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 
 可先下载 [复杂机械模型 STL 与重建 STEP（ZIP）](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) 或 [111 实体管架（ZIP）](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip) 试用，检查实际转换结果。
 
-## 真实转换效果
+## 真实模型测试与转换效果
 
-<p align="center"><a href="./docs/images/mesh2step-benchmark-gallery-zh.jpg"><img src="./docs/images/mesh2step-benchmark-gallery-zh.jpg" width="740" alt="复杂工程案例：真实 STL 输入和 STEP 回读结果"></a></p>
+**[查看完整实测报告（来源、结果对比、失败记录与复现方法） →](./docs/VALIDATION_REPORT.md)**
 
-新增多层法兰管架、驱动装置总成、多孔加工板、阶梯轴和中空弯管等 5 个通过实体数量检查的工程化合成案例。管架 **78,584 个三角面 → 480 个 B-Rep 面，111/111 实体保留**；驱动装置 **51/51 实体保留**。全部使用 v4.1.0 未修改源码在 Linux / OCP 8 实测，图片来自真实输入和 STEP 回读。其他 9 个复杂案例的问题也如实记录；合成测试不保证所有扫描网格转换成功。
+报告包含公开工程 CAD 派生网格、真实工业机器人 STL、FBX 多对象/实例和大型模型。所有对比图均由实际源网格和独立读取的 STEP 生成，记录 CAD 面类型与数量、闭合实体、自由边、双向采样偏差、运行时间及来源。A/B 表示通过规定的几何和拓扑验收；C 为参考级（包括面片兜底），F 为失败，均不计入成功结果。**双向采样偏差不等于全表面误差上限。**
 
-[复杂案例完整结果、下载与复现](./docs/showcase/complex/README.md) · [48 模型历史基准验证方法](./docs/MODEL_TESTING.md)
-
-**真实工程数据验证：** NIST 扫描仪装配体 CAD 派生 STL，116,742 个源三角面重建成 98 个原生 CAD 面，5/5 原始零件保持有效闭合，0 自由边；实际 STEP 双向采样最大偏差 0.01026 mm（B 级）。独立逐件核验原始位置和几何，失败与参考级结果也全部公开，不把面片兜底计为逆向成功。
+| 代表性真实数据 | 源三角面 → STEP 面 | 独立验收 |
+|---|---:|---|
+| NIST 高密度波纹管 | 407,440 → 35 | A · 1 闭合实体 |
+| NIST 扫描仪装配 | 116,742 → 98 | B · 5/5 实体 |
+| FESTO 原始装配实例（4 个原型） | 36,924 → 444 | B · 12/12 实体 |
+| HVAC 三件大型装配 | 670,830 → 2,225 | C · 3/3 闭合，仍含参考面片 |
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="740" alt="NIST 真实装配数据，原网格和实际 STEP 回读对比"></a></p>
 
-新增实际测试：NIST 光谱仪后板 9,204 三角面 → 60 原生 CAD 面（A）；保留独立对象的 NIST 一字螺丝刀 CAD 派生 FBX 36,088 三角面 → 90 原生面，2/2 部件闭合（A）；同一真实螺丝刀 STL 11,124 三角面 → 66 原生面，2/2 闭合（A）。
-
-真实复杂模型新验证：NIST 波纹管的高密度 CAD 派生 STL，407,440 三角面 → 35 原生 CAD 面，闭合、零自由边，最大采样偏差 0.00201 mm（A）；FreeCAD Library PVC 三通由参考级恢复为 32 原生面闭合实体（A）；社区微型真空泵 CAD 派生 FBX 保留 7/7 独立原始零件、226 原生面（A）。
-
-新增真实失败件恢复：PVC 90° 弯头 90,390 三角面 → 22 原生 CAD 面（A）；DN15 冲压法兰 73,766 三角面 → 19 原生面（A）；气缸活塞杆 2,802 三角面 → 17 原生面（A）。全部为有效闭合实体，零自由边与无效面。完整气缸装配此时仍为参考级，后续已恢复（见下）。
-
-真实复杂工程件继续恢复：完整四件气缸 FBX 从 13,786 三角面重建为 92 原生 CAD 面（A）；500L 水箱 37,356 三角面 → 30 面（A）；MGN15 滑块 33,804 三角面 → 132 面（B，真实反向内腔保留）。三个成果均为独立实际 STEP 回读验证。670,830 面 HVAC 完整样本曾在 300 秒超时。现已通过生产 CLI 将其一个 277,742 三角面的独立弯管零件重建为 **15 个原生 CAD 面（8 个 B 样条曲面、7 个平面）**，有效闭合、零自由边，最大双向采样偏差 0.00959 mm（B）；完整三件装配暂不计为成功。
-
-[真实数据转换验证报告与来源](./docs/VALIDATION_REPORT.md)
-
+另有管架、驱动总成、多孔加工板等工程化合成验证样例；[复杂案例结果与下载](./docs/showcase/complex/README.md) · [基准验证方法](./docs/MODEL_TESTING.md)。
 
 ## 源码运行与其他下载渠道
 
