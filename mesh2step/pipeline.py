@@ -484,11 +484,14 @@ def convert_mesh_to_step(
         from .reconstructors.source_analytic_charts import build_analytic_charts
         initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
         skip_native_height_retry=False
-        for with_residual_recovery,with_height_extension in ((True,True),(True,False),(False,False)):
-            if skip_native_height_retry and with_residual_recovery and not with_height_extension:continue
+        large_projected=bool(cfg.enable_freeform_fallback and 12000<=len(mesh.faces)<=25000 and
+                             any(len(r.face_indices)>10000 for r in regions))
+        candidates=([(True,True,True)] if large_projected else [])+[(True,True,False),(True,False,False),(False,False,False)]
+        for with_residual_recovery,with_height_extension,with_projected in candidates:
+            if skip_native_height_retry and with_residual_recovery and not with_height_extension and not with_projected:continue
             try:
                 result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension)
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery,recover_heightfields=with_height_extension,recover_projected=with_projected)
                 if result is not None:
                     candidate_shape,evidence=result
                     changed=bool(evidence.get('residual_analytic_proofs'))
@@ -535,6 +538,10 @@ def convert_mesh_to_step(
                                     "warnings":[f"FACETED_REFERENCE: source-indexed native charts with {residual} exact residual source triangles; not reverse success."] if residual else []})
                                 mixed_reference_selected=True;export_error=None;reconstruction_error=None
                                 break
+                # A declined or poorly audited projected route does not
+                # replace the previously available native/mixed search.
+                if with_projected:
+                    continue
                 if result is None or not changed:
                     break
                 if with_height_extension and not extended_height:

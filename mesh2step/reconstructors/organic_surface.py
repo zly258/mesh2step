@@ -1014,7 +1014,7 @@ def _fit_patch_bspline_face(
     return None
 
 
-def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None, proof_records=None, force_measured_small=False):
+def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None, proof_records=None, force_measured_small=False, require_continuous_proof=False):
     """Fit a height B-spline to the *actual* projected source triangles.
 
     No Delaunay retriangulation or smoothed replacement seam: interior
@@ -1085,10 +1085,11 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
                               (data[:,1]+data[:,2])*.5,(data[:,2]+data[:,0])*.5))
             projected=(witness-center)@basis
             edges=(np.vstack(edge_points)-center)@basis
-            res=fit_measured_heightfield(projected,edges,tolerance_mm,bounded_height=np.count_nonzero(np.abs(normal)>1e-10)==1,source_triangles=local,proof_limit_mm=tolerance_mm*.9)
+            res=fit_measured_heightfield(projected,edges,tolerance_mm,bounded_height=np.count_nonzero(np.abs(normal)>1e-10)==1,source_triangles=local,proof_limit_mm=tolerance_mm*.9,require_continuous_proof=require_continuous_proof)
             if res is None:
                 return None
             surf,err,controls,continuous_proof=res
+            if require_continuous_proof and continuous_proof is None:return None
         else:
             # Limit the model complexity and never fit a high-degree global
             # extrapolation over unsupported geometry.

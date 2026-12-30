@@ -576,7 +576,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
             pp=[]
             result=_fit_source_heightfield_patch(mesh.faces[ix],mesh.vertices,tol,
                        grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
-                       axis_index=axis,proof_records=pp,force_measured_small=True)
+                       axis_index=axis,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
             if result is not None and result[1] is not None and pp:
                 recovered.append((ix,result[1]));proofs.append(pp[0]);return
         if depth>=6 or len(ix)<24:
@@ -591,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -602,7 +602,8 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     from ..core.occ_compat import as_shell
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepLib import BRepLib
-    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];ruled_proofs=[];height_charts={}
+    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];ruled_proofs=[];height_charts={};projected_proofs=[]
+    mega_source=recover_projected and 12000<=len(t)<=25000 and any(len(r.face_indices)>10000 for r in regions)
     # Complex source-conformed models may have many separate small
     # curved details. Budget per supported chart population rather than
     # aborting after the first 80 attempts, while retaining an upper
@@ -655,6 +656,19 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                     ruled_proofs.append({"region_id":int(r.region_id),"source_triangles":len(ix),
                         "u_poles":int(ruled[0].NbUPoles()),"v_poles":int(ruled[0].NbVPoles())})
                     if debug:print("MEASURED_RULED_SOURCE",r.region_id,len(ix),flush=True)
+            if ans is None and allow_reference_residual and mega_source and 8<=len(ix)<=5000:
+                from .source_measured_extrusion import measured_projected_extrusion_spec
+                pp=[]
+                try:pr=measured_projected_extrusion_spec(v,t[ix],tol,proof_records=pp)
+                except Exception:pr=None
+                if pr is not None and pp:
+                    ans=[(ix,pr)];projected_proofs.extend(pp)
+            if ans is None and allow_reference_residual and mega_source and len(ix)>10000:
+                from .source_measured_extrusion import recover_projected_extrusion_charts
+                try:pr,left,pp=recover_projected_extrusion_charts(mesh,ix,tol,debug=debug)
+                except Exception:pr=[]
+                if pr:
+                    ans=pr;residual.extend(left);projected_proofs.extend(pp)
             if ans is None and allow_reference_residual and 12<=len(ix)<=10000:
                 native,left,proofs=_local_measured_source_charts(mesh,ix,tol,height_budget)
                 if native:
@@ -711,7 +725,13 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
         # residual only when at least 95% of physical area remains source-
         # verified native charts; never change the A/B gates.
         reference_limit=6500 if residual_area<=.05 else 3500
-        if len(residual) and (len(residual)>min(reference_limit,len(t)*.65) or residual_area>.45 or len(specs)+len(residual)>len(t)*.75):return None
+        if len(residual):
+            # A large cast source can keep explicit facets as a compact
+            # C reference, but only with substantial real native area
+            # and source face reduction, never as a recovered B.
+            if mega_source and projected_proofs:
+                if residual_area>.65 or len(specs)+len(residual)>len(t)*.90:return None
+            elif len(residual)>min(reference_limit,len(t)*.65) or residual_area>.45 or len(specs)+len(residual)>len(t)*.75:return None
         # Exact residual faces may themselves be coplanar triangulations.
         # Grouping these removes artificial diagonals without smoothing the
         # unsupported source curve or promoting the reference to A/B.
@@ -755,8 +775,8 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
         if np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[v.min(0),v.max(0)]))>tol:return None
         if abs(qa["volume_mm3"]-source["volume_mm3"])/source["volume_mm3"]>.01:return None
         evidence={"source_triangle_coverage":len(t),"native_faces":qa["num_faces"],"native_edges":qa["num_edges"],
-                  "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs and not ruled_proofs,
-                  "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,"measured_ruled_proofs":ruled_proofs,"residual_analytic_proofs":residual_proofs,
+                  "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs and not ruled_proofs and not projected_proofs,
+                  "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,"measured_ruled_proofs":ruled_proofs,"measured_projected_extrusion_proofs":projected_proofs,"large_projected_reference":bool(mega_source and projected_proofs and len(residual)),"residual_analytic_proofs":residual_proofs,
                   "edge_compaction":counters,"pre_export":qa,
                   "faceted_source_triangles":len(residual),"faceted_source_faces":len(residual_specs)+len(exact_remaining),"faceted_source_area_ratio":residual_area,
                   "reference_grade":"C" if len(residual) else None}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import numpy as np
 
-def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,32,48,64,96), bounded_height=False, source_triangles=None, proof_limit_mm=None):
+def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,32,48,64,96), bounded_height=False, source_triangles=None, proof_limit_mm=None,require_continuous_proof=False):
     """Fit tensor-product cubic spline to actual source witnesses.
 
     The height chart is not a mesh simplification. No source observations are
@@ -44,6 +44,15 @@ def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,
             coef=np.clip(coef,z.min()-tolerance*.15,z.max()+tolerance*.15)
         err=np.abs(A@coef-z)
         if err.max()>tolerance*.7 or (len(edge) and err[len(uvw):].max()>tolerance*.55):continue
+        zgrid=coef.reshape(n,n)
+        proof=None
+        if source_triangles is not None and proof_limit_mm is not None:
+            from .source_chart_bound import height_error_bound
+            try:
+                proof=height_error_bound(source_triangles,zgrid,lo[0]+knots*span[0],lo[1]+knots*span[1],proof_limit_mm)
+            except (ValueError, ArithmeticError, MemoryError):
+                proof=None
+            if require_continuous_proof and proof is None:return None
         unique,mult=np.unique(knots,return_counts=True)
         au=TColStd_Array1OfReal(1,len(unique));av=TColStd_Array1OfReal(1,len(unique));am=TColStd_Array1OfInteger(1,len(unique))
         for i,(p,m) in enumerate(zip(unique,mult),1):
@@ -53,13 +62,7 @@ def fit_measured_heightfield(uvw, boundary_uvw, tolerance, *, sizes=(8,12,16,24,
         for i in range(n):
             for j in range(n):poles.SetValue(i+1,j+1,gp_Pnt(float(lo[0]+gr[i]*span[0]),float(lo[1]+gr[j]*span[1]),float(zgrid[i,j])))
         surf=Geom_BSplineSurface(poles,au,av,am,am,k,k,False,False)
-        proof=None
         if source_triangles is not None and proof_limit_mm is not None:
-            from .source_chart_bound import height_error_bound
-            try:
-                proof=height_error_bound(source_triangles,zgrid,lo[0]+knots*span[0],lo[1]+knots*span[1],proof_limit_mm)
-            except (ValueError, ArithmeticError, MemoryError):
-                proof=None
             return surf,float(err.max()),n,proof
         return surf, float(err.max()),n
     return None

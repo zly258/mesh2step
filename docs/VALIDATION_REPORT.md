@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [真实阀体零参考面片（第二十阶段）](#phase-20) · [复杂阀体解析面恢复（第十九阶段）](#phase-19) · [大型整件与局部 NURBS（第十八阶段）](#phase-18) · [最新结构化实测记录](validation/phase_0153_results.json)
+**最新阶段 / Latest:** [大型真实机器人连杆原生曲面与参考面片（第二十一阶段）](#phase-21) · [真实阀体零参考面片（第二十阶段）](#phase-20) · [大型整件及局部 NURBS（第十八阶段）](#phase-18) · [最新结构化实测记录](validation/phase_0160_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1525,3 +1525,26 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 ![festo_body07 actual source and actual independently reloaded STEP](validation/images/phase20_festo_body07.jpg)
 
 全量回归 68 模块、374 项通过、1 项跳过、0 项失败；10 项真实控制维持 9 项 A/B，GP8 仍 C。独立采样误差加 STEP 细分弦高及源规范化允许误差不超过 0.05 mm（不是全表面 Hausdorff 误差保证）。
+
+
+<a id="phase-21"></a>
+
+## Phase 21: large real robot link, source-projected native curves / 第二十一阶段
+
+[实际 STEP 读回、源面曲线证明及完整回归记录](validation/phase_0160_results.json)
+
+本次转向原始 ROS-Industrial Yaskawa GP8 连杆 2 网格（BSD-3-Clause、米制源 STL，归一为毫米）。[固定来源](https://raw.githubusercontent.com/ros-industrial/motoman/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp8_support/meshes/visual/gp8_link_2_l.stl)。它为真实复杂工业铸造件外形，不是人为生成的规则测试模型。原始 20,428 个三角面、87 个分割区域；区域 51 有17,942个三角面，约占68%源面积，旧局部源曲面流程因区域太大而直接留下参考面片。直接扩大曲面分区并未使大量铸造三角面满足连续几何误差，400/80片局部拟合试验未达到足够覆盖率；进一步扩大到 ABB/GP12 250/377区域的诊断未形成可验证交付，ABB 原生几何诊断出现段错误，这些扩展未合并。
+
+新方法使用实际相邻源面的法向和真实投影站位寻找可挤出的局部源曲线。所有原始三角面与真实投影多段线的交点（不只三角顶点）给出连续弦误差证据；在原站位及样条节点的所有区间，用 Bernstein 控制包络重新证明曲线与真实源弦之间的连续误差。实际源拓扑边界、UV同向覆盖和trim面积不变；不猜测原始名义半径，不插补未知几何。已明确要求连续证据的曲面候选在证明失败时提前拒绝，避免无用的昂贵局部BRep采样；其他原有路径保留。只有确有大量真实原生曲面覆盖并至少减少10%面数时才接受这种大型闭合混合参考，而且必须通过独立最终STEP读回和严格误差门槛，否则保持原参考候选；C不提升为B。
+
+| 真实源 | 历史第18阶段 | 当前实际CLI | 最终实体/自由边/无效面 | 当前最大双向采样误差 mm | 当前偏差+弦高+源允许误差 mm |
+|---|---:|---:|---:|---:|---:|
+| GP8 link2 | C 20,428面 | C 17,698面 | 1 / 0 / 0 | 0.014912173 | 0.024912173 |
+
+当前实际 STEP 包含 44 个B样条曲面、7 个圆柱面，合计 51 个非平面CAD面；41 组实测投影挤出源曲线覆盖 991 个源三角面，连续源曲线证明上限最大 0.027489680 mm。实际保留 17,662 个精确参考源片、占源面积 55.86584%，已证实原生曲面覆盖其余 44.13416%源面积（包括平面）。真实体积相对偏差 0.005910%；源模型不发布。本次生产CLI耗时 245.58s，历史实验耗时 210.17s；非隔离同机受控对比，不宣称速度提高。测试脚本曾短暂使用同名GP8临时输出，已分离路径，保存的真实大型STEP再次按固定来源独立读回，对照原始审计全部几何指标一致；小型控制独立重跑，未将中断的运行计为通过。
+
+![Actual source mesh, actual STEP topology and actual nonplanar surfaces highlighted](validation/images/phase21_gp8_link2_native.jpg)
+
+绿色仅为实际 STEP 文件中的非平面B样条/圆柱面；灰色包含平面CAD面及精确参考面片，不把全部灰色解释为原生解析成功。完整曲面闭合并不代表原始参数化设计已恢复。该大型零件仍为 **C**，不能计为逆向成功或制造级认证。
+
+全量回归 69 模块，380 项通过、1 项跳过、0失败；十项真实控制保持9 A/B，GP8小腕关节控制仍C。三个真实FESTO阀体维持B134/B264/B214且零残片（复用第20/19阶段图）。 并发计时专项曾失败，保持原测试阈值完整模块隔离复测通过，结构化记录保留首次失败及复测。

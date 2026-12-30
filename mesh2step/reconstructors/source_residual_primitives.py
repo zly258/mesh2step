@@ -235,7 +235,7 @@ def extend_measured_heightfields(mesh,specs,residual,tol,measured,debug=False):
             try:
                 result=_fit_source_heightfield_patch(mesh.faces[combined],mesh.vertices,tol,
                        grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
-                       axis_index=axis,proof_records=pp,force_measured_small=True)
+                       axis_index=axis,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
             except Exception:
                 result=None
             if result is not None and result[1] is not None and pp:
