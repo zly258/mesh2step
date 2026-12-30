@@ -77,7 +77,16 @@ def _cylinder_spec(v,t,fit,tol):
     theta=np.mod(np.arctan2(rad@vv,rad@u),2*np.pi)
     if np.ptp(theta)>np.pi*1.35:return None
     uv=np.c_[theta,z];triuv=uv[np.searchsorted(ids,t)]
-    if np.max(np.ptp(triuv[:,:,0],axis=1))>np.pi/2:return None
+    max_angle=float(np.max(np.ptp(triuv[:,:,0],axis=1)))
+    if max_angle>np.pi/2:
+        # The actual CAD-derived mesh can fan-triangulate precisely
+        # measured small-radius fillets: some edges run across a quarter
+        # circle even though many other observed angular stations exist.
+        # This is not an accuracy relaxation: require independently dense
+        # radial support and the identical continuous bound below.
+        angular_stations=len(np.unique(np.round(theta/.02).astype(np.int64)))
+        if radius>tol or max_angle>np.pi*.75 or angular_stations<12:return None
+        if np.max(np.abs(np.linalg.norm(rad,axis=1)-radius))>min(tol*.1,radius*.05):return None
     # A cylinder is affine in axial coordinate; the only nonzero second
     # derivative is its angular acceleration, norm r. Taylor interpolation
     # gives a conservative continuous Euclidean chord bound on each source
@@ -591,7 +600,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False,recover_frontier=False,recover_shared_terminal_packets=False,recover_connected_terminal_packets=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True,recover_heightfields=True,recover_projected=False,recover_measured_strips=False,recover_heightfield_groups=False,recover_terminal=False,recover_final_patches=False,recover_frontier=False,recover_shared_terminal_packets=False,recover_connected_terminal_packets=False,recover_torus=False,allow_large_measured=False,recover_dense_terminal_groups=False):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -611,9 +620,12 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     height_budget=[min(260,max(80,2*len(regions)+sum(len(r.face_indices)//400 for r in regions if fits[r.region_id].ptype==PrimitiveType.FREEFORM))) if len(t)>10000 or any(len(r.face_indices)>1500 and fits[r.region_id].ptype==PrimitiveType.FREEFORM for r in regions) else 80]
     if not getattr(mesh,"is_watertight",False) or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):
         return None
-    if not 500<=len(t)<=(50000 if allow_reference_residual else 25000) or not 2<=len(regions)<=200:return None
+    max_triangles=(80000 if allow_large_measured else 50000) if allow_reference_residual else 25000
+    max_regions=350 if allow_large_measured and allow_reference_residual else 200
+    if not 500<=len(t)<=max_triangles or not 2<=len(regions)<=max_regions:return None
     source=mesh_source_metrics(v,t)
     if not source["is_volume"] or source["components"]!=1:return None
+    torus_proofs=[]
     for r in regions:
         f=fits[r.region_id]
         for ix in _connected_indices(mesh,np.asarray(r.face_indices,dtype=int)):
@@ -643,6 +655,14 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                                 if debug:print("NATIVE_MEASURED_CONE_APEX",r.region_id,len(tip),len(tip_native),flush=True)
                             residual.extend(remaining);ans=partial
                             if debug:print("CONE_APEX_REFERENCE",r.region_id,len(remaining),sum(len(j) for j,_ in partial),flush=True)
+            elif f.ptype==PrimitiveType.TORUS and recover_torus:
+                from .source_torus_chart import partition_torus_source
+                tq=partition_torus_source(mesh,ix,f.params,tol)
+                if tq is None:ans=None
+                else:
+                    ans,proofs=tq
+                    torus_proofs.extend({"region_id":int(r.region_id),**pp} for pp in proofs)
+                    if debug:print("MEASURED_TORUS_CHART",r.region_id,len(ix),len(ans),flush=True)
             else:ans=None
             if ans is None and allow_reference_residual and 8<=len(ix)<=5000:
                 # Genuine two-station measured source extrusion; unlike a
@@ -780,7 +800,7 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
         if np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[v.min(0),v.max(0)]))>tol:return None
         if abs(qa["volume_mm3"]-source["volume_mm3"])/source["volume_mm3"]>.01:return None
         evidence={"source_triangle_coverage":len(t),"native_faces":qa["num_faces"],"native_edges":qa["num_edges"],
-                  "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs and not ruled_proofs and not projected_proofs,
+                  "source_chart_count":len(specs),"measured_torus_proofs":torus_proofs,"source_analytic_only":not len(residual) and not height_proofs and not ruled_proofs and not projected_proofs,
                   "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,"measured_ruled_proofs":ruled_proofs,"measured_projected_extrusion_proofs":projected_proofs,"large_projected_reference":bool(mega_source and projected_proofs and len(residual)),"residual_analytic_proofs":residual_proofs,
                   "edge_compaction":counters,"pre_export":qa,
                   "faceted_source_triangles":len(residual),"faceted_source_faces":len(residual_specs)+len(exact_remaining),"faceted_source_area_ratio":residual_area,
@@ -880,6 +900,12 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
         projected_proofs=old_projected
     result=try_final_patches(specs,residual,residual_proofs,height_proofs)
     if result is not None:return result
+    if allow_large_measured and recover_dense_terminal_groups and 0<len(residual)<=32:
+        from .source_residual_primitives import recover_dense_terminal_source_groups
+        ex,left,updates,newh,proof=recover_dense_terminal_source_groups(mesh,specs,residual,tol,height_charts,debug)
+        if proof:
+            result=finish(ex,left,residual_proofs+proof,[updates.get(id(p),p) for p in height_proofs]+newh)
+            if result is not None:return result
     result=finish(specs,residual,residual_proofs,height_proofs)
     if result is None and before_height is not None:
         result=finish(*before_height)

@@ -690,3 +690,74 @@ def extend_terminal_connected_packets(mesh,specs,residual,tol,measured,debug=Fal
         if not changed or not left or attempts>=64:break
     if debug:print('TERMINAL_CONNECTED_PACKETS',len(residual),len(left),len(proofs),attempts,flush=True)
     return out,np.asarray(sorted(left),np.int64),updates,proofs
+
+
+def recover_dense_terminal_source_groups(mesh,specs,residual,tol,measured,debug=False):
+    """Diagnostic: prove complete small source groups with actual neighboring charts.
+
+    Thin source facets can have unstable measured normals, so an internally
+    coherent tiny group may try alternative coordinate-aligned continuous
+    height charts. No change to global geometry tolerance or source domain.
+    """
+    from OCP.Geom import Geom_CylindricalSurface
+    from .organic_surface import _fit_source_heightfield_patch
+    from .source_analytic_charts import _cylinder_spec
+    from ..geometry.fitting import _fit_cylinder
+    if not 0<len(residual)<=32:return specs,residual,{},[],[]
+    v=mesh.vertices;t=mesh.faces;n=len(t);normals=mesh.face_normals;areas=mesh.face_areas
+    out=list(specs);left=set(map(int,residual));owner=np.full(n,-1,np.int64);adj=[[] for _ in range(n)]
+    edges=np.asarray(mesh.face_adjacency)
+    for a,b in edges:adj[a].append(b);adj[b].append(a)
+    for i,(ix,s) in enumerate(out):owner[ix]=i
+    originals={i:measured.get(id(s[0])) for i,(_,s) in enumerate(out)}
+    current=originals.copy();updates={};new_height={};proofs=[];attempts=0
+    for g in sorted(_groups(np.asarray(sorted(left),np.int64),edges,n),key=lambda g:-float(areas[g].sum())):
+        if not 1<=len(g)<=8:continue
+        gset=set(map(int,g))
+        internal=[float(normals[j]@normals[k]) for j in g for k in adj[j] if k in gset]
+        if internal and min(internal)<.93:continue
+        altitude=[2*areas[j]/max(float(np.max(np.linalg.norm(np.roll(v[t[j]],-1,axis=0)-v[t[j]],axis=1))),1e-30) for j in g]
+        slivers=all(0<x<=tol*.1 for x in altitude)
+        contacts={}
+        for j in g:
+            for k in adj[j]:
+                if owner[k]>=0:contacts.setdefault(int(owner[k]),[]).append(float(normals[j]@normals[k]))
+        proposals=[]
+        for i,cd in contacts.items():
+            ix,s=out[i];cyl=isinstance(s[0],Geom_CylindricalSurface)
+            if current[i] is None and not cyl:continue
+            if len(ix)+len(g)>500:continue
+            if max(cd)<.97 or min(cd)<(.75 if slivers else .90):continue
+            proposals.append((i,cyl,len(cd),min(cd),max(cd)))
+        for i,cyl,_,minimum,maximum in sorted(proposals,key=lambda p:(-p[2],-p[4],-p[1],p[0])):
+            ix,spec=out[i];combined=np.asarray(sorted(set(map(int,ix))|gset),np.int64)
+            new=None;pp=[]
+            if cyl:
+                surf=spec[0];origin=np.asarray(surf.Location().Coord());ax=np.asarray(surf.Axis().Direction().Coord());radius=float(surf.Radius())
+                try:new=_cylinder_spec(v,t[combined],{'origin':origin,'axis':ax,'radius':radius},tol)
+                except Exception:pass
+                if new is not None:kind='dense_terminal_original_cylinder'
+            if new is None:
+                mean=(normals[combined]*areas[combined,None]).sum(0)
+                axes=list(dict.fromkeys([None,-1,int(np.argmax(np.abs(mean))),0,1,2]))
+                for grid in (28,40):
+                    for axis in axes:
+                        if attempts>=96:break
+                        attempts+=1;pp=[]
+                        try:r=_fit_source_heightfield_patch(t[combined],v,tol,grid_n=grid,with_source_trim=True,multi_trim=True,dense=True,axis_index=axis,proof_records=pp,force_measured_small=True,require_continuous_proof=True)
+                        except Exception:r=None
+                        if r is not None and r[1] is not None and pp:
+                            new=r[1];kind='dense_terminal_measured_heightfield';break
+                    if new is not None or attempts>=96:break
+            if new is None:continue
+            proof={'kind':kind,'source_triangles':len(combined),'added_source_triangles':len(g),'minimum_normal_dot':minimum,'maximum_normal_dot':maximum,'sliver_group':slivers}
+            if pp:
+                p={**(current[i] or {}),**pp[0],'source_triangles':len(combined),'added_source_triangles':len(g),'previous_source_triangles':len(ix)}
+                if originals[i] is None:new_height[i]=p
+                else:updates[id(originals[i])]=p
+                current[i]=p;proof['continuous_height_bound_mm']=pp[0]['continuous_height_bound_mm']
+            out[i]=(combined,new);owner[g]=i;left.difference_update(gset);proofs.append(proof)
+            if debug:print('DENSE_TERMINAL_GROUP',i,g.tolist(),proof,flush=True)
+            break
+    if debug:print('DENSE_TERMINAL_GROUPS',len(residual),len(left),len(proofs),attempts,flush=True)
+    return out,np.asarray(sorted(left),np.int64),updates,list(new_height.values()),proofs

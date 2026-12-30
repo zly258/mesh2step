@@ -11,8 +11,8 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0 开源许可证"></a>
 </p>
 
-<p align="center"><a href="./docs/VALIDATION_REPORT.md#phase-30"><img src="./docs/validation/images/phase30_festo_body07.jpg" width="820" alt="真实 FESTO 阀体：原始网格与独立回读 STEP 对比"></a></p>
-<p align="center"><b>真实阀体：10,246 个源三角面 → 204 个 CAD 面，1 个闭合实体、零参考三角片。</b></p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.md#phase-31"><img src="./docs/images/mesh2step-social-preview-zh.png" width="820" alt="Mesh2STEP 实测模型海报：真实源网格与独立 STEP 回读"></a></p>
+<p align="center"><b>真实转换展示：实测工业零件、高密度曲面及多体装配。</b></p>
 
 拿到扫描网格、设备模型或历史 STL，却无法在 CAD 中方便地继续设计？Mesh2STEP 基于 Open CASCADE (OCP) 识别几何、重建曲面与实体，并独立读取导出的 STEP 检查实际结果，而不是简单地逐三角形导出。
 
@@ -32,19 +32,33 @@
 
 | 代表性真实工程源 | 原始三角面 → STEP 面 | 独立验收 |
 |---|---:|---|
-| NIST 高密度波纹管 | 407,440 → 35 | A · 闭合解析实体 |
+| [NIST 复杂加工件](./docs/VALIDATION_REPORT.md#phase-31) | 62,738 → 344 | B · 闭合实体、零参考片 |
 | NIST 扫描仪装配 | 116,742 → 98 | B · 5/5 实体 |
 | FESTO 原始装配实例（4 个原型） | 36,924 → 444 | B · 12/12 实体 |
 | [FESTO 阀体组](./docs/VALIDATION_REPORT.md#phase-30) | 10,246 → 204（示例） | 7/7 阀体 B，零参考片 |
 | HVAC 三件大型装配 | 670,830 → 2,225 | C · 参考级，未完全恢复 |
 
-<p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/phase6_bellows_407440_recovered.jpg" width="820" alt="NIST 高密度波纹管，真实网格与 STEP 对比"></a></p>
-<p align="center">高密度波纹管：超过 40 万源三角面，恢复为 35 个 CAD 面。</p>
+<p align="center"><a href="./docs/VALIDATION_REPORT.md#phase-27"><img src="./docs/validation/images/phase27_festo_body04.jpg" width="820" alt="FESTO 工业阀体：真实网格、STEP 与曲面分布"></a></p>
+<p align="center">FESTO 工业阀体：10,786 个源三角面 → 201 个 CAD 面，137 个曲面（绿色）。</p>
 
 <p align="center"><a href="./docs/VALIDATION_REPORT.md"><img src="./docs/validation/images/nist_scanner_stl_recovered_0046.jpg" width="820" alt="NIST 扫描仪多体装配，真实网格和实际 STEP 回读"></a></p>
 <p align="center">多体装配：逐组件核验闭合性、位置与实际几何。</p>
 
 报告涵盖公开工程 CAD 派生网格、原始工业机器人 STL、FBX 和大型模型。**A/B** 通过规定验收；**C/F 不计逆向成功**。双向采样偏差并非全表面误差上限。报告记录 main 开发与回归结果，已发布 Windows 下载包可能尚未包含最新算法。
+
+### 失败、参考级结果与适用边界
+
+不是每个网格都能恢复为可用 CAD 实体。以下是公开测试报告中的实测非成功案例，与成功结果同样保留。
+
+| 真实测试源 | 实测结果 | 原因或限制 |
+|---|---|---|
+| [Yaskawa GP8 腕部](./docs/VALIDATION_REPORT.md#phase-30)（636 三角面） | C · 415 CAD 面 | 405 个真实源参考三角片；网格采样不足，不能判定为完整曲面逆向 |
+| [ABB IRB6640 Link 3](./docs/VALIDATION_REPORT.md)（46,175 三角面） | F · 历史压力测试约 180 秒 | 未得到可独立验收的 STEP；[仅源网格图](./docs/validation/images/abb_irb6640_link_3.jpg) |
+| [GP50 Link 1](./docs/VALIDATION_REPORT.md#phase-28)（14,614 三角面） | C · 11 个参考壳，0 实体 | 真实源壳包含、相交及方向语义不明确，不能凭外形猜测材料实体 |
+
+NIST 复杂加工件的早期测试曾为 F（0 实体、5,826 自由边），后经真实源曲面重证与独立验收提升为 B；[保留历史失败](./docs/VALIDATION_REPORT.md#phase-29) / [实际改进结果](./docs/VALIDATION_REPORT.md#phase-31)。历史记录不因后续成功而删除。
+
+几何缺失、低密度网格、扫描噪声、自相交与复杂装配都会影响结果。**C 是参考几何，不是可制造实体；F 是未通过验收。** 大型处理可能触发资源或时间保护。建议在 CAD 中复核尺寸、孔、内腔、圆角与拓扑后再投入工程使用；不要把代表性案例当作统一成功率。
 
 ## 三步开始使用
 

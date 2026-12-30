@@ -323,3 +323,20 @@ def test_terminal_cylinder_slivers_require_actual_trim_proof():
     altered=SimpleNamespace(**vars(m));altered.face_normals=m.face_normals.copy();altered.face_normals[residual]*=-1.
     out,left,_,proof=extend_terminal_connected_packets(altered,[(ix,spec)],residual,.035,{})
     assert np.array_equal(left,residual) and not proof
+
+
+def test_dense_terminal_source_group_requires_measured_connected_source_domain():
+    from mesh2step.reconstructors.source_residual_primitives import recover_dense_terminal_source_groups
+    m=side_mesh(circle(8,96));ix=np.arange(20)
+    fit={'origin':np.zeros(3),'axis':np.array([0.,0.,1.]),'radius':8.}
+    spec=_cylinder_spec(m.vertices,m.faces[ix],fit,.035)
+    assert spec is not None
+    out,left,updates,new,proof=recover_dense_terminal_source_groups(m,[(ix,spec)],np.array([20,21,22,23,100,101]),.035,{})
+    assert np.array_equal(left,[100,101])
+    assert np.array_equal(out[0][0],np.arange(24))
+    assert not updates and not new
+    assert sum(p['added_source_triangles'] for p in proof)==4
+    # Deliberately opposed measured source normals cannot enter by proximity.
+    altered=SimpleNamespace(**vars(m));altered.face_normals=m.face_normals.copy();altered.face_normals[20:24]*=-1.
+    out,left,updates,new,proof=recover_dense_terminal_source_groups(altered,[(ix,spec)],np.array([20,21,22,23]),.035,{})
+    assert np.array_equal(left,[20,21,22,23]) and not proof

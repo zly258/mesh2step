@@ -237,6 +237,19 @@ def convert_mesh_to_step(
     regions, fits, rag, _face_labels = refine_automatic_regions(mesh, regions, fits, cfg)
     stage_done("region_refinement")
 
+    # Preserve original measured fits only for a bounded, closed, dense
+    # toroidal engineering source. If ordinary native/NURBS reconstruction
+    # fails, raw measured fits can prove a compact source-indexed alternate
+    # without inheriting snapped nominal dimensions.
+    raw_large_fits=None
+    if (50000<len(mesh.faces)<=80000 and 2<=len(regions)<=350
+            and not cfg.safe_mode and not cfg.enable_denoising and cfg.enable_freeform_fallback
+            and cfg.step_export_style=="single_solid"
+            and getattr(mesh,"is_watertight",False)
+            and not (mesh.preprocess_report or {}).get("geometry_repair_applied")
+            and any(f.ptype==PrimitiveType.TORUS for f in fits.values())):
+        import copy
+        raw_large_fits=copy.deepcopy(fits)
     reg_summary = {}
     if cfg.enable_regularization:
         reg_stats = regularize_primitives(mesh, regions, fits, cfg)
@@ -660,6 +673,65 @@ def convert_mesh_to_step(
 
     from .export.delivery_recovery import compact_verified_planar_reference
     delivery=compact_verified_planar_reference(output_step,mesh,cfg,delivery,brep_info.setdefault("warnings",[]))
+    # Only replace failed delivery, never a verified native or C reference.
+    # The raw-source alternate proves all original indices, trim and
+    # continuous geometry; every final STEP is independently read back.
+    if delivery.get("quality_grade")=="F" and raw_large_fits is not None:
+        import os,tempfile
+        from .reconstructors.source_analytic_charts import build_analytic_charts
+        attempt={"status":"declined"}
+        for with_dense_terminal in (True,False):
+            terminal_changed=False
+            try:
+                result=build_analytic_charts(mesh,regions,raw_large_fits,tol=cfg.rms_threshold_mm*.7,
+                    compact=False,return_evidence=True,allow_reference_residual=True,
+                    recover_torus=True,allow_large_measured=True,recover_measured_strips=True,
+                    recover_heightfield_groups=True,recover_terminal=True,recover_final_patches=True,
+                    recover_frontier=True,recover_shared_terminal_packets=True,recover_connected_terminal_packets=True,
+                    recover_dense_terminal_groups=with_dense_terminal)
+                if result is not None:
+                    candidate_shape,evidence=result
+                    terminal_changed=any(str(p.get("kind","")).startswith("dense_terminal_") for p in evidence.get("residual_analytic_proofs",[]))
+                    facets=int(evidence["faceted_source_triangles"])
+                    if evidence.get("faceted_source_area_ratio",1.)<=.005 and evidence["source_triangle_coverage"]==len(mesh.faces):
+                        output_step.parent.mkdir(parents=True,exist_ok=True)
+                        with tempfile.TemporaryDirectory(dir=output_step.parent) as temp:
+                            alt=Path(temp)/output_step.name
+                            export_step(candidate_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                            verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                            d=verified.get("deviation",{})
+                            error=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+                            total=error+d.get("brep_tessellation_deflection_mm",float("inf"))+d.get("source_topology_conformance_allowance_mm",0.)
+                            strict=(verified.get("readable") and verified.get("brep_valid") and verified.get("is_solid")
+                                    and verified.get("num_solids")==1 and verified.get("free_edges")==0
+                                    and verified.get("invalid_faces")==0 and d.get("source_watertight")
+                                    and d.get("source_connected_components")==1 and d.get("volume_relative_difference") is not None
+                                    and d["volume_relative_difference"]<=.01 and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                                    and total<=cfg.rms_threshold_mm and verified.get("num_faces")==evidence["native_faces"])
+                            if strict and (facets or verified["quality_grade"] in ("A","B")):
+                                attempted={k:delivery.get(k) for k in ("quality_grade","num_faces","num_solids","free_edges","invalid_faces","quality_reasons","error")}
+                                if facets:
+                                    verified["quality_grade"]="C"
+                                    verified.setdefault("quality_reasons",[]).append("explicit measured source charts with exact source residual; not reverse success")
+                                os.replace(alt,output_step)
+                                delivery=verified
+                                delivery["source_indexed_mixed_reference" if facets else "source_indexed_native_reconstruction"]=evidence
+                                delivery["initial_analytic_readback"]=attempted
+                                f=d["mesh_to_step"];r=d["step_to_mesh"]
+                                brep_info.update({"brep_valid":True,"is_solid":True,"volume_mm3":delivery["volume_mm3"],
+                                    "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":error,
+                                    "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
+                                    "eval_mode":"source_indexed_large_measured_step_readback",
+                                    "warnings":(["FACETED_REFERENCE: exact residual of a verified measured source-chart solid; reference only."] if facets else
+                                                ["Source-indexed native measured reconstruction passed independent STEP readback."])})
+                                attempt={"status":"verified","used_unregularized_source_fits":True,"dense_terminal_groups":terminal_changed}
+                                break
+                            else:attempt={"status":"rejected_readback","quality_grade":verified.get("quality_grade")}
+            except Exception as exc:
+                attempt={"status":"error","reason":f"{type(exc).__name__}: {exc}"}
+            if not terminal_changed:break
+        delivery["large_measured_source_candidate"]=attempt
+        stage_done("large_measured_source_candidate")
     # A failed native/NURBS conversion of an ambiguous, large STL soup
     # may still preserve the measured source surfaces as an honest C
     # reference. It must not become a positive material solid.

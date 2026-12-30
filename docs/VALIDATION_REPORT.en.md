@@ -6,7 +6,7 @@
 
 **Initial historical baseline:** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)
 
-**Latest:** [All seven real valve bodies reach grade B (Phase 30)](#phase-30) · [Measured surface boundaries (Phase 29)](#phase-29) · [Complete source-shell references (Phase 28)](#phase-28) · [Machine-readable results](validation/phase_0205_results.json)
+**Latest:** [Measured micro-surfaces and dense source recovery (Phase 31)](#phase-31) · [All seven real valve bodies reach grade B (Phase 30)](#phase-30) · [Phase 29](#phase-29) · [Machine-readable results](validation/phase_0212_results.json)
 
 Historical initial scope: 58 source/test records, including density variants, one collected source without a verified result, and one isolated industrial NURBS patch; 42 actual comparison images and 16 source-only images. The 30 core records comprised 6 A, 2 B and 22 C; the initial 44 modules passed (a single concurrent timing failure passed unchanged in isolation). FBX separation passed 45 modules and 11 parser-specific tests. CAD-derived mesh files are not original manufacturer mesh releases.
 
@@ -1847,3 +1847,15 @@ Valve body 07: 219→204 CAD faces, 15→0 source reference facets, 8 new termin
 All 70 modules: 402 passed, 1 skipped, zero failed. All ten real controls retain their grades. test_fbx_and_perf.py (concurrent failure) passed complete isolated module reruns without changing assertions; initial outcomes are in the structured record.
 
 The previously documented NIST complex machined block remains unaccepted; successful valve cases do not erase other failures: [prior real-source diagnostics](#phase-29).
+
+<a id="phase-31"></a>
+
+## Phase 31: measured micro-surfaces and dense source recovery
+
+[Structured actual validation record](validation/phase_0212_results.json) Measured torus parameters, periodic trims and actual source topology are verified using a continuous Hessian error bound on each source UV triangle. Micro-cylinder fan triangles require dense observed radial stations, strict source vertex residuals and the same continuous chord proof. Raw measured fits are retained and attempted only after ordinary native and surface recovery fails; source indices, boundaries and independent STEP acceptance are unchanged. Final small, genuinely connected source groups may reprove an adjacent measured chart; numerically unstable thin-facet normals never replace complete vertex, trim and continuous error proofs.
+
+**[NIST machined block](https://raw.githubusercontent.com/usnistgov/engineering-design-models/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/models/CMU/spectrometer/main_blocka_new.hh.sat.stp)**, 62,738 original source triangles, mm units, [source terms](https://github.com/usnistgov/engineering-design-models/blob/dc4ed1c352bfa7fa0976c6abc6074a7a40aa1d5a/LICENSE.md). Prior grade F: 587 faces and 5,826 free edges. Actual production grade B: 344 CAD faces, one valid closed solid, zero free edges, zero invalid faces. 198 cylinders, 27 tori, 21 B-spline surfaces, 98 planes. Full coverage of 62,738 source triangles; 0 reference triangles (0.00000000% of measured source area), 27 continuous torus proofs; combined deviation 0.017135487 mm, relative volume difference 0.085000%, elapsed 223.10 seconds. The same source was actually measured as F587 → C368 (24 exact reference facets, unpublished candidate) → B344 (zero reference facets). The final 7 genuinely connected source-group proofs remove the residuals without weakening the error gate. The intermediate C is not a successful reverse reconstruction. No source reference facets; independent acceptance passed.
+
+![Actual original mesh versus independently read-back production STEP](validation/images/phase31_main_blocka_new.jpg)
+
+All 71 modules: 406 passed, 1 skipped, zero failed. The seven valves and ten real controls retain grades and topology, and the two additional real CAD-derived controls retain their grades.
