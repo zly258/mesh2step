@@ -66,7 +66,7 @@ def _oriented_boundary_loops(triangles):
     return result or None
 
 
-def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5):
+def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5, _groups=None):
     """Measured connected coplanar groups and shared original indexed edges.
 
     Works on closed or open source data. No solidification, guessed plane
@@ -84,7 +84,7 @@ def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5):
     v=np.asarray(vertices,dtype=float);t=np.asarray(triangles,dtype=np.int64)
     if not len(t):return None
     plane_tol=min(1e-5,max(1e-7,float(plane_tol)))
-    groups=_planar_source_groups(v,t,plane_tol)
+    groups=_planar_source_groups(v,t,plane_tol) if _groups is None else _groups
     faces=[];points={};edges={};coverage=0;merged=0;merged_source=0;rejected=0
     def make_wire(loop):
         wire=BRepBuilderAPI_MakeWire()
@@ -176,7 +176,12 @@ def build_planar_source_reference(mesh, *, min_triangles=100, max_triangles=5000
     src=mesh_source_metrics(v,t)
     if not src["is_volume"] or src["components"]!=1:return None
     plane_tol=min(1e-5,max(1e-7,float(plane_tol)))
-    result=build_indexed_planar_patches(v,t,plane_tol=plane_tol)
+    # Even assuming every proposed coplanar patch succeeds, at most
+    # one native face per group remains. If this lower bound cannot
+    # reduce the exact reference by 10%, do not allocate OCCT shapes.
+    groups=_planar_source_groups(v,t,plane_tol)
+    if len(groups)>=.9*len(t):return None
+    result=build_indexed_planar_patches(v,t,plane_tol=plane_tol,_groups=groups)
     if result is None:return None
     faces,info=result
     if len(faces)>=len(t)*.9:return None

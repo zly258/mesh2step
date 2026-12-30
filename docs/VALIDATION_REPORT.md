@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [复杂平面孔洞崩溃修复及紧凑参考（第十七阶段）](#phase-17) · [大型 STL 分块（第十六阶段）](#phase-16) · [24 个机器人 STL 复测（第十五阶段）](#phase-15) · [最新结构化实测记录](validation/phase_0128_results.json)
+**最新阶段 / Latest:** [大型整件复测与真实圆角环带 NURBS（第十八阶段）](#phase-18) · [平面孔洞崩溃修复（第十七阶段）](#phase-17) · [大型 STL 分块（第十六阶段）](#phase-16) · [最新结构化实测记录](validation/phase_0138_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1407,3 +1407,35 @@ ABB IRB6640 link 2 是固定版本真实 ROS-Industrial 原始 STL（Apache-2.0�
 ![Real D500 source mesh and actual step readback](validation/images/phase17_d500_compact.jpg)
 
 上阶段 35,797 三角面 ABB link2 实际重跑，仍 22,869 CAD 面、3 闭合正体、1 原开口壳、13 原自由边、0 无效面，完整 4/4 分组独立读回；107.48 s，C 不计逆向成功。全量 67 个模块、364 项通过、1 跳过、0 失败；10 项真实控制 9 A/B 通过、GP8 仍 C。
+
+
+<a id="phase-18"></a>
+
+## Phase 18: measured radial strip, bounded curve fitting and large closed references / 第十八阶段
+
+[真实四整件及局部原生曲面完整记录（来源、实际文件读回、全回归）](validation/phase_0138_results.json)
+
+原始 Yaskawa GP180 基座的一个真实圆角矩形环带只有 32 个三角面、两个各16点的边界。旧泛化径向算法实际尝试 512 × 96（49,152）控制点，OCCT 网格化长时间未完成。新路线只接受源拓扑唯一对应、每对相邻站位恰好覆盖两个原始面片且全部源点具有同一实测平移向量的环带。此例真实平移约 26 mm；以源弦实测控制点构造 128 × 2 的周期二次/轴向一次 B 样条（256 个控制点），而非从轮廓猜圆。实际独立 STEP 读回 1 原生 NURBS 面、0 无效面、2 真实边界；最大双向采样偏差 0.02639322 mm，弦高 0.005 mm。它是原模型的局部开口曲面，不是整件 A/B。
+
+![Original GP180 local rounded rectangular source band and actual native STEP NURBS](validation/images/phase18_gp180_radial_band.jpg)
+
+真正大型整件仍优先解析及源支持 NURBS。对正向闭合单源体，在原生曲面失败之后才允许严格保留完整源共面片；预先计算理论最少面数，无法减少至少10%时不进入昂贵的 OCCT 分组构造。稀疏径向带控制点预算降低，保留中小型、确有轴向内部采样的多站位原生 C 参考路径；不将 C 升级为 A/B，不放松 0.05 mm 严格门槛。四个真实大模型全部实际 STEP 独立重新读回。三个历史 F 现为 C；原 GP8 为 C，仍为 C。
+
+| 实际源 / Source | 源三角面 | 历史等级 → 当前 | 实际 CAD 面 | 实体 / 自由边 / 无效面 | 最大采样误差 mm | 本次 elapsed s |
+|---|---:|---|---:|---|---:|---:|
+| abb6700_link2 | 13,170 | F → C | 13,170 | 1 / 0 / 0 | 0.000000001 | 133.36 |
+| gp8_link2 | 20,428 | C → C | 20,428 | 1 / 0 / 0 | 0.000000000 | 210.17 |
+| gp12_link2 | 16,218 | F → C | 16,218 | 1 / 0 / 0 | 0.000000000 | 227.97 |
+| gp180_base | 13,228 | F → C | 10,526 | 1 / 0 / 0 | 0.000002177 | 292.20 |
+
+GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%），仍然是源共面参考；不能将局部 NURBS 成功误作整个基座的解析逆向。其它三件仍以精确源面片为主。历史超时与本次运行非受控同机计时对比。
+
+![abb6700_link2 actual source and independently reloaded STEP](validation/images/phase18_abb6700_link2.jpg)
+
+![gp8_link2 actual source and independently reloaded STEP](validation/images/phase18_gp8_link2.jpg)
+
+![gp12_link2 actual source and independently reloaded STEP](validation/images/phase18_gp12_link2.jpg)
+
+![gp180_base actual source and independently reloaded STEP](validation/images/phase18_gp180_base.jpg)
+
+全量 67 模块、368 项通过、1 项跳过、0 项失败；10 个真实控制样例中 9 A/B 保持通过。中间候选一项 twisted bar 原生紧凑参考回归失败，未推送；修复后原有测试通过。最终候选并发全测中螺旋管耗时专项为 2.59879 s（限值 2.5 s），原几何断言通过，完整模块复测 8/8 通过，未修改阈值。所有失败/中间候选和来源见 JSON，不把参考面片或合成单元测试计入真实逆向成功率。

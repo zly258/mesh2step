@@ -158,3 +158,17 @@ def test_compact_existing_c_only_after_actual_step_readback(tmp_path):
     assert q["free_edges"]==q["invalid_faces"]==0
     check=audit_delivery(out,mesh,.05)
     assert check["num_faces"]==32 and check["is_solid"]
+
+
+def test_compaction_declines_when_group_lower_bound_cannot_improve(tmp_path,monkeypatch):
+    from mesh2step.reconstructors import source_planar_reference as mod
+    raw=trimesh.creation.icosphere(subdivisions=2,radius=10.)
+    p=tmp_path/"curved.stl";raw.export(p)
+    mesh=load_and_preprocess(p,PipelineConfig(input_unit="mm"))
+    calls=[]
+    def fail(*a,**k):
+        calls.append(True)
+        raise AssertionError("must not allocate native patches")
+    monkeypatch.setattr(mod,"build_indexed_planar_patches",fail)
+    assert mod.build_planar_source_reference(mesh) is None
+    assert not calls

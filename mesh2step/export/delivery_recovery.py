@@ -439,12 +439,13 @@ def recover_source_reference(output_step,mesh,cfg,delivery,warnings,freeform_fra
                             c.get("max_source_interior_deviation_mm",0.))>2*cfg.rms_threshold_mm
                         for c in conflicts)
     if (allow_recovery and not reference_accepted and not repaired and not cfg.safe_mode
-            and (reference_needed or optional_closed_reference) and coarse_conflict
-            and cfg.step_export_style=="single_solid" and closed_original and 100<=len(mesh.faces)<=5000):
+            and (reference_needed or optional_closed_reference) and (coarse_conflict or large_exact_closed)
+            and cfg.step_export_style=="single_solid" and closed_original
+            and (100<=len(mesh.faces)<=5000 or large_exact_closed)) :
         import os,tempfile
         from ..reconstructors.source_planar_reference import build_planar_source_reference
         try:
-            result=build_planar_source_reference(mesh)
+            result=build_planar_source_reference(mesh,max_triangles=25000 if large_exact_closed else 5000)
             if result is not None:
                 shape,info=result
                 with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
@@ -601,13 +602,14 @@ def compact_verified_planar_reference(output_step,mesh,cfg,delivery,warnings):
         or not delivery.get("brep_valid") or delivery.get("num_solids")!=1 or delivery.get("free_edges")
         or delivery.get("invalid_faces") or delivery.get("surface_types")!={"GeomAbs_Plane":n}
         or delivery.get("triangular_planar_faces",0)<.9*n or n<.9*source_count
-        or not 100<=source_count<=5000 or cfg.safe_mode or cfg.step_export_style!="single_solid"
+        or not 100<=source_count<=25000 or cfg.safe_mode or cfg.step_export_style!="single_solid"
+        or delivery.get("planar_source_reference")
         or not mesh.is_watertight or (mesh.preprocess_report or {}).get("geometry_repair_applied")):
         return delivery
     src=mesh_source_metrics(mesh.vertices,mesh.faces)
     if not src["is_volume"] or src["components"]!=1:return delivery
     try:
-        r=build_planar_source_reference(mesh)
+        r=build_planar_source_reference(mesh,max_triangles=25000)
         if r is None:return delivery
         shape,e=r
         if e["native_faces"]>=.9*n or e["source_triangle_coverage"]!=source_count:return delivery
