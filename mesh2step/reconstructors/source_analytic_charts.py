@@ -433,6 +433,89 @@ def _native_source_cone_tip(mesh,indices,fit,tol):
     return None
 
 
+def _native_source_cone_tip_partial(mesh,indices,fit,tol):
+    """Recover compatible source fan sectors, preserving folded slivers C.
+
+    A few quantized source slivers can face the opposite direction. Do
+    not silently reorient them or invent geometry. Retain those original
+    triangles explicitly and verify every connected remaining fan using
+    the same full native cone-tip proof.
+    """
+    triangles=mesh.faces[indices]
+    common=set(map(int,triangles[0]))
+    for tri in triangles[1:]:common.intersection_update(map(int,tri))
+    if len(common)!=1:return None
+    apex=mesh.vertices[next(iter(common))]
+    axis=np.asarray(fit["axis"],float).copy();n=np.linalg.norm(axis)
+    if n<=1.e-12:return None
+    axis/=n;alpha=float(fit["half_angle"])
+    if alpha<0:axis=-axis;alpha=-alpha
+    radial=mesh.vertices[triangles].mean(1)-apex
+    radial-= (radial@axis)[:,None]*axis
+    length=np.linalg.norm(radial,axis=1)
+    if np.any(length<=1.e-12):return None
+    normals=np.cos(alpha)*radial/length[:,None]-np.sin(alpha)*axis
+    orientation=np.einsum("ij,ij->i",mesh.face_normals[indices],normals)
+    weights=mesh.face_areas[indices];sign=np.sign(orientation@weights)
+    if sign==0:return None
+    good=sign*orientation>.15
+    if np.all(good) or not np.any(good) or weights[~good].sum()>.01*weights.sum():return None
+    recovered=[]
+    for part in _connected_indices(mesh,indices[good]):
+        result=_native_source_cone_tip(mesh,part,fit,tol)
+        if result is not None:recovered+=result
+    return recovered or None
+
+
+def _dominant_source_normal_parts(mesh, ix):
+    """Connected charts on original triangles grouped by measured facing.
+
+    A position median can split long, narrow paired facets into dozens
+    of disconnected slivers. Dominant signed normal directions form
+    height-projectable candidates without changing any source triangle.
+    Each child remains connected on the real adjacency graph.
+    """
+    normals=mesh.face_normals[ix]
+    axis=np.argmax(np.abs(normals),axis=1)
+    labels=2*axis+(normals[np.arange(len(ix)),axis]>0)
+    groups=[];directions=[]
+    for lab in np.unique(labels):
+        found=_connected_indices(mesh,ix[labels==lab])
+        groups.extend(found)
+        direction=np.eye(3)[int(lab)//2]*(1. if int(lab)%2 else -1.)
+        directions.extend([direction]*len(found))
+    if not 2<=len(groups)<=128 or max(map(len,groups))>=len(ix):return None
+    if len(groups)>20:
+        # Near a dominant-axis tie, a few skinny source triangles may
+        # produce disconnected singleton bins. Attach only to an already
+        # adjacent *compatible* height direction; this is a partition of
+        # measured triangles, never a geometric bridge or a new vertex.
+        owner=np.full(len(mesh.faces),-1,np.int64)
+        for i,g in enumerate(groups):owner[g]=i
+        adj=mesh.face_adjacency
+        for i in sorted(range(len(groups)),key=lambda k:len(groups[k])):
+            g=groups[i]
+            if not 0<len(g)<12:continue
+            pair=owner[adj];edges=pair[(pair[:,0]==i)^(pair[:,1]==i)]
+            if not len(edges):continue
+            nb=np.where(edges[:,0]==i,edges[:,1],edges[:,0])
+            candidates=[]
+            for j in np.unique(nb):
+                if j<0 or len(groups[j])<12:continue
+                dot=float(np.min(mesh.face_normals[g]@directions[j]))
+                if dot>.15:candidates.append((int(np.count_nonzero(nb==j)),dot,len(groups[j]),int(j)))
+            if not candidates:continue
+            j=max(candidates)[-1]
+            groups[j]=np.concatenate((groups[j],g));owner[g]=j
+            groups[i]=np.empty(0,np.int64)
+        groups=[g for g in groups if len(g)]
+    if not 2<=len(groups)<=40 or max(map(len,groups))>=len(ix):return None
+    # Refuse partitions dominated by tiny disconnected pieces. They are
+    # unsuitable as smooth measured surfaces rather than source facets.
+    if sum(len(g) for g in groups if len(g)<12)>.05*len(ix):return None
+    return groups
+
+
 def _local_measured_source_charts(mesh,indices,tol,budget):
     """Try native measured height charts on difficult small source regions.
 
@@ -444,21 +527,49 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     from .dense_source_body import _split_normal_connected
     recovered=[];remaining=[];proofs=[]
     def visit(ix,depth):
-        if len(ix)<12 or depth>4 or budget[0]<=0:
+        if len(ix)<12 or depth>6 or budget[0]<=0:
             remaining.extend(map(int,ix));return
         budget[0]-=1
-        for axis in (None,int(np.argmax(np.abs(mesh.face_normals[ix].mean(0))))):
+        # Prefer a connected facing split for a whole large folded chart
+        # whose average oriented normal cannot support a height function.
+        if len(ix)>1500:
+            parts=_dominant_source_normal_parts(mesh,ix)
+            if parts is not None:
+                for child in parts:visit(child,depth+1)
+                return
+            if len(ix)>4000:
+                # Bounded large source patches are only admitted after a
+                # real connected facing partition, not a giant extrapolation.
+                remaining.extend(map(int,ix));return
+        normals=mesh.face_normals[ix];weights=mesh.face_areas[ix]
+        mean=(normals*weights[:,None]).sum(0)
+        explicit=int(np.argmax(np.abs(normals.mean(0))))
+        axes=(None,explicit)
+        if np.linalg.norm(mean)>1.e-12:
+            mean/=np.linalg.norm(mean)
+            default=int(np.argmax(np.abs(mean)))
+            direction=np.eye(3)[default]*np.sign(mean[default])
+            # The measured heightfield routine switches its default frame
+            # to this same world direction in this case. Its explicit
+            # retry is numerically the identical fit, including boundary
+            # constraints. Skip only with safe margins from both branch
+            # thresholds; other orientations retain the existing retry.
+            if explicit==default and np.min(normals@mean)<.9499 and np.min(normals@direction)>.1501:
+                axes=(None,)
+        for axis in axes:
             pp=[]
             result=_fit_source_heightfield_patch(mesh.faces[ix],mesh.vertices,tol,
                        grid_n=40,with_source_trim=True,multi_trim=True,dense=True,
                        axis_index=axis,proof_records=pp,force_measured_small=True)
             if result is not None and result[1] is not None and pp:
                 recovered.append((ix,result[1]));proofs.append(pp[0]);return
-        if depth>=4 or len(ix)<24:
+        if depth>=6 or len(ix)<24:
             remaining.extend(map(int,ix));return
         parts=_split_normal_connected(mesh,ix)
         if not 2<=len(parts)<=10:
-            remaining.extend(map(int,ix));return
+            parts=_dominant_source_normal_parts(mesh,ix)
+            if parts is None:
+                remaining.extend(map(int,ix));return
         for child in parts:visit(child,depth+1)
     visit(indices,0)
     return recovered,remaining,proofs
@@ -480,7 +591,7 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     # curved details. Budget per supported chart population rather than
     # aborting after the first 80 attempts, while retaining an upper
     # bound and the same geometry proof for every accepted chart.
-    height_budget=[min(200,max(80,2*len(regions))) if len(t)>25000 else 80]
+    height_budget=[min(260,max(80,2*len(regions)+sum(len(r.face_indices)//400 for r in regions if fits[r.region_id].ptype==PrimitiveType.FREEFORM))) if len(t)>10000 or any(len(r.face_indices)>1500 and fits[r.region_id].ptype==PrimitiveType.FREEFORM for r in regions) else 80]
     if not getattr(mesh,"is_watertight",False) or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):
         return None
     if not 500<=len(t)<=(50000 if allow_reference_residual else 25000) or not 2<=len(regions)<=200:return None
@@ -507,14 +618,16 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                             else:partial+=sr
                         if partial:
                             tip_native=_native_source_cone_tip(mesh,tip,f.params,tol)
+                            if tip_native is None:tip_native=_native_source_cone_tip_partial(mesh,tip,f.params,tol)
                             if tip_native is not None:
                                 partial+=tip_native
-                                tipset=set(map(int,tip));remaining=[x for x in remaining if x not in tipset]
+                                tipset={int(i) for subset,_ in tip_native for i in subset}
+                                remaining=[x for x in remaining if x not in tipset]
                                 if debug:print("NATIVE_MEASURED_CONE_APEX",r.region_id,len(tip),len(tip_native),flush=True)
                             residual.extend(remaining);ans=partial
                             if debug:print("CONE_APEX_REFERENCE",r.region_id,len(remaining),sum(len(j) for j,_ in partial),flush=True)
             else:ans=None
-            if ans is None and allow_reference_residual and 12<=len(ix)<=1500:
+            if ans is None and allow_reference_residual and 12<=len(ix)<=10000:
                 native,left,proofs=_local_measured_source_charts(mesh,ix,tol,height_budget)
                 if native:
                     ans=native;residual.extend(left)

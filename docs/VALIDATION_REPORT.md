@@ -1256,3 +1256,47 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 ![Actual source mesh and independently reloaded STEP: festo_body09](validation/images/phase13_festo_body09.jpg)
 
 ![Actual source mesh and independently reloaded STEP: festo_body05](validation/images/phase13_festo_body05.jpg)
+
+
+
+## Phase 14: source serialization precision and connected measured chart partitions / 第十四阶段
+
+[逐案例源及实际 STEP SHA256、实体/曲面明细、回读误差、回归记录](validation/phase_0115_results.json)
+
+二进制 STL 的 float32 坐标精度随原坐标量级而变；本阶段仅对可确认的源编码测量坐标 ULP（上限 0.00005 mm、且不超过原验收误差的 0.1%），已有对向共线源边链唯一匹配才精确细分。**不增加顶点、不填洞、不扩大原 0.05 mm 验收门槛**，实际测得变动量计入最终双向误差门槛。复杂自由曲面候选使用真实连接的主法向分区，微小源片只允许并入相邻且朝向相容的图样；每片仍需连续源支持曲面证明，不能因为闭合就宣称 A/B。重复的完全相同坐标系拟合尝试被消除，而真正不同方向的候选仍保留。
+
+| Source | 原三角数 | CAD faces | 实体 | 自由边 / 无效面 | 精确余片数 | 余片面积比例 | 最大采样 mm | Grade | 秒 | 实测构建 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|
+| FESTO 01 | 19,566 | 199 | 1 | 0 / 0 | 1 | 0.000000082% | 0.009487 | C | 152.28 | 当前 |
+| FESTO 02 | 4,838 | 617 | 1 | 0 / 0 | 575 | 23.652307347% | 0.015369 | C | 135.77 | 当前 |
+| FESTO 04 | 10,786 | 1,465 | 1 | 0 / 0 | 1487 | 32.434504020% | 0.018634 | C | 222.72 | 当前 |
+| FESTO 06 | 11,720 | 1,281 | 1 | 0 / 0 | 1163 | 22.205942881% | 0.028688 | C | 238.48 | 当前 |
+| FESTO 07 | 10,246 | 1,626 | 1 | 0 / 0 | 1589 | 25.231308781% | 0.020215 | C | 138.69 | 当前 |
+| FESTO 09 | 17,354 | 229 | 1 | 0 / 0 | 0 | 0.000000000% | 0.009440 | B | 79.59 | 当前 |
+| FESTO 05 | 31,110 | 307 | 1 | 0 / 0 | 0 | 0.000000000% | 0.009356 | B | 150.22 | 当前 |
+
+阀体 01 的原始 19,566 三角面有 102 条源自由边：26 条唯一对向源边链、50 个精确子三角，规范化后 19,616 三角面、源自由边 0，最大实际坐标变动约 0.00001012 mm。重建后 199 CAD 面、198 个真原生图样（51 个 B 样条），余下一处源网格自身折返微三角；即使其面积可忽略也如实保留并标记 C，未将其倒转或删除伪造 B。阀体 02、04、06、07 的旧候选为 2327、6439、7547、6460 面，其中后三个没有实体。上表区分正式当前构建和上一候选实测，不把 C 算作逆向成功。
+
+全量 357 passed、1 skipped，66 模块；真实控制 9 个 A/B 均保持等级，GP8 仍为 C。并发负载下一项计时失败，独立原样复测通过，无修改阈值。最大误差是独立回读双向采样结果，不是连续 Hausdorff 距离；拟合还包括分片连续误差证明。
+
+**附加历史机器人样本复测（上一个已提交构建 106，非 115）：** 已完成 23/24 个真实 ROS-Industrial 原始公开 STL，A/B/C/F = 2/0/21/0；回读闭合实体及失败指标见 JSON。不以尚未运行的样本或 C 参考冒充成功。该复测期间并发负载不同，耗时不能直接作严格性能对比。
+
+历史 C 参考的拓扑质量仍有波动：GP200R 腕部在本轮重新实测中由旧闭合 C 参考退化为开口 C（2,289 自由边），其他开口参考的自由边也有波动。A/B 达标案例不回退，但这类 C 拓扑退化仍须修复，不能因为总体仍标 C 就当作通过。
+
+**大型真实 STL 拓扑预检（非转换成功）：** ABB IRB6640 link 1/2/3 分别有 45,002/35,797/46,175 个源三角和 57/4/12 个真实边连通子块，其中闭合子块 23/3/11；三者最大的子块仍为开口（16,437/29,943/21,435 个三角）。这些原始 ROS STL 不是完整闭合源体，不能在没有实测依据时自动补面、假称装配层级或制造闭合实体。后续应保持开口子块的真实参考以及已有独立正向实体，并分别验证几何，整体仍 C 或 F。
+
+来源：同一 [公开 FESTO CAD 源](https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)，CC BY 3.0；原始 CAD 用于生成对应 STL，并未参与逆向拟合。原始 STL/FBX 和生成 STEP 不随报告发布。
+
+![Actual source mesh and independently reloaded STEP: festo_body01](validation/images/phase14_festo_body01.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body02](validation/images/phase14_festo_body02.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body04](validation/images/phase14_festo_body04.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body06](validation/images/phase14_festo_body06.jpg)
+
+![Actual source mesh and independently reloaded STEP: festo_body07](validation/images/phase14_festo_body07.jpg)
+
+[上一阶段实际同样例对比图：festo_body09](validation/images/phase13_festo_body09.jpg)。本次独立重新读回数值见 JSON。
+
+[上一阶段实际同样例对比图：festo_body05](validation/images/phase13_festo_body05.jpg)。本次独立重新读回数值见 JSON。

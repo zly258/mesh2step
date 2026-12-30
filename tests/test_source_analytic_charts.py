@@ -120,3 +120,40 @@ def test_unique_source_cone_apex_rebuilds_native_without_residual(tmp_path):
     assert ev['faceted_source_triangles']==0
     assert a['quality_grade'] in ('A','B') and a['invalid_faces']==0
     assert a['degenerate_edges']>0
+
+
+def test_folded_source_apex_sliver_is_not_silently_promoted():
+    """A measured backwards fan segment must remain a C source residual."""
+    import numpy as np,trimesh
+    from types import SimpleNamespace
+    from mesh2step.reconstructors.source_analytic_charts import _native_source_cone_tip,_native_source_cone_tip_partial
+    theta=np.arange(64)*2*np.pi/64
+    theta=np.insert(theta,17,theta[16]-1.e-4)
+    verts=np.vstack([[0.,0.,0.],np.c_[2*np.cos(theta),2*np.sin(theta),np.full(len(theta),2.)]])
+    tris=np.array([[0,1+i,1+(i+1)%len(theta)] for i in range(len(theta))])
+    mesh=trimesh.Trimesh(vertices=verts,faces=tris,process=False)
+    m=SimpleNamespace(vertices=verts,faces=tris,face_normals=mesh.face_normals,
+                      face_areas=mesh.area_faces,face_adjacency=mesh.face_adjacency)
+    fit={"axis":[0,0,1.],"origin":[0,0,1.],"ref_radius":1.,"half_angle":np.pi/4}
+    ix=np.arange(len(tris))
+    assert _native_source_cone_tip(m,ix,fit,.035) is None
+    recovered=_native_source_cone_tip_partial(m,ix,fit,.035)
+    assert recovered is not None
+    covered=np.concatenate([sub for sub,_ in recovered])
+    assert len(set(covered))==len(covered)
+    assert np.array_equal(np.setdiff1d(ix,covered),np.array([16]))
+
+
+def test_dominant_facing_partition_preserves_connected_measured_triangles(tmp_path):
+    import numpy as np,trimesh
+    from mesh2step.io.mesh_loader import load_and_preprocess
+    from mesh2step.core.types import PipelineConfig
+    from mesh2step.reconstructors.source_analytic_charts import _dominant_source_normal_parts,_connected_indices
+    mesh=trimesh.creation.box(extents=[10.,20.,30.]).subdivide().subdivide()
+    p=tmp_path/'connected_box.stl';mesh.export(p)
+    m=load_and_preprocess(p,PipelineConfig(input_unit='mm'))
+    ix=np.arange(len(m.faces))
+    groups=_dominant_source_normal_parts(m,ix)
+    assert groups is not None and len(groups)==6
+    assert np.array_equal(np.sort(np.concatenate(groups)),ix)
+    assert all(len(_connected_indices(m,g))==1 for g in groups)

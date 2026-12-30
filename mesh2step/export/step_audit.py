@@ -782,7 +782,26 @@ def audit_delivery(path, mesh=None, tolerance_mm=0.05) -> dict[str, Any]:
         errs = result["deviation"]
         source_conformance=preprocessing.get("source_topology_conformance") or {}
         conformance_allowance=float(source_conformance.get("bounded_geometry_change_mm",0.))
-        if not np.isfinite(conformance_allowance) or conformance_allowance<0 or conformance_allowance>min(1e-5,tolerance_mm*.001):
+        limit=min(1.e-5,tolerance_mm*.001)
+        if source_conformance:
+            # For binary-STL float32 coordinates the original indexed
+            # triangle positions carry a measured serialization ULP.
+            # Each claimed departure still has to be bounded both by
+            # that proof and the absolute tiny fraction of the original
+            # requested tolerance. Charge the observed bound to the
+            # same strict final delivery error, not a wider QA threshold.
+            ulp=float(source_conformance.get("serialized_coordinate_ulp_mm",0.))
+            chain_limit=float(source_conformance.get("chain_departure_limit_mm",limit))
+            if not np.isfinite(ulp) or ulp<0 or not np.isfinite(chain_limit) or chain_limit<0:
+                raise ValueError("unbounded source topology conformance")
+            if ulp>0:
+                if (source_conformance.get("method")!="source_opposite_collinear_boundary_chain_subdivision"
+                    or source_conformance.get("new_vertices")!=0 or source_conformance.get("filled_holes")!=0
+                    or source_conformance.get("result_boundary_edges")!=0 or not source_conformance.get("source_winding_preserved")):
+                    raise ValueError("invalid source serialization proof")
+                limit=max(limit,min(ulp,tolerance_mm*.001,5.e-5))
+            limit=min(limit,chain_limit)
+        if not np.isfinite(conformance_allowance) or conformance_allowance<0 or conformance_allowance>limit:
             raise ValueError("unbounded source topology conformance")
         if source_conformance:
             errs["source_topology_conformance_allowance_mm"]=conformance_allowance

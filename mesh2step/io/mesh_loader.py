@@ -40,7 +40,7 @@ _BINARY_STL_DTYPE = np.dtype(
 _ASCII_VERTEX_RE = re.compile(rb"\bvertex\s+(\S+)\s+(\S+)\s+(\S+)", re.IGNORECASE)
 
 
-def _parse_stl_triangles_fast(path: Path) -> np.ndarray | None:
+def _parse_stl_triangles_fast(path: Path, *, with_encoding=False) -> np.ndarray | tuple[np.ndarray,str] | None:
     """Parse binary or ASCII STL into an (N, 3, 3) float64 triangle array without importing trimesh."""
     data = path.read_bytes()
     n_bytes = len(data)
@@ -59,7 +59,7 @@ def _parse_stl_triangles_fast(path: Path) -> np.ndarray | None:
             arr = np.frombuffer(data, dtype=_BINARY_STL_DTYPE, count=n_tris, offset=84)
             tris = np.asarray(arr["v"], dtype=np.float64)
             if np.all(np.isfinite(tris)):
-                return tris
+                return (tris,"binary_f32") if with_encoding else tris
             return None
 
     # ASCII STL fast path
@@ -69,7 +69,8 @@ def _parse_stl_triangles_fast(path: Path) -> np.ndarray | None:
     flat = np.asarray(matches, dtype=np.float64)
     if flat.ndim != 2 or flat.shape[1] != 3 or not np.all(np.isfinite(flat)):
         return None
-    return flat.reshape(-1, 3, 3)
+    result=flat.reshape(-1,3,3)
+    return (result,"ascii") if with_encoding else result
 
 
 def _weld_vertices_fast(
@@ -427,17 +428,28 @@ def _try_load_stl_fast(path: Path, cfg: PipelineConfig) -> MeshData | None:
     if path.suffix.lower() != ".stl":
         return None
     try:
-        tris = _parse_stl_triangles_fast(path)
-        if tris is None:
+        parsed=_parse_stl_triangles_fast(path,with_encoding=True)
+        if parsed is None:
             return None
+        tris,encoding=parsed
         scale = length_scale_for_unit(path, cfg.input_unit)
+        # Exact source serialization resolution in units of mm (not
+        # coordinate extent alone). No new positions are introduced.
+        ulp_mm=0.
+        if encoding=="binary_f32":
+            # Coordinate-wise largest float32 spacing gives a conservative
+            # norm bound without allocating multiple full triangle arrays.
+            peak=np.maximum(tris.max(axis=(0,1)),-tris.min(axis=(0,1)))
+            steps=np.spacing(peak.astype(np.float32)).astype(np.float64)
+            ulp_mm=float(np.linalg.norm(steps))*abs(float(scale or 1.))
         if scale not in (None, 1.0):
             tris = tris * float(scale)
         md=_build_meshdata_from_triangles_fast(tris, cfg)
         if (md is not None and len(md.faces)<=100000 and not md.is_watertight and not cfg.fill_holes
                 and not cfg.enable_spike_removal and not cfg.enable_denoising):
             from .source_conformance import conform_source_t_junctions
-            fixed=conform_source_t_junctions(md.vertices,md.faces,tolerance_mm=cfg.rms_threshold_mm)
+            fixed=conform_source_t_junctions(md.vertices,md.faces,tolerance_mm=cfg.rms_threshold_mm,
+                serialized_coordinate_ulp_mm=ulp_mm)
             if fixed is not None:
                 f,proof=fixed
                 conformed=_build_meshdata_from_vf_fast(md.vertices,f,cfg,weld=False)

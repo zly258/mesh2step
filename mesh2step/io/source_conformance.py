@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 
-def conform_source_t_junctions(vertices, triangles, *, tolerance_mm=.05, max_boundary_edges=2048):
+def conform_source_t_junctions(vertices, triangles, *, tolerance_mm=.05, max_boundary_edges=2048, serialized_coordinate_ulp_mm=0.0):
     """Subdivide a source triangle edge only along an observed opposite chain.
 
     No new positions, guessed surfaces or filled openings are introduced.
@@ -17,7 +17,15 @@ def conform_source_t_junctions(vertices, triangles, *, tolerance_mm=.05, max_bou
             or np.min(f)<0 or np.max(f)>=len(v) or not np.isfinite(tolerance_mm)
             or tolerance_mm<=0):return None
     extent=float(np.linalg.norm(np.ptp(v,axis=0)))
-    eps=min(1e-5,tolerance_mm*.001,max(1e-9,extent*1e-7))
+    eps=min(1.e-5,tolerance_mm*.001,max(1.e-9,extent*1.e-7))
+    # Binary STL stores IEEE-754 float32 coordinates. A collinear point
+    # and the interpolation of its two endpoints each carry at most
+    # half a quantization step per coordinate, even for a small part
+    # far from the world origin. The caller supplies the measured file
+    # ULP norm only when the encoding and mm scale are known. This is a
+    # bounded serialization uncertainty, not a snapping/filling radius.
+    if np.isfinite(serialized_coordinate_ulp_mm) and serialized_coordinate_ulp_mm>0:
+        eps=max(eps,min(float(serialized_coordinate_ulp_mm),tolerance_mm*.001,5.e-5))
     raw=np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]])
     owners=np.tile(np.arange(len(f)),3)
     und=np.sort(raw,axis=1);order=np.lexsort((und[:,1],und[:,0]));sorted_edges=und[order]
@@ -99,6 +107,8 @@ def conform_source_t_junctions(vertices, triangles, *, tolerance_mm=.05, max_bou
               "result_boundary_edges":0,"matched_boundary_chains":matched_chains,"added_subtriangles":added,
               "max_source_edge_departure_mm":max_departure,"max_source_face_departure_mm":max_face_departure,
               "bounded_geometry_change_mm":max(max_departure,max_face_departure),
+              "chain_departure_limit_mm":eps,
+              "serialized_coordinate_ulp_mm":float(serialized_coordinate_ulp_mm),
               "max_local_area_delta_mm2":max_area_delta,"area_relative_difference":abs(a1-a0)/a0,
               "signed_volume_relative_difference":abs(vol1-vol0)/abs(vol0),
               "new_vertices":0,"filled_holes":0,"source_winding_preserved":True}
