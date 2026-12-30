@@ -33,6 +33,8 @@ Mesh2STEP 重建的是 B-Rep 几何，**不能恢复原始 CAD 的特征历史�
 2. 解压 .7z 包，直接运行 `Mesh2STEP.exe`。
 3. 打开网格文件，执行重建、检查几何并导出 STEP。
 
+> 下方实测报告记录 **main 分支开发与回归结果**；已发布的 Windows 下载包可能尚未包含后续改进，不能直接将开发版测试指标归为发行包的验收结果。
+
 可先下载 [复杂机械模型 STL 与重建 STEP（ZIP）](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) 或 [111 实体管架（ZIP）](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip) 试用，检查实际转换结果。
 
 ## 真实模型测试与转换效果

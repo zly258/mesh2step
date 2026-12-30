@@ -96,3 +96,22 @@ def test_small_source_patch_can_use_continuous_native_surface_proof():
     assert proof and proof[0]['source_triangles']==len(tris)
     assert proof[0]['continuous_height_bound_mm']<=.035
     assert audit_shape(result[0])['invalid_faces']==0
+
+
+def test_symmetric_coarse_measured_strip_chooses_topological_translation():
+    from mesh2step.reconstructors.organic_surface import _try_share_source_chart_edges
+    from mesh2step.geometry.brep_sampling import sampled_patch_matches_source
+    # Symmetric arc has numeric vertex pairs along X as well as Z.
+    # Only the original triangle graph proves the extrusion direction.
+    x=np.linspace(-7,7,12)
+    y=15.-np.sqrt(15.**2-x*x)
+    a=np.c_[x,y,np.zeros(len(x))]
+    v=np.vstack([a,a+[0,0,26.]])
+    n=len(a)
+    t=np.asarray([(i,i+1,i+1+n) for i in range(n-1)]+
+                 [(i,i+1+n,i+n) for i in range(n-1)],dtype=int)
+    spec=measured_ruled_strip_spec(v,t,.035)
+    assert spec is not None and spec[0].NbVPoles()==2
+    q=_try_share_source_chart_edges([spec],np.empty((0,3),dtype=int),v,.035)
+    assert q is not None and q[1]["brep_valid"] and len(q[0])==1
+    assert sampled_patch_matches_source(q[0],v,t,.05,192)

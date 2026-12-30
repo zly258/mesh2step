@@ -32,6 +32,8 @@ Mesh2STEP reconstructs B-Rep geometry; it does **not** recover the original CAD 
 2. Extract the archive and launch `Mesh2STEP.exe`.
 3. Open your mesh, reconstruct it, inspect the result and export STEP.
 
+> The validation report below covers **main-branch development and regression results**. Published Windows packages may not yet include later improvements; these metrics should not be treated as acceptance results for a released package.
+
 Try [complex mechanical STL and reconstructed STEP samples (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/mechanical-samples.zip) or the [111-solid piping rack (ZIP)](https://raw.githubusercontent.com/zly258/mesh2step/main/docs/showcase/complex/piping-rack-sample.zip).
 
 ## Real-model validation and conversion results

@@ -483,54 +483,59 @@ def convert_mesh_to_step(
         import os,tempfile
         from .reconstructors.source_analytic_charts import build_analytic_charts
         initial={k:delivery.get(k) for k in ("quality_grade","num_faces","free_edges","invalid_faces","error")}
-        try:
-            result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
-                        compact=False,return_evidence=True,allow_reference_residual=True)
-            if result is not None:
-                candidate_shape,evidence=result
-                residual=int(evidence.get("faceted_source_triangles",0))
-                native_types=evidence["pre_export"]["surface_types"]
-                native_curves=sum(int(native_types.get(k,0)) for k in ("GeomAbs_Cylinder","GeomAbs_Cone","GeomAbs_Sphere","GeomAbs_Torus","GeomAbs_BSplineSurface"))
-                if native_curves>0:
-                    output_step.parent.mkdir(parents=True,exist_ok=True)
-                    with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
-                        alt=Path(root)/output_step.name
-                        export_step(candidate_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
-                        verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
-                        d=verified.get("deviation",{})
-                        deviation=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
-                        deflection=d.get("brep_tessellation_deflection_mm",float("inf"))
-                        source_allowance=d.get("source_topology_conformance_allowance_mm",0.)
-                        strict=(verified.get("is_solid") and verified.get("brep_valid")
-                                and verified.get("num_solids")==1 and verified.get("free_edges")==0
-                                and verified.get("invalid_faces")==0 and d.get("source_watertight")
-                                and d.get("source_connected_components")==1
-                                and d.get("volume_relative_difference",float("inf")) is not None
-                                and d["volume_relative_difference"]<=.01
-                                and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
-                                and deviation+deflection+source_allowance<=cfg.rms_threshold_mm
-                                and verified.get("num_faces")==evidence["native_faces"]
-                                and evidence["source_triangle_coverage"]==len(mesh.faces))
-                        prior=delivery.get("deviation",{})
-                        prior_error=max(prior.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))+prior.get("brep_tessellation_deflection_mm",float("inf"))+prior.get("source_topology_conformance_allowance_mm",0.)
-                        prior_good=(delivery.get("is_solid") and delivery.get("brep_valid") and prior_error<=cfg.rms_threshold_mm
-                                    and delivery.get("num_faces",float("inf"))<=verified.get("num_faces",0))
-                        if strict and ((residual and not prior_good) or (not residual and verified["quality_grade"] in ("A","B"))):
-                            if residual:
-                                verified["quality_grade"]="C"
-                                verified.setdefault("quality_reasons",[]).append("explicit source-indexed native charts with exact source residual; not reverse success")
-                            os.replace(alt,output_step);delivery=verified
-                            delivery["source_indexed_mixed_reference" if residual else "source_indexed_native_reconstruction"]=evidence
-                            delivery["initial_analytic_readback"]=initial
-                            f=d["mesh_to_step"];r=d["step_to_mesh"]
-                            brep_info.update({"brep_valid":True,"is_solid":True,"volume_mm3":delivery["volume_mm3"],
-                                "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":deviation,
-                                "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
-                                "eval_mode":"source_indexed_mixed_reference_step_readback" if residual else "source_indexed_native_step_readback",
-                                "warnings":[f"FACETED_REFERENCE: source-indexed native charts with {residual} exact residual source triangles; not reverse success."] if residual else []})
-                            mixed_reference_selected=True;export_error=None;reconstruction_error=None
-        except Exception:
-            pass
+        for with_residual_recovery in (True,False):
+            try:
+                result=build_analytic_charts(mesh,regions,fits,tol=cfg.rms_threshold_mm*.7,
+                            compact=False,return_evidence=True,allow_reference_residual=True,recover_residual=with_residual_recovery)
+                if result is not None:
+                    candidate_shape,evidence=result
+                    changed=bool(evidence.get('residual_analytic_proofs'))
+                    residual=int(evidence.get("faceted_source_triangles",0))
+                    native_types=evidence["pre_export"]["surface_types"]
+                    native_curves=sum(int(native_types.get(k,0)) for k in ("GeomAbs_Cylinder","GeomAbs_Cone","GeomAbs_Sphere","GeomAbs_Torus","GeomAbs_BSplineSurface"))
+                    if native_curves>0:
+                        output_step.parent.mkdir(parents=True,exist_ok=True)
+                        with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                            alt=Path(root)/output_step.name
+                            export_step(candidate_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                            verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                            d=verified.get("deviation",{})
+                            deviation=max(d.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))
+                            deflection=d.get("brep_tessellation_deflection_mm",float("inf"))
+                            source_allowance=d.get("source_topology_conformance_allowance_mm",0.)
+                            strict=(verified.get("is_solid") and verified.get("brep_valid")
+                                    and verified.get("num_solids")==1 and verified.get("free_edges")==0
+                                    and verified.get("invalid_faces")==0 and d.get("source_watertight")
+                                    and d.get("source_connected_components")==1
+                                    and d.get("volume_relative_difference",float("inf")) is not None
+                                    and d["volume_relative_difference"]<=.01
+                                    and d.get("bbox_max_difference_mm",float("inf"))<=cfg.rms_threshold_mm
+                                    and deviation+deflection+source_allowance<=cfg.rms_threshold_mm
+                                    and verified.get("num_faces")==evidence["native_faces"]
+                                    and evidence["source_triangle_coverage"]==len(mesh.faces))
+                            prior=delivery.get("deviation",{})
+                            prior_error=max(prior.get(k,{}).get("max_mm",float("inf")) for k in ("mesh_to_step","step_to_mesh"))+prior.get("brep_tessellation_deflection_mm",float("inf"))+prior.get("source_topology_conformance_allowance_mm",0.)
+                            prior_good=(delivery.get("is_solid") and delivery.get("brep_valid") and prior_error<=cfg.rms_threshold_mm
+                                        and delivery.get("num_faces",float("inf"))<=verified.get("num_faces",0))
+                            if strict and ((residual and not prior_good) or (not residual and verified["quality_grade"] in ("A","B"))):
+                                if residual:
+                                    verified["quality_grade"]="C"
+                                    verified.setdefault("quality_reasons",[]).append("explicit source-indexed native charts with exact source residual; not reverse success")
+                                os.replace(alt,output_step);delivery=verified
+                                delivery["source_indexed_mixed_reference" if residual else "source_indexed_native_reconstruction"]=evidence
+                                delivery["initial_analytic_readback"]=initial
+                                f=d["mesh_to_step"];r=d["step_to_mesh"]
+                                brep_info.update({"brep_valid":True,"is_solid":True,"volume_mm3":delivery["volume_mm3"],
+                                    "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":deviation,
+                                    "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
+                                    "eval_mode":"source_indexed_mixed_reference_step_readback" if residual else "source_indexed_native_step_readback",
+                                    "warnings":[f"FACETED_REFERENCE: source-indexed native charts with {residual} exact residual source triangles; not reverse success."] if residual else []})
+                                mixed_reference_selected=True;export_error=None;reconstruction_error=None
+                                break
+                if result is None or not changed:
+                    break
+            except Exception:
+                pass
         stage_done("source_indexed_mixed_reference_candidate")
     from .export.delivery_recovery import recover_source_reference
     freeform_fraction=1.-total_area/max(sum(float(r.area) for r in regions),1e-12)

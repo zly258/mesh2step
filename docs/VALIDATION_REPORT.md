@@ -2,7 +2,7 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**最新阶段 / Latest:** [大型整件复测与真实圆角环带 NURBS（第十八阶段）](#phase-18) · [平面孔洞崩溃修复（第十七阶段）](#phase-17) · [大型 STL 分块（第十六阶段）](#phase-16) · [最新结构化实测记录](validation/phase_0138_results.json)
+**最新阶段 / Latest:** [真实阀体原生曲面恢复（第十九阶段）](#phase-19) · [大型整件复测与局部 NURBS（第十八阶段）](#phase-18) · [大型 STL 分块（第十六阶段）](#phase-16) · [最新结构化实测记录](validation/phase_0150_results.json)
 
 **Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
 
@@ -1439,3 +1439,38 @@ GP180 整件由 13,228 个源三角面产生 10,526 CAD 平面（约减少 20.4%
 ![gp180_base actual source and independently reloaded STEP](validation/images/phase18_gp180_base.jpg)
 
 全量 67 模块、368 项通过、1 项跳过、0 项失败；10 个真实控制样例中 9 A/B 保持通过。中间候选一项 twisted bar 原生紧凑参考回归失败，未推送；修复后原有测试通过。最终候选并发全测中螺旋管耗时专项为 2.59879 s（限值 2.5 s），原几何断言通过，完整模块复测 8/8 通过，未修改阈值。所有失败/中间候选和来源见 JSON，不把参考面片或合成单元测试计入真实逆向成功率。
+
+
+<a id="phase-19"></a>
+
+## Phase 19: source-supported ruled and residual analytic surfaces / 第十九阶段
+
+[实际 STEP 读回、真实来源、完整结构化结果与回归记录](validation/phase_0150_results.json)
+
+继续减少原始阀体中不必要的三角参考面。原始 CAD 来源为 [FreeCAD Library FESTO 阀组](https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/Electro-pneumatic/Manifolds/FESTO/VALVULA%205-2%20VIAS%20PNEUMATICA%20SIMPLES%20SOLENOIDE.STEP)（贡献者 berserkdesign，CC BY 3.0），以真实 CAD 派生的原始网格为输入，原 CAD 仅作为来源/诊断和独立对照，不参与逆向拟合。所有结果实际 STEP 重新读入。
+
+- 对两组实测平移站点，验证原三角面之间的唯一配对拓扑后生成原生直纹 B 样条，使用源弦连续误差证明，不凭对称性猜测轴线。
+- 对折叠源区域，使用相连源三角面法向分片；尝试真实测得的高度场法向，不扩大工程容差。
+- 对此前保留的源参考残片，以观察到的相邻源法向交叉轴、圆柱顶点与法向、连续弦高证明及原拓扑边界识别原生圆柱；只接受由更小相邻平面站位支持的宽实测平面，承认粗多边形仍有歧义。通过原拓扑连续性与同一解析面重新验证邻接残片。候选几何或独立 STEP 读回失败时保留未扩展的基线。
+- 阀体02从已发布的 617 面，经 587、555 面中间实测，当前为 **141 CAD 面**。精确残片从 575 减到 7 个源三角面（占物理源面积 0.06607%）；闭合有效、无自由边、无无效面。仍有参考残片，所以严格维持 **C**，不计逆向成功。
+- 两个先前通过的真实阀体保持 B，均零参考残片。各次耗时不是同机隔离计时对比。
+
+| 真实源 / Source | 源三角面（原始 → 规范化） | 先前 → 当前等级及 CAD 面 | 实体 / 自由边 / 无效面 | 残片数 / 物理面积比例 | 最大双向采样误差 mm | 本次 elapsed s |
+|---|---:|---:|---:|---:|---:|---:|
+| festo_body02 | 4,838 → 4,846 | C 617 → C 141 | 1 / 0 / 0 | 7 / 0.06607% | 0.018724658 | 104.54 |
+| festo_body05 | 31,110 → 31,150 | B 307 → B 264 | 1 / 0 / 0 | 0 / 0.00000% | 0.009355785 | 132.63 |
+| festo_body09 | 17,354 → 17,394 | B 229 → B 214 | 1 / 0 / 0 | 0 / 0.00000% | 0.009440314 | 59.93 |
+
+| 真实源 / Source | 平面 Plane | 圆柱 Cylinder | 圆锥 Cone | B 样条曲面 | 偏差+弦高+源允许误差 mm |
+|---|---:|---:|---:|---:|---:|
+| festo_body02 | 73 | 30 | 7 | 31 | 0.028730338 |
+| festo_body05 | 110 | 34 | 60 | 60 | 0.019358455 |
+| festo_body09 | 134 | 22 | 52 | 6 | 0.019441676 |
+
+![festo_body02 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body02.jpg)
+
+![festo_body05 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body05.jpg)
+
+![festo_body09 original source triangle edges and independently reloaded real STEP CAD edges](validation/images/phase19_festo_body09.jpg)
+
+全量回归 68 模块、373 项通过、1 项跳过、0 项失败；10 项真实控制维持 9 项 A/B，GP8 仍 C。独立采样误差加 STEP 细分弦高及源规范化允许误差不超过 0.05 mm（不是全表面 Hausdorff 误差保证）。 首次候选复制漏带原仓库 scripts 测试依赖，修复测试工作区后完整模块通过；这是测试环境收集错误，未改产品或测试阈值。

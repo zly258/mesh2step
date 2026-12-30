@@ -10,7 +10,7 @@ def measured_ruled_strip_spec(vertices,triangles,tolerance_mm):
     interpolation of a gap or invented material is permitted.
     """
     from scipy.spatial import cKDTree
-    from scipy.interpolate import make_interp_spline
+    from scipy.interpolate import make_interp_spline, BSpline
     from .organic_surface import _trace_patch_boundary_loops
     from OCP.Geom import Geom_BSplineSurface
     try:
@@ -33,15 +33,19 @@ def measured_ruled_strip_spec(vertices,triangles,tolerance_mm):
         if np.min(np.abs(pairs[:,0,ax]-pairs[:,1,ax]))<10*tol:continue
         lower=ids[order_indices[np.arange(len(keys)),np.argmin(pairs[:,:,ax],axis=1)]]
         ring={int(i):int(k) for i,k in zip(ids,inv)}
-        break
+        # A symmetric section may pair vertices along a different axis
+        # even though its triangles do not form extrusion strips in that
+        # direction. Validate actual source adjacency before committing
+        # to the first numerically paired axis.
+        ri=np.array([[ring[int(i)] for i in tri] for tri in t])
+        pair_counts={}
+        for tri in ri:
+            pair=tuple(sorted(set(tri)))
+            if len(pair)!=2:break
+            pair_counts[pair]=pair_counts.get(pair,0)+1
+        else:
+            if len(pair_counts)==len(lower)-1 and all(a==2 for a in pair_counts.values()):break
     else:return None
-    ri=np.array([[ring[int(i)] for i in tri] for tri in t])
-    pair_counts={}
-    for tri in ri:
-        p=tuple(sorted(set(tri)))
-        if len(p)!=2:return None
-        pair_counts[p]=pair_counts.get(p,0)+1
-    if len(pair_counts)!=len(lower)-1 or any(a!=2 for a in pair_counts.values()):return None
     neighbors=[[] for _ in lower]
     for a,b in pair_counts:neighbors[a].append(b);neighbors[b].append(a)
     ends=[i for i,a in enumerate(neighbors) if len(a)==1]
@@ -62,7 +66,31 @@ def measured_ruled_strip_spec(vertices,triangles,tolerance_mm):
         sw=s[:-1,None]+lengths[:,None]*alpha
         ref=section[:-1,None,:]+(section[1:]-section[:-1])[:,None,:]*alpha[None,:,None]
         err=np.linalg.norm(sp(sw)-ref,axis=2)
-        if err.max()>tolerance_mm*.45:return None
+        degree=3
+        if err.max()>tolerance_mm*.45:
+            # The measured section may be a deliberately coarse curved
+            # polyline. Fit a true C1 quadratic spline with poles at
+            # Greville samples on original chords, not nominal curve
+            # inference. The knots retain original station boundaries,
+            # and each quadratic error against the measured linear
+            # chord is bounded by its exact Bernstein control hull.
+            degree=2
+            def source(q):
+                q=np.asarray(q)
+                return np.stack([np.interp(q,s,section[:,j]) for j in range(2)],axis=-1)
+            for div in (4,8,16,32,64):
+                k=np.r_[np.concatenate([np.linspace(s[i],s[i+1],div,endpoint=False) for i in range(len(s)-1)]),s[-1]]
+                expanded=np.r_[np.repeat(k[0],degree),k,np.repeat(k[-1],degree)]
+                nctrl=len(expanded)-degree-1
+                if nctrl>2048:return None
+                gr=np.array([expanded[i+1:i+degree+1].mean() for i in range(nctrl)])
+                curve=BSpline(expanded,source(gr),degree)
+                mid=(k[:-1]+k[1:])*.5
+                e0=curve(k[:-1])-source(k[:-1]);e2=curve(k[1:])-source(k[1:]);em=curve(mid)-source(mid)
+                e1=2*em-.5*(e0+e2)
+                bound=float(np.max(np.linalg.norm(np.concatenate((e0,e1,e2)),axis=1)))
+                if bound<=tolerance_mm*.45:sp=curve;break
+            else:return None
         mapping={index:float(s[i]) for i,index in enumerate(order)}
         uv=np.array([[mapping[ring[int(i)]],v[i,ax]-lo] for i in loop])
         area=.5*np.sum(uv[:,0]*np.roll(uv[:,1],-1)-uv[:,1]*np.roll(uv[:,0],-1))
@@ -82,6 +110,6 @@ def measured_ruled_strip_spec(vertices,triangles,tolerance_mm):
         poles=Array2(1,len(cp),1,2)
         for i,p in enumerate(cp,1):
             xyz=np.zeros(3);xyz[dims]=p;xyz[ax]=lo;poles.SetValue(i,1,gp_Pnt(*xyz));xyz[ax]=hi;poles.SetValue(i,2,gp_Pnt(*xyz))
-        surf=Geom_BSplineSurface(poles,u,vc,um,vm,3,1,False,False)
+        surf=Geom_BSplineSurface(poles,u,vc,um,vm,degree,1,False,False)
         return surf,loop,uv
     return make(order) or make(order[::-1])

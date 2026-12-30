@@ -1,0 +1,191 @@
+"""Recover measurable analytic surfaces from previously unclassified source facets.
+
+No new source topology is invented. Every accepted component uses original
+edge adjacency, observed cylindrical angular stations, and continuous
+source-chord verification before the existing shared-edge builder runs.
+"""
+from __future__ import annotations
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+
+def _groups(indices, edges, total):
+    if not len(indices):
+        return []
+    inv=np.full(total,-1,np.int64);inv[indices]=np.arange(len(indices))
+    pairs=inv[edges];pairs=pairs[(pairs>=0).all(1)]
+    graph=coo_matrix((np.ones(len(pairs)),(pairs[:,0],pairs[:,1])),shape=(len(indices),len(indices)))
+    n,labels=connected_components(graph,directed=False)
+    return [indices[labels==i] for i in range(n)]
+
+
+def recover_residual_primitives(mesh, residual, tol, debug=False):
+    from .source_analytic_charts import _cylinder_partition, _plane_spec
+    from ..geometry.fitting import _fit_cylinder
+    residual=np.asarray(residual,np.int64)
+    if len(residual)<6 or len(residual)>6500:
+        return [],residual,[]
+    n=len(mesh.faces);normals=np.asarray(mesh.face_normals);areas=np.asarray(mesh.face_areas)
+    v=mesh.vertices;tri=mesh.faces;edges=np.asarray(mesh.face_adjacency)
+    # Crosses of original adjacent, differently directed source facets
+    # support an axis hypothesis. A flat or isolated plane cannot vote.
+    active=np.zeros(n,bool);active[residual]=True
+    ee=edges[active[edges].all(1)]
+    normals1,normals2=normals[ee[:,0]],normals[ee[:,1]]
+    cross=np.cross(normals1,normals2);length=np.linalg.norm(cross,axis=1)
+    ndot=np.einsum('ij,ij->i',normals1,normals2)
+    valid=(length>np.sin(np.deg2rad(1.5)))&(ndot>np.cos(np.deg2rad(24)))
+    dirs=cross[valid]/length[valid,None]
+    # Deterministic unoriented-axis clusters, supported by real neighbors.
+    hypotheses=[]
+    for axis in dirs:
+        i=int(np.argmax(np.abs(axis)))
+        axis=axis*np.sign(axis[i])
+        for item in hypotheses:
+            if abs(float(axis@item[0]))>.99985:
+                item[1]+=1
+                break
+        else:
+            hypotheses.append([axis,1])
+    hypotheses.sort(key=lambda x:x[1],reverse=True)
+    diag=float(np.linalg.norm(np.ptp(v,axis=0)));proposals=[];tested=0
+    for axis,votes in hypotheses[:32]:
+        if votes<2:continue
+        allowed=residual[np.abs(normals[residual]@axis)<.025]
+        # Keep smooth original connectivity only, never bridge gaps.
+        smooth=ee[ndot>np.cos(np.deg2rad(24))]
+        for ix in _groups(allowed,smooth,n):
+            if len(ix)<6 or tested>=180:continue
+            tested+=1
+            ids=np.unique(tri[ix]);points=v[ids]
+            nn=normals[ix]
+            # Require multiple observed angular stations, not a single
+            # pair of flat facets labelled as a cylinder.
+            rep=[]
+            for no in nn:
+                if not any(float(no@r)>.99995 for r in rep):rep.append(no)
+            if len(rep)<4:continue
+            fit=_fit_cylinder(points,v[tri[ix]].mean(1),nn,areas[ix],diag)
+            if fit is None or fit.max_error>tol*.25:continue
+            pp=fit.params;ax=np.asarray(pp['axis'])
+            if abs(float(ax@axis))<.998 or np.max(np.abs(nn@ax))>.035:continue
+            rel=v[tri[ix]].mean(1)-pp['origin'];rad=rel-(rel@ax)[:,None]*ax
+            radial_norm=np.linalg.norm(rad,axis=1)
+            if np.min(radial_norm)<1e-9:continue
+            dot=np.einsum('ij,ij->i',rad/radial_norm[:,None],nn)
+            if not (np.min(dot)>.95 or np.max(dot)<-.95):continue
+            # Local exact angular stations and global continuous chord
+            # bound are both required. Coarse polygon stock is rejected.
+            specs=_cylinder_partition(mesh,ix,pp,tol)
+            if specs is None or len(specs)>=len(ix)*.5:continue
+            proposals.append((float(areas[ix].sum()),ix,specs,{"kind":"cylinder","source_triangles":int(len(ix)),"source_area_mm2":float(areas[ix].sum()),"radius_mm":float(pp['radius']),"observed_normal_stations":len(rep),"max_vertex_residual_mm":float(fit.max_error)}))
+    result=[];proof=[];claimed=np.zeros(n,bool)
+    # Prefer a measured cylinder covering actual source area. Discard
+    # overlap rather than refit a disconnected subset after greedy choice.
+    for _,ix,specs,p in sorted(proposals,key=lambda x:-x[0]):
+        if claimed[ix].any():continue
+        claimed[ix]=True;result+=specs;proof.append(p)
+    remaining=residual[~claimed[residual]]
+    # Broad exact source planes can be only two triangles. Group actual
+    # coplanar source faces across region boundaries, then distinguish
+    # broad stock faces from narrow angular cylinder chord strips using
+    # the neighboring observed flat stations. A polygonal ring has no
+    # substantially broader planar station bracketed by smaller groups.
+    planar_edges=edges[np.einsum('ij,ij->i',normals[edges[:,0]],normals[edges[:,1]])>1.-1e-8]
+    all_groups=_groups(np.arange(n),planar_edges,n)
+    owner=np.zeros(n,np.int64)
+    group_area=np.zeros(len(all_groups))
+    for j,g in enumerate(all_groups):
+        owner[g]=j;group_area[j]=areas[g].sum()
+    remaining_mask=np.zeros(n,bool);remaining_mask[remaining]=True
+    for j,g in enumerate(all_groups):
+        ix=g[remaining_mask[g]]
+        if len(ix)<2:continue
+        for ix in _groups(ix,planar_edges,n):
+            if len(ix)<2:continue
+            points=v[np.unique(tri[ix])]
+            _,sv,_=np.linalg.svd(points-points.mean(0),full_matrices=False)
+            if len(sv)<3 or sv[0]<1e-9 or sv[1]/sv[0]<.16:continue
+            if sv[1]<tol*8 or sv[2]>min(1e-4,tol*.01)*np.sqrt(len(points)):continue
+            # Evidence at the measured boundary: at least two separate
+            # neighboring coplanar groups are much narrower/smaller.
+            a,b=edges.T
+            border=edges[(owner[a]==j)^(owner[b]==j)]
+            neighbors=np.unique(np.where(owner[border[:,0]]==j,owner[border[:,1]],owner[border[:,0]]))
+            small=[]
+            for k in neighbors:
+                dot=float(normals[g[0]]@normals[all_groups[k][0]])
+                if np.cos(np.deg2rad(35))<dot<.99999 and group_area[k]<group_area[j]*.22:small.append(k)
+            if len(small)<2:continue
+            spec=_plane_spec(v,tri[ix],min(tol*.01,1e-4))
+            if spec is None:continue
+            claimed[ix]=True;result.append((ix,spec));proof.append({"kind":"plane","source_triangles":int(len(ix)),"source_area_mm2":float(areas[ix].sum()),"smaller_adjacent_planar_stations":len(small)})
+    if debug:print('RECOVERED_RESIDUAL_PRIMITIVES',len(residual),int(claimed.sum()),len(result),len(proof),flush=True)
+    return result,residual[~claimed[residual]],proof
+
+
+def extend_source_charts(mesh,specs,residual,tol,debug=False):
+    """Expand proven analytic charts only over real adjacent source facets.
+
+    The original chart and new source triangles are reverified together.
+    Greedy extension never replaces already covered source triangles.
+    """
+    from .source_analytic_charts import _cylinder_spec,_plane_spec
+    from OCP.Geom import Geom_CylindricalSurface,Geom_Plane
+    v=mesh.vertices;t=mesh.faces;n=len(t);normals=mesh.face_normals
+    edges=np.asarray(mesh.face_adjacency);adj=[[] for _ in range(n)]
+    for a,b in edges:
+        adj[a].append(b);adj[b].append(a)
+    left=np.zeros(n,bool);left[residual]=True
+    out=[];proof=[]
+    for ix,spec in specs:
+        surface=spec[0]
+        if not isinstance(surface,(Geom_CylindricalSurface,Geom_Plane)) or not len(ix):
+            out.append((ix,spec));continue
+        ids=set(map(int,ix));frontier=set(j for i in ids for j in adj[i] if left[j])
+        # Restrict cylinder candidate vertices to independently measured
+        # analytic support, and source orientation to a real radial normal.
+        if isinstance(surface,Geom_CylindricalSurface):
+            ax=np.asarray(surface.Axis().Direction().Coord());origin=np.asarray(surface.Location().Coord());radius=surface.Radius()
+            f={'origin':origin,'axis':ax,'radius':radius}
+            def eligible(i):
+                rel=v[t[i]]-origin;rad=rel-(rel@ax)[:,None]*ax
+                if np.max(np.abs(np.linalg.norm(rad,axis=1)-radius))>tol*.7:return False
+                if abs(float(normals[i]@ax))>.25:return False
+                c=rad.mean(0);cn=np.linalg.norm(c)
+                return cn>1e-9 and abs(float(normals[i]@c/cn))>.8
+            def build(indices):return _cylinder_spec(v,t[indices],f,tol)
+            kind='cylinder_extension'
+        else:
+            normal=np.asarray(surface.Axis().Direction().Coord());origin=np.asarray(surface.Location().Coord())
+            def eligible(i):
+                return abs(float(normals[i]@normal))>.999999 and np.max(np.abs((v[t[i]]-origin)@normal))<min(tol*.01,1.e-4)
+            def build(indices):return _plane_spec(v,t[indices],min(tol*.01,1.e-4))
+            kind='plane_extension'
+        added=set()
+        for _ in range(8):
+            candidates=sorted(i for i in frontier if left[i] and eligible(i))
+            if not candidates:break
+            # Reprove the whole chart with surviving boundary loops,
+            # source orientation and continuous chord bounds.
+            combined=np.array(sorted(ids|set(candidates)),np.int64)
+            trial=build(combined)
+            accepted=[]
+            if trial is not None:
+                accepted=candidates;spec=trial
+            else:
+                for i in candidates:
+                    combined=np.array(sorted(ids|{i}),np.int64)
+                    trial=build(combined)
+                    if trial is not None:
+                        accepted.append(i);ids.add(i);spec=trial
+            if not accepted:break
+            ids.update(accepted);added.update(accepted);left[accepted]=False
+            frontier=set(j for i in ids for j in adj[i] if left[j])
+        if added:
+            proof.append({'kind':kind,'source_triangles':len(ids),'added_source_triangles':len(added)})
+            out.append((np.asarray(sorted(ids),np.int64),spec))
+        else:out.append((ix,spec))
+    if debug:print('EXTENDED_MEASURED_ANALYTIC',len(proof),sum(p['added_source_triangles'] for p in proof),flush=True)
+    return out,np.flatnonzero(left),proof

@@ -545,6 +545,17 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
         mean=(normals*weights[:,None]).sum(0)
         explicit=int(np.argmax(np.abs(normals.mean(0))))
         axes=(None,explicit)
+        # A folded measured subset cannot be a single height chart in
+        # the weighted or any coordinate frame. Split only connected
+        # facing triangles before trying expensive impossible splines.
+        if 48<=len(ix)<=1500 and np.linalg.norm(mean)>1.e-12:
+            direction=mean/np.linalg.norm(mean)
+            best_world=max(float(np.min(normals@q)) for q in np.vstack((np.eye(3),-np.eye(3))))
+            if min(normals@direction)<=.15 and best_world<=.15:
+                parts=_dominant_source_normal_parts(mesh,ix)
+                if parts is not None:
+                    for child in parts:visit(child,depth+1)
+                    return
         if np.linalg.norm(mean)>1.e-12:
             mean/=np.linalg.norm(mean)
             default=int(np.argmax(np.abs(mean)))
@@ -556,6 +567,11 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
             # thresholds; other orientations retain the existing retry.
             if explicit==default and np.min(normals@mean)<.9499 and np.min(normals@direction)>.1501:
                 axes=(None,)
+            # When the default frame was snapped to a world direction,
+            # the actual measured normal frame is a distinct source-
+            # supported alternative. Try it only on bounded subcharts.
+            if depth and len(ix)<=500 and np.min(normals@mean)>.1501 and np.min(normals@mean)<.9499 and np.min(normals@direction)>.1501 and float(mean@direction)<.9999:
+                axes=axes+(-1,)
         for axis in axes:
             pp=[]
             result=_fit_source_heightfield_patch(mesh.faces[ix],mesh.vertices,tol,
@@ -575,7 +591,7 @@ def _local_measured_source_charts(mesh,indices,tol,budget):
     return recovered,remaining,proofs
 
 
-def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False):
+def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,return_evidence=False,allow_reference_residual=False,recover_residual=True):
     # A residual reference must never be returned as an unlabelled native
     # analytic solid; the caller must retain explicit classification.
     if allow_reference_residual and not return_evidence:return None
@@ -586,7 +602,7 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
     from ..core.occ_compat import as_shell
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
     from OCP.BRepLib import BRepLib
-    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[]
+    v=mesh.vertices;t=mesh.faces;specs=[];residual=[];height_proofs=[];ruled_proofs=[]
     # Complex source-conformed models may have many separate small
     # curved details. Budget per supported chart population rather than
     # aborting after the first 80 attempts, while retaining an upper
@@ -627,6 +643,18 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
                             residual.extend(remaining);ans=partial
                             if debug:print("CONE_APEX_REFERENCE",r.region_id,len(remaining),sum(len(j) for j,_ in partial),flush=True)
             else:ans=None
+            if ans is None and allow_reference_residual and 8<=len(ix)<=5000:
+                # Genuine two-station measured source extrusion; unlike a
+                # generic inferred loft, every original facet is verified
+                # against the original paired station graph.
+                from .source_ruled_profile import measured_ruled_strip_spec
+                try:ruled=measured_ruled_strip_spec(v,t[ix],tol)
+                except Exception:ruled=None
+                if ruled is not None:
+                    ans=[(ix,ruled)]
+                    ruled_proofs.append({"region_id":int(r.region_id),"source_triangles":len(ix),
+                        "u_poles":int(ruled[0].NbUPoles()),"v_poles":int(ruled[0].NbVPoles())})
+                    if debug:print("MEASURED_RULED_SOURCE",r.region_id,len(ix),flush=True)
             if ans is None and allow_reference_residual and 12<=len(ix)<=10000:
                 native,left,proofs=_local_measured_source_charts(mesh,ix,tol,height_budget)
                 if native:
@@ -640,60 +668,85 @@ def build_analytic_charts(mesh,regions,fits,tol=.025,debug=False,compact=False,r
             specs+=ans
     if not specs:return None
     residual=np.asarray(residual,dtype=np.int64)
-    if not np.array_equal(np.sort(np.concatenate([i for i,_ in specs]+[residual])),np.arange(len(t))):return None
-    residual_area=float(mesh.face_areas[residual].sum()/mesh.face_areas.sum())
-    # A highly tessellated small feature can contain many source triangles
-    # while covering very little actual area. Permit a bounded larger C
-    # residual only when at least 95% of physical area remains source-
-    # verified native charts; never change the A/B gates.
-    reference_limit=6500 if residual_area<=.05 else 3500
-    if len(residual) and (len(residual)>min(reference_limit,len(t)*.65) or residual_area>.45 or len(specs)+len(residual)>len(t)*.75):return None
-    # Exact residual faces may themselves be coplanar triangulations.
-    # Grouping these removes artificial diagonals without smoothing the
-    # unsupported source curve or promoting the reference to A/B.
-    residual_specs=[];exact_remaining=[]
-    if len(residual):
-        from scipy.sparse import coo_matrix
-        from scipy.sparse.csgraph import connected_components
-        inverse=np.full(len(t),-1,np.int64);inverse[residual]=np.arange(len(residual))
-        a=inverse[mesh.face_adjacency];good=(a>=0).all(1)&(mesh.face_adjacency_angles<1e-5)
-        e=a[good];g=coo_matrix((np.ones(len(e)),(e[:,0],e[:,1])),shape=(len(residual),len(residual)))
-        n,l=connected_components(g,directed=False)
-        for j in range(n):
-            ix=residual[l==j]
-            if len(ix)>1:
-                sq=_plane_spec(v,t[ix],1e-5)
-                if sq is not None:
-                    residual_specs.append((ix,sq));continue
-            exact_remaining.extend(map(int,ix))
-        exact_remaining=np.asarray(exact_remaining,dtype=np.int64)
-        if debug:print("EXACT_RESIDUAL_MERGE",len(residual),len(residual_specs),len(exact_remaining),flush=True)
-    else:exact_remaining=residual
-    all_specs=specs+residual_specs
-    counters=None
-    if compact and not len(residual) and all(len(spec)==3 for _,spec in all_specs):
-        from .source_compact_edges import build_compact_analytic_shared_faces
-        q=build_compact_analytic_shared_faces([s for _,s in specs],v,tol,debug)
-        if q is None:return None
-        faces,info,counters=q
-    else:
-        q=_try_share_source_chart_edges([s for _,s in all_specs],t[exact_remaining],v,tol)
-        if q is None:return None
-        faces,info=q
-    if debug:print("SHARED",info,flush=True)
-    if not info["brep_valid"] or info["free_edges"] or info["nonmanifold_edges"]:return None
-    shells=_pack_connected_reference_patches(faces)
-    if len(shells)!=1:return None
-    solid=BRepBuilderAPI_MakeSolid(as_shell(shells[0])).Solid();BRepLib.OrientClosedSolid_s(solid)
-    qa=audit_shape(solid)
-    if debug:print("SOLID",qa,flush=True)
-    if not qa["is_solid"] or qa["num_solids"]!=1 or qa["free_edges"] or qa["invalid_faces"] or qa["num_faces"]!=len(all_specs)+len(exact_remaining):return None
-    if np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[v.min(0),v.max(0)]))>tol:return None
-    if abs(qa["volume_mm3"]-source["volume_mm3"])/source["volume_mm3"]>.01:return None
-    evidence={"source_triangle_coverage":len(t),"native_faces":qa["num_faces"],"native_edges":qa["num_edges"],
-              "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs,
-              "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,
-              "edge_compaction":counters,"pre_export":qa,
-              "faceted_source_triangles":len(residual),"faceted_source_faces":len(residual_specs)+len(exact_remaining),"faceted_source_area_ratio":residual_area,
-              "reference_grade":"C" if len(residual) else None}
-    return (solid,evidence) if return_evidence else solid
+    baseline_specs=list(specs)
+    baseline_residual=residual.copy()
+    residual_proofs=[]
+    if allow_reference_residual and recover_residual and len(residual):
+        from .source_residual_primitives import recover_residual_primitives,extend_source_charts
+        try:
+            # Remove broad measured planar stations before re-evaluating
+            # the neighboring cylindrical strips that they interrupted.
+            # A bounded second pass cannot invent new source coverage.
+            for _ in range(2):
+                more,left,proof=recover_residual_primitives(mesh,residual,tol,debug)
+                if not more:break
+                specs+=more;residual=left;residual_proofs+=proof
+                if not len(residual):break
+            if len(residual):
+                specs,residual,extension=extend_source_charts(mesh,specs,residual,tol,debug)
+                residual_proofs+=extension
+        except Exception:
+            specs=baseline_specs;residual=baseline_residual;residual_proofs=[]
+    def finish(specs,residual,residual_proofs):
+        if not np.array_equal(np.sort(np.concatenate([i for i,_ in specs]+[residual])),np.arange(len(t))):return None
+        residual_area=float(mesh.face_areas[residual].sum()/mesh.face_areas.sum())
+        # A highly tessellated small feature can contain many source triangles
+        # while covering very little actual area. Permit a bounded larger C
+        # residual only when at least 95% of physical area remains source-
+        # verified native charts; never change the A/B gates.
+        reference_limit=6500 if residual_area<=.05 else 3500
+        if len(residual) and (len(residual)>min(reference_limit,len(t)*.65) or residual_area>.45 or len(specs)+len(residual)>len(t)*.75):return None
+        # Exact residual faces may themselves be coplanar triangulations.
+        # Grouping these removes artificial diagonals without smoothing the
+        # unsupported source curve or promoting the reference to A/B.
+        residual_specs=[];exact_remaining=[]
+        if len(residual):
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            inverse=np.full(len(t),-1,np.int64);inverse[residual]=np.arange(len(residual))
+            a=inverse[mesh.face_adjacency];good=(a>=0).all(1)&(mesh.face_adjacency_angles<1e-5)
+            e=a[good];g=coo_matrix((np.ones(len(e)),(e[:,0],e[:,1])),shape=(len(residual),len(residual)))
+            n,l=connected_components(g,directed=False)
+            for j in range(n):
+                ix=residual[l==j]
+                if len(ix)>1:
+                    sq=_plane_spec(v,t[ix],1e-5)
+                    if sq is not None:
+                        residual_specs.append((ix,sq));continue
+                exact_remaining.extend(map(int,ix))
+            exact_remaining=np.asarray(exact_remaining,dtype=np.int64)
+            if debug:print("EXACT_RESIDUAL_MERGE",len(residual),len(residual_specs),len(exact_remaining),flush=True)
+        else:exact_remaining=residual
+        all_specs=specs+residual_specs
+        counters=None
+        if compact and not len(residual) and all(len(spec)==3 for _,spec in all_specs):
+            from .source_compact_edges import build_compact_analytic_shared_faces
+            q=build_compact_analytic_shared_faces([s for _,s in specs],v,tol,debug)
+            if q is None:return None
+            faces,info,counters=q
+        else:
+            q=_try_share_source_chart_edges([s for _,s in all_specs],t[exact_remaining],v,tol)
+            if q is None:return None
+            faces,info=q
+        if debug:print("SHARED",info,flush=True)
+        if not info["brep_valid"] or info["free_edges"] or info["nonmanifold_edges"]:return None
+        shells=_pack_connected_reference_patches(faces)
+        if len(shells)!=1:return None
+        solid=BRepBuilderAPI_MakeSolid(as_shell(shells[0])).Solid();BRepLib.OrientClosedSolid_s(solid)
+        qa=audit_shape(solid)
+        if debug:print("SOLID",qa,flush=True)
+        if not qa["is_solid"] or qa["num_solids"]!=1 or qa["free_edges"] or qa["invalid_faces"] or qa["num_faces"]!=len(all_specs)+len(exact_remaining):return None
+        if np.max(np.abs(np.asarray(qa["bbox_mm"])-np.r_[v.min(0),v.max(0)]))>tol:return None
+        if abs(qa["volume_mm3"]-source["volume_mm3"])/source["volume_mm3"]>.01:return None
+        evidence={"source_triangle_coverage":len(t),"native_faces":qa["num_faces"],"native_edges":qa["num_edges"],
+                  "source_chart_count":len(specs),"source_analytic_only":not len(residual) and not height_proofs and not ruled_proofs,
+                  "source_native_only":not len(residual),"measured_heightfield_proofs":height_proofs,"measured_ruled_proofs":ruled_proofs,"residual_analytic_proofs":residual_proofs,
+                  "edge_compaction":counters,"pre_export":qa,
+                  "faceted_source_triangles":len(residual),"faceted_source_faces":len(residual_specs)+len(exact_remaining),"faceted_source_area_ratio":residual_area,
+                  "reference_grade":"C" if len(residual) else None}
+        return (solid,evidence) if return_evidence else solid
+
+    result=finish(specs,residual,residual_proofs)
+    if result is None and residual_proofs:
+        return finish(baseline_specs,baseline_residual,[])
+    return result
