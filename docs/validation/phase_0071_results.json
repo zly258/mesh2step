@@ -1,0 +1,903 @@
+{
+  "scope": "Phase 9: measured-source dense native freeform production route. A/B accepted only from independent actual STEP audit; C reference and complete FBX not accepted. Original CAD used solely for posthoc comparison.",
+  "cases": [
+    {
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Francisco-Rosa",
+        "commit": "9d61a035b8c81e133763920164e14dad93e90998"
+      },
+      "source_history": [
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        }
+      ],
+      "source_cad_sha256": "8252b798fa45575401d297ea12b1fb5b5388052eaa5fb8acd33862d031025b9b",
+      "source_unit": "mm",
+      "name": "hvac_body1_production",
+      "title": "HVAC flange frame / 弯管法兰框",
+      "original_source_solid_index": 1,
+      "source_format": "STL",
+      "source_sha256": "573b140d50a6736003c6f5dc05cfe6ea03342977a98d88244451b5706e6b75b8",
+      "source_triangles": 32,
+      "source_orientation_evidence": {
+        "part": 1,
+        "source_audit": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 10,
+          "num_edges": 24,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 104999.99999998976,
+          "surface_area_mm2": 113399.99999999999,
+          "bbox_mm": [
+            -1.0000011368683772e-07,
+            -325.0000001,
+            -225.0000001,
+            2.0000001,
+            325.0000001,
+            225.0000001
+          ],
+          "analytic_area_ratio": 1.0,
+          "surface_types": {
+            "GeomAbs_Plane": 10
+          },
+          "triangular_planar_faces": 0
+        },
+        "attempts": [
+          {
+            "deflection_mm": 0.01,
+            "angle_rad": 0.12,
+            "triangles": 32,
+            "zero_area_omitted": 0,
+            "closed": true,
+            "winding": true,
+            "signed_volume_mm3": 105000.00000000118,
+            "source_volume_mm3": 104999.99999998976,
+            "volume_relative_difference": 1.0879289004065804e-13,
+            "edge_degree_counts": {
+              "2": 48
+            },
+            "filename": "hvac_part1.stl",
+            "sha256": "573b140d50a6736003c6f5dc05cfe6ea03342977a98d88244451b5706e6b75b8"
+          }
+        ]
+      },
+      "grade": "A",
+      "num_faces": 10,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 0.3293943339995167,
+      "max_sampled_mm": 5.551634667425563e-10,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 10,
+        "num_edges": 24,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 105000.00000000125,
+        "surface_area_mm2": 113400.00000000003,
+        "bbox_mm": [
+          -4.17888002567255e-14,
+          -325.0,
+          -225.0,
+          2.0,
+          325.0,
+          225.0
+        ],
+        "analytic_area_ratio": 1.0,
+        "surface_types": {
+          "GeomAbs_Plane": 10
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "A",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 32,
+          "result_faces": 32,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 304,
+            "rms_mm": 3.204820185699526e-11,
+            "p95_mm": 6.229967113839172e-12,
+            "p99_mm": 1.3024197164357243e-11,
+            "max_mm": 5.551634667425563e-10
+          },
+          "step_to_mesh": {
+            "samples": 346,
+            "rms_mm": 1.5773899455721946e-11,
+            "p95_mm": 5.0456279111718725e-12,
+            "p99_mm": 2.918645584953972e-11,
+            "max_mm": 2.1223465021988628e-10
+          },
+          "native_face_witness_count": 10,
+          "source_spatial_triangle_witness_count": 32,
+          "step_spatial_triangle_witness_count": 32,
+          "bbox_max_difference_mm": 3.9475513597797765e-14,
+          "source_watertight": true,
+          "source_volume_mm3": 105000.00000000116,
+          "volume_relative_difference": 8.315380130495252e-16,
+          "source_connected_components": 1
+        },
+        "closed_shell_promoted": false,
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 105000.00000000124
+        }
+      },
+      "output_step_sha256": "e3c95b75ee4bbff98aea53990166c68e99178aba5509a6db5120ff72dccd1423",
+      "mode": "production CLI"
+    },
+    {
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Francisco-Rosa",
+        "commit": "9d61a035b8c81e133763920164e14dad93e90998"
+      },
+      "source_history": [
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        }
+      ],
+      "source_cad_sha256": "8252b798fa45575401d297ea12b1fb5b5388052eaa5fb8acd33862d031025b9b",
+      "source_unit": "mm",
+      "name": "hvac_body2_production",
+      "title": "HVAC inner duct / 弯管内件",
+      "original_source_solid_index": 2,
+      "source_format": "STL",
+      "source_sha256": "2828673ac99cfde0cb0927884f554550f066c1169812b120fd99886983937f0e",
+      "source_triangles": 277742,
+      "source_orientation_evidence": {
+        "part": 2,
+        "source_audit": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 15,
+          "num_edges": 36,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 2923275.0334252757,
+          "surface_area_mm2": 2930287.1056994284,
+          "bbox_mm": [
+            -1.0077795555116132e-05,
+            -550.0000036030191,
+            -200.0000001,
+            775.0000000999399,
+            300.0000001,
+            200.0000001
+          ],
+          "analytic_area_ratio": 0.027077360763341395,
+          "surface_types": {
+            "GeomAbs_Plane": 7,
+            "GeomAbs_BSplineSurface": 4,
+            "GeomAbs_OffsetSurface": 4
+          },
+          "triangular_planar_faces": 0
+        },
+        "attempts": [
+          {
+            "deflection_mm": 0.01,
+            "angle_rad": 0.12,
+            "triangles": 277742,
+            "zero_area_omitted": 0,
+            "closed": true,
+            "winding": true,
+            "signed_volume_mm3": 2923508.579562565,
+            "source_volume_mm3": 2923275.0334252757,
+            "volume_relative_difference": 7.989194811255653e-05,
+            "edge_degree_counts": {
+              "2": 416613
+            },
+            "filename": "hvac_part2.stl",
+            "sha256": "2828673ac99cfde0cb0927884f554550f066c1169812b120fd99886983937f0e"
+          }
+        ]
+      },
+      "grade": "B",
+      "num_faces": 15,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 218.78835531599907,
+      "max_sampled_mm": 0.009593202944268653,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 15,
+        "num_edges": 1699,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 0,
+        "volume_mm3": 2924163.8958573947,
+        "surface_area_mm2": 2930270.4428757094,
+        "bbox_mm": [
+          -2.5158524863401524e-07,
+          -550.0,
+          -200.0,
+          775.0,
+          300.0,
+          200.0
+        ],
+        "analytic_area_ratio": 0.027077588647054625,
+        "surface_types": {
+          "GeomAbs_BSplineSurface": 8,
+          "GeomAbs_Plane": 7
+        },
+        "triangular_planar_faces": 0,
+        "quality_grade": "B",
+        "quality_reasons": [],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 277742,
+          "result_faces": 277742,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 854,
+            "rms_mm": 0.002160674758027753,
+            "p95_mm": 0.0049158209067168175,
+            "p99_mm": 0.0072527722057765635,
+            "max_mm": 0.009593202944268653
+          },
+          "step_to_mesh": {
+            "samples": 866,
+            "rms_mm": 0.0015480242579585769,
+            "p95_mm": 0.0035570464610986644,
+            "p99_mm": 0.00644494217325173,
+            "max_mm": 0.008921252823038477
+          },
+          "native_face_witness_count": 15,
+          "source_spatial_triangle_witness_count": 337,
+          "step_spatial_triangle_witness_count": 333,
+          "bbox_max_difference_mm": 1.4346620544119712e-20,
+          "source_watertight": true,
+          "source_volume_mm3": 2923508.962944357,
+          "volume_relative_difference": 0.00022402288528572845,
+          "source_connected_components": 1
+        },
+        "dense_source_measured_reconstruction": {
+          "source_triangles": 277742,
+          "source_triangle_coverage": 277742,
+          "source_sharp_regions": 15,
+          "native_faces": 15,
+          "native_shared_edges": 1699,
+          "faceted_source_triangles": 0,
+          "candidate_fit_trials": 15,
+          "pre_export": {
+            "readable": true,
+            "brep_valid": true,
+            "is_solid": true,
+            "num_faces": 15,
+            "num_edges": 1699,
+            "num_solids": 1,
+            "valid_solids": 1,
+            "num_shells": 1,
+            "loose_faces": 0,
+            "faces_outside_solids": 0,
+            "standalone_faces": 0,
+            "invalid_faces": 0,
+            "free_edges": 0,
+            "nonmanifold_edges": 0,
+            "degenerate_edges": 0,
+            "volume_mm3": 2924131.840613007,
+            "surface_area_mm2": 2930277.12014934,
+            "bbox_mm": [
+              -2.515852486340009e-07,
+              -550.0,
+              -200.0,
+              775.0,
+              300.0,
+              200.0
+            ],
+            "analytic_area_ratio": 0.0270775269448389,
+            "surface_types": {
+              "GeomAbs_BSplineSurface": 8,
+              "GeomAbs_Plane": 7
+            },
+            "triangular_planar_faces": 0
+          }
+        },
+        "closed_shell_promoted": false,
+        "dense_source_candidate": {
+          "status": "verified",
+          "analytic_fit_area_ratio": 0.5325636542825123
+        },
+        "pre_export": {
+          "brep_valid": true,
+          "is_solid": true,
+          "volume_mm3": 2924163.8958573947
+        }
+      },
+      "output_step_sha256": "de346d1e06fae19de38c6c590368561d372c16997208aee2914326c88a0a102c",
+      "mode": "production CLI",
+      "image": "images/phase9_hvac_body2_production.jpg",
+      "image_kind": "actual_mesh_actual_step_readback",
+      "posthoc_original_cad_comparison": {
+        "original_cad_faces": 15,
+        "recovered_step_faces": 15,
+        "original_cad_surface_types": {
+          "GeomAbs_Plane": 7,
+          "GeomAbs_BSplineSurface": 4,
+          "GeomAbs_OffsetSurface": 4
+        },
+        "reconstructed_surface_types": {
+          "GeomAbs_BSplineSurface": 8,
+          "GeomAbs_Plane": 7
+        },
+        "original_to_recovered_max_sampled_mm": 0.016255888212067936,
+        "recovered_to_original_max_sampled_mm": 0.010544577746794853,
+        "volume_relative_difference": 0.0003040639084436295,
+        "original_cad_deflection_mm": 0.01,
+        "recovered_deflection_mm": 0.005
+      },
+      "reproduction": "python -m mesh2step convert hvac_part2.stl -o recovered.step --length-unit mm --json --stage-progress",
+      "previous_experimental_attempt": {
+        "grade": "C",
+        "max_sampled_mm": 0.05274252727544696,
+        "reason": "forward sampled deviation > 0.05 mm; strict threshold unchanged"
+      },
+      "note": "This is one separately identified source solid, not the complete assembly. All 277742 source triangles covered; no source faceted residual.",
+      "final_rerun": {
+        "grade": "B",
+        "num_faces": 15,
+        "num_solids": 1,
+        "free_edges": 0,
+        "invalid_faces": 0,
+        "elapsed_sec": 164.80893118199856,
+        "max_sampled_mm": 0.009593202944268653,
+        "output_step_sha256": "23427b24d187fdfbd55c430d24fbc20beac18150f211bd9db583b7b1c4c251db",
+        "delivery_audit": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 15,
+          "num_edges": 1699,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 2924163.8958573947,
+          "surface_area_mm2": 2930270.4428757094,
+          "bbox_mm": [
+            -2.5158524863401524e-07,
+            -550.0,
+            -200.0,
+            775.0,
+            300.0,
+            200.0
+          ],
+          "analytic_area_ratio": 0.027077588647054625,
+          "surface_types": {
+            "GeomAbs_BSplineSurface": 8,
+            "GeomAbs_Plane": 7
+          },
+          "triangular_planar_faces": 0,
+          "quality_grade": "B",
+          "quality_reasons": [],
+          "preprocessing": {
+            "geometry_repair_applied": false,
+            "source_faces": 277742,
+            "result_faces": 277742,
+            "source_watertight": true,
+            "result_watertight": true,
+            "unit": "mm",
+            "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+          },
+          "deviation": {
+            "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+            "reference": "provided normalized mesh",
+            "brep_tessellation_deflection_mm": 0.01,
+            "mesh_to_step": {
+              "samples": 854,
+              "rms_mm": 0.002160674758027753,
+              "p95_mm": 0.0049158209067168175,
+              "p99_mm": 0.0072527722057765635,
+              "max_mm": 0.009593202944268653
+            },
+            "step_to_mesh": {
+              "samples": 866,
+              "rms_mm": 0.0015480242579585769,
+              "p95_mm": 0.0035570464610986644,
+              "p99_mm": 0.00644494217325173,
+              "max_mm": 0.008921252823038477
+            },
+            "native_face_witness_count": 15,
+            "source_spatial_triangle_witness_count": 337,
+            "step_spatial_triangle_witness_count": 333,
+            "bbox_max_difference_mm": 1.4346620544119712e-20,
+            "source_watertight": true,
+            "source_volume_mm3": 2923508.962944357,
+            "volume_relative_difference": 0.00022402288528572845,
+            "source_connected_components": 1
+          },
+          "dense_source_measured_reconstruction": {
+            "source_triangles": 277742,
+            "source_triangle_coverage": 277742,
+            "source_sharp_regions": 15,
+            "native_faces": 15,
+            "native_shared_edges": 1699,
+            "faceted_source_triangles": 0,
+            "candidate_fit_trials": 15,
+            "pre_export": {
+              "readable": true,
+              "brep_valid": true,
+              "is_solid": true,
+              "num_faces": 15,
+              "num_edges": 1699,
+              "num_solids": 1,
+              "valid_solids": 1,
+              "num_shells": 1,
+              "loose_faces": 0,
+              "faces_outside_solids": 0,
+              "standalone_faces": 0,
+              "invalid_faces": 0,
+              "free_edges": 0,
+              "nonmanifold_edges": 0,
+              "degenerate_edges": 0,
+              "volume_mm3": 2924131.840613007,
+              "surface_area_mm2": 2930277.12014934,
+              "bbox_mm": [
+                -2.515852486340009e-07,
+                -550.0,
+                -200.0,
+                775.0,
+                300.0,
+                200.0
+              ],
+              "analytic_area_ratio": 0.0270775269448389,
+              "surface_types": {
+                "GeomAbs_BSplineSurface": 8,
+                "GeomAbs_Plane": 7
+              },
+              "triangular_planar_faces": 0
+            }
+          },
+          "closed_shell_promoted": false,
+          "dense_source_candidate": {
+            "status": "verified",
+            "analytic_fit_area_ratio": 0.5325636542825123
+          },
+          "pre_export": {
+            "brep_valid": true,
+            "is_solid": true,
+            "volume_mm3": 2924163.8958573947
+          }
+        }
+      }
+    },
+    {
+      "source_url": "https://raw.githubusercontent.com/FreeCAD/FreeCAD-library/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+      "source_revision": "398e28462638aa1ce4d234d187b169a271d557bf",
+      "source_license": "CC-BY-3.0",
+      "source_license_url": "https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/LICENSE-Assets",
+      "attribution": {
+        "name": "Francisco-Rosa",
+        "commit": "9d61a035b8c81e133763920164e14dad93e90998"
+      },
+      "source_history": [
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998"
+        },
+        {
+          "author": "WladIMirG",
+          "commit": "6f071a4bab37fff7784092548e6dbff21499b751",
+          "message": "INICIO\n\nEn este commit me hago colaborador de este proyecto.",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/6f071a4bab37fff7784092548e6dbff21499b751",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        },
+        {
+          "author": "Francisco-Rosa",
+          "commit": "9d61a035b8c81e133763920164e14dad93e90998",
+          "message": "Added HVAC folder and componentes",
+          "url": "https://github.com/FreeCAD/FreeCAD-library/commit/9d61a035b8c81e133763920164e14dad93e90998",
+          "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step"
+        }
+      ],
+      "source_cad_sha256": "8252b798fa45575401d297ea12b1fb5b5388052eaa5fb8acd33862d031025b9b",
+      "source_unit": "mm",
+      "name": "hvac_body3_experimental_reference",
+      "title": "HVAC outer duct experimental C reference / 外件试验参考",
+      "original_source_solid_index": 3,
+      "source_format": "STL",
+      "source_sha256": "4e6c18cf28f8625fa2f182559485bc09f2ec1abf66add964e108deea9af2b0df",
+      "source_triangles": 393056,
+      "source_orientation_evidence": {
+        "part": 3,
+        "source_audit": {
+          "readable": true,
+          "brep_valid": true,
+          "is_solid": true,
+          "num_faces": 24,
+          "num_edges": 56,
+          "num_solids": 1,
+          "valid_solids": 1,
+          "num_shells": 1,
+          "loose_faces": 0,
+          "faces_outside_solids": 0,
+          "standalone_faces": 0,
+          "invalid_faces": 0,
+          "free_edges": 0,
+          "nonmanifold_edges": 0,
+          "degenerate_edges": 0,
+          "volume_mm3": 38512828.54916721,
+          "surface_area_mm2": 3143879.1614338583,
+          "bbox_mm": [
+            -2.4723546470918336e-07,
+            -550.0000002837972,
+            -225.98385051005712,
+            778.0843091478032,
+            325.47114083559,
+            226.0009259258
+          ],
+          "analytic_area_ratio": 0.03211220300376004,
+          "surface_types": {
+            "GeomAbs_BSplineSurface": 4,
+            "GeomAbs_Plane": 16,
+            "GeomAbs_OffsetSurface": 4
+          },
+          "triangular_planar_faces": 0
+        },
+        "attempts": [
+          {
+            "deflection_mm": 0.01,
+            "angle_rad": 0.12,
+            "triangles": 393056,
+            "zero_area_omitted": 0,
+            "closed": true,
+            "winding": true,
+            "signed_volume_mm3": 38492236.61306122,
+            "source_volume_mm3": 38512828.54916721,
+            "volume_relative_difference": 0.0005346773239389656,
+            "edge_degree_counts": {
+              "2": 589584
+            },
+            "filename": "hvac_part3.stl",
+            "sha256": "4e6c18cf28f8625fa2f182559485bc09f2ec1abf66add964e108deea9af2b0df"
+          }
+        ]
+      },
+      "grade": "C",
+      "num_faces": 2993,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "elapsed_sec": 285.69814502400004,
+      "max_sampled_mm": 0.03240401867517038,
+      "delivery_audit": {
+        "readable": true,
+        "brep_valid": true,
+        "is_solid": true,
+        "num_faces": 2993,
+        "num_edges": 6819,
+        "num_solids": 1,
+        "valid_solids": 1,
+        "num_shells": 1,
+        "loose_faces": 0,
+        "faces_outside_solids": 0,
+        "standalone_faces": 0,
+        "invalid_faces": 0,
+        "free_edges": 0,
+        "nonmanifold_edges": 0,
+        "degenerate_edges": 1,
+        "volume_mm3": 38486094.45817965,
+        "surface_area_mm2": 3143856.5541515653,
+        "bbox_mm": [
+          -1.654805856788e-07,
+          -550.0,
+          -225.98385620111713,
+          778.08428955078,
+          325.47113037109,
+          226.00093078613
+        ],
+        "analytic_area_ratio": 0.06621065189590596,
+        "surface_types": {
+          "GeomAbs_BSplineSurface": 24,
+          "GeomAbs_Plane": 2969
+        },
+        "triangular_planar_faces": 2953,
+        "quality_grade": "C",
+        "quality_reasons": [
+          "predominantly triangular planar facets; not reconstructed analytic geometry"
+        ],
+        "preprocessing": {
+          "geometry_repair_applied": false,
+          "source_faces": 393056,
+          "result_faces": 393056,
+          "source_watertight": true,
+          "result_watertight": true,
+          "unit": "mm",
+          "basic_cleanup": "weld duplicate vertices, remove degenerates, orient winding"
+        },
+        "deviation": {
+          "method": "deterministic bidirectional sampled point-to-triangle; not continuous Hausdorff",
+          "reference": "provided normalized mesh",
+          "brep_tessellation_deflection_mm": 0.01,
+          "mesh_to_step": {
+            "samples": 1056,
+            "rms_mm": 0.006639889357786676,
+            "p95_mm": 0.01563594018039966,
+            "p99_mm": 0.022431298189587476,
+            "max_mm": 0.03240401867517038
+          },
+          "step_to_mesh": {
+            "samples": 1053,
+            "rms_mm": 0.005226270058352526,
+            "p95_mm": 0.01325347175418521,
+            "p99_mm": 0.019206430168850118,
+            "max_mm": 0.03167040180866749
+          },
+          "native_face_witness_count": 0,
+          "source_spatial_triangle_witness_count": 539,
+          "step_spatial_triangle_witness_count": 536,
+          "bbox_max_difference_mm": 5.474021236295812e-11,
+          "source_watertight": true,
+          "source_volume_mm3": 38492236.25835845,
+          "volume_relative_difference": 0.00015955945343296035,
+          "source_connected_components": 1
+        },
+        "audit_seconds": 52.53525477399853
+      },
+      "output_step_sha256": "a1796f3966550b5dd2fcf5f6f62c8cb39fdb1192673b41a40bf375c825054d37",
+      "mode": "experimental isolated reconstruction only; not enabled by this production commit",
+      "image": "images/phase9_hvac_body3_experimental_reference.jpg",
+      "image_kind": "actual_mesh_actual_step_readback",
+      "source_faceted_triangles": 2953,
+      "source_facet_area_mm2": 107192.05845507461,
+      "note": "Actual STEP closed and within sampled geometry tolerance, but predominantly triangular by native face count. C reference; not a successful reverse conversion and not counted as a production result."
+    }
+  ],
+  "final_candidate_regressions": {
+    "bellows407k": {
+      "grade": "A",
+      "num_faces": 35,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.0020088359035725922,
+      "elapsed_sec": 13.307058047999817,
+      "output_step_sha256": "f76be26ba3b62a927fc89e75f32a3b24670237337c8931bf121dbba4724c44e6"
+    },
+    "dense_gimbal": {
+      "grade": "A",
+      "num_faces": 31,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.012505476151304144,
+      "elapsed_sec": 54.31950681200033,
+      "output_step_sha256": "0dcad471e190c013bee80ec0f98ab8b72df013cabeaa2219569337655802933e"
+    },
+    "flange_dn15": {
+      "grade": "A",
+      "num_faces": 19,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.0454785247950401,
+      "elapsed_sec": 9.73720891999983,
+      "output_step_sha256": "5be2e035d5542344199da11380028d333e55181270cd812b780ffc2aa450022c"
+    },
+    "gearmotor": {
+      "grade": "A",
+      "num_faces": 122,
+      "num_solids": 6,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.00498017392093247,
+      "elapsed_sec": 67.41605602699929,
+      "output_step_sha256": "34cbc83926da6710782accded839b96efcd685b23be6bb74d23c8fcc2d1d4f39"
+    },
+    "gp8": {
+      "grade": "C",
+      "num_faces": 327,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.0577272257717258,
+      "elapsed_sec": 72.40569141000014,
+      "output_step_sha256": "56c96df0c3f3590c19b8293ba06c2c8b7670f592f431624e8983c9b3ca51ad4c"
+    },
+    "linear_slide": {
+      "grade": "B",
+      "num_faces": 132,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.0034227156415875724,
+      "elapsed_sec": 18.390108407000298,
+      "output_step_sha256": "017f720c9b21c2b30f29491bfd92afae9d600f7915efce559f69eba3355589b5"
+    },
+    "pneumatic": {
+      "grade": "A",
+      "num_faces": 92,
+      "num_solids": 4,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.008764740750338432,
+      "elapsed_sec": 17.14844356299909,
+      "output_step_sha256": "ac28a8b969ee1944091980b2067ff36fe9b64f396c86a6da84e63306344961bd"
+    },
+    "pump_fbx": {
+      "grade": "A",
+      "num_faces": 226,
+      "num_solids": 7,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.008131420621879193,
+      "elapsed_sec": 46.2608569490003,
+      "output_step_sha256": "a3156f7448e1376d7558bfc3b3c9d909d869ab92ac706349203033df40855fbf"
+    },
+    "pvc_elbow32": {
+      "grade": "A",
+      "num_faces": 22,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.01651620375397165,
+      "elapsed_sec": 5.994294344000082,
+      "output_step_sha256": "d18e662347ebc9eb2cdb18c7c52daa10f76002f63fcdd7045850983fd553fde5"
+    },
+    "pvc_tee32": {
+      "grade": "A",
+      "num_faces": 32,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.004995864351763234,
+      "elapsed_sec": 4.46044270099992,
+      "output_step_sha256": "8b7bf8a6febe2d479047949644f9e04ab5d1603cac5d0b1910bbdd608c33acde"
+    },
+    "scanner_assembly": {
+      "grade": "B",
+      "num_faces": 98,
+      "num_solids": 5,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.010255264667077277,
+      "elapsed_sec": 116.5898815269993,
+      "output_step_sha256": "781e8f325dc479dd8493400eb47bbf39a855124362e39ea4f60a26bce03312c6"
+    },
+    "tank": {
+      "grade": "A",
+      "num_faces": 30,
+      "num_solids": 1,
+      "free_edges": 0,
+      "invalid_faces": 0,
+      "max_sampled_mm": 0.008671686046539546,
+      "elapsed_sec": 16.618554882999888,
+      "output_step_sha256": "bbc86c9682a449e45205d3f08ddae8c3c1f973a03062c1e662d93b056c27fe60"
+    }
+  },
+  "test_results": {
+    "modules": 63,
+    "passed": 338,
+    "skipped": 1,
+    "timing_retry": "A concurrent helical-pipe run exceeded 2.5 seconds; module rerun without full-suite concurrency passed all 8 tests. No threshold change."
+  },
+  "full_hvac_status": "Historical full 670830-triangle FBX timed out. Two separately tested source solids are A/B; the third isolated experiment is C. Full production assembly still not accepted."
+}

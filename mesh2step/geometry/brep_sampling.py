@@ -11,6 +11,29 @@ def _get_triangulation(face, loc):
     return BRep_Tool.Triangulation(face, loc)
 
 
+def _requires_sequential_tessellation(shape) -> bool:
+    """Bound OCCT parallel allocation on dense trimmed spline faces.
+
+    Per-face meshing uses the same angular/linear error and never drops a
+    face. The independent source audit does not require a welded render mesh.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface,GeomAbs_BezierSurface
+    from OCP.TopAbs import TopAbs_EDGE
+    exp=TopExp_Explorer(shape,TopAbs_FACE)
+    spline_edges=0
+    while exp.More():
+        f=_as_face(exp.Current())
+        if BRepAdaptor_Surface(f).GetType() in (GeomAbs_BSplineSurface,GeomAbs_BezierSurface):
+            edge=TopExp_Explorer(f,TopAbs_EDGE)
+            while edge.More():
+                spline_edges+=1
+                if spline_edges>=256:return True
+                edge.Next()
+        exp.Next()
+    return False
+
+
 def _extract_brep_triangulation(
     shape: TopoDS_Shape,
     linear_deflection: float = 0.05,
@@ -18,16 +41,18 @@ def _extract_brep_triangulation(
     *, face_witnesses: list[np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Tessellate every OCCT face; never silently sample an incomplete shape."""
-    mesher = BRepMesh_IncrementalMesh(
-        shape, float(linear_deflection), False, float(angular_deflection), True
-    )
-    # The shape-taking OCCT constructor performs meshing. Avoid repeating it
-    # on the hot readback/audit path; retain the explicit fallback for bindings
-    # that do not perform immediately.
-    if not mesher.IsDone():
-        mesher.Perform()
-    if not mesher.IsDone():
-        raise ValueError("OCCT tessellation did not complete")
+    sequential=_requires_sequential_tessellation(shape)
+    if not sequential:
+        mesher = BRepMesh_IncrementalMesh(
+            shape, float(linear_deflection), False, float(angular_deflection), True
+        )
+        # The shape-taking OCCT constructor performs meshing. Avoid repeating it
+        # on the hot readback/audit path; retain the explicit fallback for bindings
+        # that do not perform immediately.
+        if not mesher.IsDone():
+            mesher.Perform()
+        if not mesher.IsDone():
+            raise ValueError("OCCT tessellation did not complete")
 
     all_verts: list[np.ndarray] = []
     all_tris: list[np.ndarray] = []
@@ -37,6 +62,10 @@ def _extract_brep_triangulation(
     while exp.More():
         face = _as_face(exp.Current())
         loc = TopLoc_Location()
+        if sequential:
+            mesher=BRepMesh_IncrementalMesh(face,float(linear_deflection),False,float(angular_deflection),False)
+            if not mesher.IsDone():mesher.Perform()
+            if not mesher.IsDone():raise ValueError("OCCT sequential tessellation incomplete")
         tri = _get_triangulation(face, loc)
         if tri is None or tri.NbNodes() < 3 or tri.NbTriangles() <= 0:
             raise ValueError("OCCT tessellation missing a face; source comparison is incomplete")

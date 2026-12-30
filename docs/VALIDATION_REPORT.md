@@ -1110,3 +1110,29 @@ All other measured references and prior failed cases remain in the machine-reada
 ![MGN15 滑块 / linear guide block, source and actual STEP](validation/images/phase8_linear_slide_native.jpg)
 
 ![HVAC 渐缩弯管 / large HVAC transition, source only](validation/images/phase8_hvac_large_timeout.jpg)
+
+## Phase 9: dense measured native freeform body / 第九阶段
+
+**真实自由曲面逆向。** 在原解析拟合因自由曲面分裂为大量局部候选后，尝试有限的源测图样重建：真实顶点、三角形质心、三边中点、边界逐段采样直接约束稀疏三次张量 B 样条；正向单值 UV 图样与真实封闭源拓扑验证，原始索引边共享及多轮廓孔洞支持。正确识别源轮廓直接扫掠（两端不同采样仍需实测证明），不猜壁厚、孔、零件位置。仅真实导出 STEP 独立回读达到 A/B 门槛时选择生产候选。复杂样条逐面串行网格化采用相同弦高、角度精度，避免并行审计进程 OOM，不舍弃任何面。
+
+[结构化记录、真实来源与 SHA、实际 STEP 回读及回归](validation/phase_0071_results.json)
+
+| 原始数据 / Source | 源三角面 | 原生 CAD 面 | 闭合实体 | 自由边 | 等级 | 最大采样偏差 mm | 耗时 s | 路线 |
+|---|---:|---:|---:|---:|---|---:|---:|---|
+| HVAC 法兰框 / frame | 32 | 10 | 1 | 0 | A | 0.000000 | 0.33 | 生产 CLI |
+| HVAC 弯管内件 / inner duct | 277,742 | 15 | 1 | 0 | B | 0.009593 | 218.79 | 生产 CLI，[实际对比图](validation/images/phase9_hvac_body2_production.jpg) |
+| HVAC 弯管外件 / outer duct | 393,056 | 2,993 | 1 | 0 | C | 0.032404 | 285.70 | 单独候选试验，非本次生产功能 |
+
+第二件原始 15 CAD 面中 7 个平面、4 个 B 样条、4 个偏置曲面；实际输出为 7 个平面 + 8 个 B 样条，具备 1 个独立闭合实体，1699 条共享源索引拓扑边，0 自由边、0 无效面，全部源三角面覆盖，无面片兜底。该零件候选曾以 0.052743 mm 超出 0.05 mm 门槛而判 C；收紧源拟合和边界限制后生产 CLI 双向最大采样差 0.009593 mm，体积相对偏差 0.0224%。独立事后原 CAD 对照（不参与拟合）最大采样差 0.016256 mm，采用不同的 0.01/0.005 mm 网格化精度，仅为采样证据。
+
+外件实际源上存在长三角弦与平滑源曲线之间最大约 1 mm 的差异。单独实验保留 2953 个精确原三角面（其余 40 原生重建面），实际 STEP 回读闭合、零自由边，但按面数仍主要为三角面片，因此明确为 C 参考，不计为成功。本次主线未启用该面片实验。**完整 670,830 面 FBX 历史 300s 超时，尚未通过完整生产装配验收。** 不把独立件验收冒充完整装配通过。
+
+来源：FreeCAD Library [Radius elbow transition](https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，作者 Francisco-Rosa、原始贡献记录见结构化报告。使用原始 CAD 实体次序派生独立 STL 网格，mm，线性挠度 0.01 mm、角挠度 0.12 rad；保留原始三角 winding/源单位和位姿。原 CAD 仅用于源数据派生及事后对照，不参与逆向拟合。原始模型和实际 STEP 不公开附带。
+
+实测回归：63 测试模块，338 通过、1 跳过；12 个真实既有回归，11 个 A/B 保持等级，GP8 仍 C（不算成功）。并发耗时敏感测试首次略超限，独立模块复测 8/8 通过，未修改测试阈值。
+
+![HVAC 弯管内件 / actual native B-splines](validation/images/phase9_hvac_body2_production.jpg)
+
+最终候选实际 CLI 再次复测：B，0.009593 mm，164.81 s，仍为 15 原生面。
+
+![外件单独 C 参考试验（非本次生产功能）](validation/images/phase9_hvac_body3_experimental_reference.jpg)

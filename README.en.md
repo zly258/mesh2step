@@ -50,9 +50,9 @@ Additional real public-CAD benchmarks: NIST spectrometer rear plate, 9,204 trian
 
 New real-model benchmarks: a dense NIST bellows CAD-derived STL (407,440 triangles) reconstructs to 35 native CAD faces, one closed solid, zero free edges and 0.00201 mm maximum sampled deviation (A). A FreeCAD Library PVC tee now yields a closed 32-face solid (A); a CAD-derived FBX of the community miniature vacuum pump retains all seven independent source parts and 226 native faces (A).
 
-Recovered real failed cases: a PVC 90-degree elbow (90,390 triangles → 22 native faces), a stamped DN15 flange (73,766 → 19), and a pneumatic piston rod (2,802 → 17) are independently verified grade-A closed solids with zero free edges and invalid faces. The complete pneumatic assembly remains grade C because two source bodies still require faceted references.
+Recovered real failed cases: a PVC 90-degree elbow (90,390 triangles → 22 native faces), a stamped DN15 flange (73,766 → 19), and a pneumatic piston rod (2,802 → 17) are independently verified grade-A closed solids with zero free edges and invalid faces. At that stage the complete pneumatic assembly was grade C; it was subsequently recovered as described below.
 
-Further recovered real engineering cases: a four-object pneumatic FBX (13,786 triangles → 92 native CAD faces, A), a 500 L tank (37,356 → 30, A), and an MGN15 linear guide (33,804 → 132, B, with the verified inward cavity shell retained). All pass independent STEP readback. A 670,830-triangle HVAC sample timed out at 300 s and is not counted as successful.
+Further recovered real engineering cases: a four-object pneumatic FBX (13,786 triangles → 92 native CAD faces, A), a 500 L tank (37,356 → 30, A), and an MGN15 linear guide (33,804 → 132, B, with the verified inward cavity shell retained). All pass independent STEP readback. The complete 670,830-triangle HVAC sample previously timed out at 300 s. Its 277,742-triangle independent duct body now reconstructs through the production CLI into **15 native CAD faces (8 B-splines, 7 planes)**, one valid closed solid, zero free edges and 0.00959 mm maximum bidirectional sampled deviation (grade B). The complete three-body assembly is not yet counted as successful.
 
 [Real conversion validation report and source data](./docs/VALIDATION_REPORT.md)
 

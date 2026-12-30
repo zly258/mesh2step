@@ -1014,7 +1014,7 @@ def _fit_patch_bspline_face(
     return None
 
 
-def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None):
+def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=60,with_source_trim=False, support_triangles=None, multi_trim=False, dense=False, axis_index=None):
     """Fit a height B-spline to the *actual* projected source triangles.
 
     No Delaunay retriangulation or smoothed replacement seam: interior
@@ -1022,7 +1022,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
     extend the underlying surface which is trimmed at original UV edges.
     Multi-valued/overlapping charts and missing boundary loops are refused.
     """
-    if not 12 <= len(triangles) <= 3000 or tolerance_mm <= 0:
+    if not 12 <= len(triangles) <= (100000 if dense else 3000) or tolerance_mm <= 0:
         return None
     loops = _trace_patch_boundary_loops(triangles)
     if not 1<=len(loops)<=24 or any(len(set(loop))!=len(loop) for loop in loops):
@@ -1046,6 +1046,12 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         if np.linalg.norm(normal) < 1e-10 or np.min(norms) < 1e-12:
             return None
         normal /= np.linalg.norm(normal)
+        if dense and len(triangles)>300 and axis_index!=-1 and (np.min((crosses@normal)/norms)<.95 or axis_index is not None):
+            # Coordinate-aligned height keeps two exact world-space
+            # extrema and avoids a rotated untrimmed support enclosure.
+            ax=int(np.argmax(np.abs(normal)) if axis_index is None else axis_index)
+            direction=np.eye(3)[ax]*np.sign(normal[ax])
+            if np.min((crosses@direction)/norms)>.15:normal=direction
         if np.min((crosses @ normal) / norms) <= .15:
             return None
         pts = verts[np.unique(triangles)]
@@ -1053,6 +1059,8 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         frame = pts-center
         tangent = frame - np.outer(frame @ normal, normal)
         u_axis = np.linalg.svd(tangent, full_matrices=False)[2][0]
+        if dense and len(triangles)>300 and np.count_nonzero(np.abs(normal)>1e-10)==1:
+            u_axis=np.eye(3)[np.argmin(np.abs(normal))]
         u_axis -= (u_axis @ normal)*normal
         u_axis /= np.linalg.norm(u_axis)
         v_axis = np.cross(normal, u_axis)
@@ -1063,101 +1071,118 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         span = hi-lo
         if np.min(span) < 1e-4:
             return None
-        # Limit the model complexity and never fit a high-degree global
-        # extrapolation over unsupported geometry.
-        grid_n = int(grid_n)
-        if not 12 <= grid_n <= 60:
-            return None
-        margin = span*.025
-        us = np.linspace(lo[0]-margin[0],hi[0]+margin[0],grid_n)
-        vs = np.linspace(lo[1]-margin[1],hi[1]+margin[1],grid_n)
-        uu,vv = np.meshgrid(us,vs,indexing="ij")
-        grid = np.c_[uu.ravel(),vv.ravel()]
-        heights = np.full(len(grid),np.nan)
-        owner = np.full(len(grid),-1,dtype=int)
-        planes=[]
-        # A source-connected smooth halo can support the derivative on the
-        # far side of an internal chart seam. It never changes the trim or
-        # overwrites measurements in the core chart. Ambiguous projected
-        # halo measurements are discarded, not averaged across sheets.
-        core_count=len(local)
-        if support_triangles is not None and len(support_triangles):
-            support=verts[np.asarray(support_triangles,dtype=np.int64)]
-            sc=np.cross(support[:,1]-support[:,0],support[:,2]-support[:,0])
-            sn=np.linalg.norm(sc,axis=1)
-            good=(sn>1e-12)&((sc@normal)>sn*.15)
-            sup=(support[good]-center)@basis
-            local=np.concatenate([local,sup],axis=0)
-        core_owner=None
-        ambiguous=np.zeros(len(grid),dtype=bool)
-        # Batched exact plane/UV coefficients eliminate thousands of tiny
-        # Python LAPACK dispatches. Keep rasterization order and overlap,
-        # halo, source witness and final STEP gates entirely unchanged.
-        local_uv=local[:,:,:2]
-        mats=np.concatenate((local_uv,np.ones((*local_uv.shape[:2],1))),axis=2)
-        plane_coeffs=np.linalg.solve(mats,local[:,:,2,None])[...,0]
-        edge_mats=np.stack((local_uv[:,1]-local_uv[:,0],local_uv[:,2]-local_uv[:,0]),axis=2)
-        inverses=np.linalg.inv(edge_mats)
-        lows=local_uv.min(axis=1)-1e-7*span
-        highs=local_uv.max(axis=1)+1e-7*span
-        ibeg=np.searchsorted(us,lows[:,0],side="left");iend=np.searchsorted(us,highs[:,0],side="left")
-        jbeg=np.searchsorted(vs,lows[:,1],side="left");jend=np.searchsorted(vs,highs[:,1],side="left")
-        for k,t in enumerate(local):
-            if k==core_count:
-                core_owner=owner.copy()
-            is_halo=k>=core_count
-            coeff=plane_coeffs[k]
-            planes.append(coeff)
-            a=t[0,:2]
-            inv=inverses[k]
-            # Rasterize only occupied rectangles; source ordering retained.
-            i0,i1=ibeg[k],iend[k]
-            j0,j1=jbeg[k],jend[k]
-            if i0>=i1 or j0>=j1:
-                continue
-            ids=(np.arange(i0,i1)[:,None]*grid_n+np.arange(j0,j1)[None,:]).ravel()
-            subset=grid[ids]
-            bary=(subset-a)@inv.T
-            inside=(bary.min(axis=1)>=-1e-8)&(bary.sum(axis=1)<=1+1e-8)
-            ids=ids[inside]
-            if not len(ids):continue
-            z=grid[ids]@coeff[:2]+coeff[2]
-            conflict=np.isfinite(heights[ids])
-            if not is_halo:
-                if np.any(np.abs(heights[ids[conflict]]-z[conflict])>tolerance_mm*.1):
-                    return None
-                heights[ids]=z
-                owner[ids]=k
-            else:
-                # Core wins even where another projected local sheet lies
-                # above it. Conflicting halo values are unusable.
-                valid=(core_owner[ids]<0)&(~ambiguous[ids])
-                bad=valid&conflict&(np.abs(heights[ids]-z)>tolerance_mm*.1)
-                ambiguous[ids[bad]]=True
-                heights[ids[bad]]=np.nan
-                owner[ids[bad]]=-1
-                valid &= ~conflict & ~bad
-                heights[ids[valid]]=z[valid]
-                owner[ids[valid]]=k
-        known = np.flatnonzero(owner>=0)
-        unknown = np.flatnonzero(owner<0)
-        core_valid=owner>=0 if core_owner is None else core_owner>=0
-        if np.count_nonzero(core_valid)<.12*len(grid):
-            return None
-        if len(unknown):
-            _,nearest = cKDTree(grid[known]).query(grid[unknown])
-            coeff = np.asarray(planes)[owner[known[nearest]]]
-            heights[unknown] = (coeff[:,:2]*grid[unknown]).sum(axis=1)+coeff[:,2]
-        heights = heights.reshape(grid_n,grid_n)
-        array = Array2_double(1,grid_n,1,grid_n)
-        for i in range(grid_n):
-            for j in range(grid_n):
-                array.SetValue(i+1,j+1,float(heights[i,j]))
-        maker = GeomAPI_PointsToBSplineSurface(array,float(us[0]),float(us[1]-us[0]),
-                    float(vs[0]),float(vs[1]-vs[0]),3,5,GeomAbs_C2,max(1e-5,tolerance_mm*.08))
-        if not maker.IsDone():
-            return None
-        surf = maker.Surface()
+        if dense and len(triangles)>300:
+            from .source_ls_surface import fit_measured_heightfield
+            ab=np.linspace(0.,1.,9)
+            edge_points=[]
+            for loop in loops:
+                q=verts[np.asarray(loop,dtype=np.int64)]
+                d=np.roll(q,-1,axis=0)-q
+                edge_points.append((q[:,None,:]+d[:,None,:]*ab[None,:,None]).reshape(-1,3))
+            witness=np.vstack((pts,data.mean(axis=1),(data[:,0]+data[:,1])*.5,
+                              (data[:,1]+data[:,2])*.5,(data[:,2]+data[:,0])*.5))
+            projected=(witness-center)@basis
+            edges=(np.vstack(edge_points)-center)@basis
+            res=fit_measured_heightfield(projected,edges,tolerance_mm,bounded_height=np.count_nonzero(np.abs(normal)>1e-10)==1)
+            if res is None:
+                return None
+            surf,err,controls=res
+        else:
+            # Limit the model complexity and never fit a high-degree global
+            # extrapolation over unsupported geometry.
+            grid_n = int(grid_n)
+            if not 12 <= grid_n <= 60:
+                return None
+            margin = span*.025
+            us = np.linspace(lo[0]-margin[0],hi[0]+margin[0],grid_n)
+            vs = np.linspace(lo[1]-margin[1],hi[1]+margin[1],grid_n)
+            uu,vv = np.meshgrid(us,vs,indexing="ij")
+            grid = np.c_[uu.ravel(),vv.ravel()]
+            heights = np.full(len(grid),np.nan)
+            owner = np.full(len(grid),-1,dtype=int)
+            planes=[]
+            # A source-connected smooth halo can support the derivative on the
+            # far side of an internal chart seam. It never changes the trim or
+            # overwrites measurements in the core chart. Ambiguous projected
+            # halo measurements are discarded, not averaged across sheets.
+            core_count=len(local)
+            if support_triangles is not None and len(support_triangles):
+                support=verts[np.asarray(support_triangles,dtype=np.int64)]
+                sc=np.cross(support[:,1]-support[:,0],support[:,2]-support[:,0])
+                sn=np.linalg.norm(sc,axis=1)
+                good=(sn>1e-12)&((sc@normal)>sn*.15)
+                sup=(support[good]-center)@basis
+                local=np.concatenate([local,sup],axis=0)
+            core_owner=None
+            ambiguous=np.zeros(len(grid),dtype=bool)
+            # Batched exact plane/UV coefficients eliminate thousands of tiny
+            # Python LAPACK dispatches. Keep rasterization order and overlap,
+            # halo, source witness and final STEP gates entirely unchanged.
+            local_uv=local[:,:,:2]
+            mats=np.concatenate((local_uv,np.ones((*local_uv.shape[:2],1))),axis=2)
+            plane_coeffs=np.linalg.solve(mats,local[:,:,2,None])[...,0]
+            edge_mats=np.stack((local_uv[:,1]-local_uv[:,0],local_uv[:,2]-local_uv[:,0]),axis=2)
+            inverses=np.linalg.inv(edge_mats)
+            lows=local_uv.min(axis=1)-1e-7*span
+            highs=local_uv.max(axis=1)+1e-7*span
+            ibeg=np.searchsorted(us,lows[:,0],side="left");iend=np.searchsorted(us,highs[:,0],side="left")
+            jbeg=np.searchsorted(vs,lows[:,1],side="left");jend=np.searchsorted(vs,highs[:,1],side="left")
+            for k,t in enumerate(local):
+                if k==core_count:
+                    core_owner=owner.copy()
+                is_halo=k>=core_count
+                coeff=plane_coeffs[k]
+                planes.append(coeff)
+                a=t[0,:2]
+                inv=inverses[k]
+                # Rasterize only occupied rectangles; source ordering retained.
+                i0,i1=ibeg[k],iend[k]
+                j0,j1=jbeg[k],jend[k]
+                if i0>=i1 or j0>=j1:
+                    continue
+                ids=(np.arange(i0,i1)[:,None]*grid_n+np.arange(j0,j1)[None,:]).ravel()
+                subset=grid[ids]
+                bary=(subset-a)@inv.T
+                inside=(bary.min(axis=1)>=-1e-8)&(bary.sum(axis=1)<=1+1e-8)
+                ids=ids[inside]
+                if not len(ids):continue
+                z=grid[ids]@coeff[:2]+coeff[2]
+                conflict=np.isfinite(heights[ids])
+                if not is_halo:
+                    if np.any(np.abs(heights[ids[conflict]]-z[conflict])>tolerance_mm*.1):
+                        return None
+                    heights[ids]=z
+                    owner[ids]=k
+                else:
+                    # Core wins even where another projected local sheet lies
+                    # above it. Conflicting halo values are unusable.
+                    valid=(core_owner[ids]<0)&(~ambiguous[ids])
+                    bad=valid&conflict&(np.abs(heights[ids]-z)>tolerance_mm*.1)
+                    ambiguous[ids[bad]]=True
+                    heights[ids[bad]]=np.nan
+                    owner[ids[bad]]=-1
+                    valid &= ~conflict & ~bad
+                    heights[ids[valid]]=z[valid]
+                    owner[ids[valid]]=k
+            known = np.flatnonzero(owner>=0)
+            unknown = np.flatnonzero(owner<0)
+            core_valid=owner>=0 if core_owner is None else core_owner>=0
+            if np.count_nonzero(core_valid)<.12*len(grid):
+                return None
+            if len(unknown):
+                _,nearest = cKDTree(grid[known]).query(grid[unknown])
+                coeff = np.asarray(planes)[owner[known[nearest]]]
+                heights[unknown] = (coeff[:,:2]*grid[unknown]).sum(axis=1)+coeff[:,2]
+            heights = heights.reshape(grid_n,grid_n)
+            array = Array2_double(1,grid_n,1,grid_n)
+            for i in range(grid_n):
+                for j in range(grid_n):
+                    array.SetValue(i+1,j+1,float(heights[i,j]))
+            maker = GeomAPI_PointsToBSplineSurface(array,float(us[0]),float(us[1]-us[0]),
+                        float(vs[0]),float(vs[1]-vs[0]),3,5,GeomAbs_C2,max(1e-5,tolerance_mm*.08))
+            if not maker.IsDone():
+                return None
+            surf = maker.Surface()
         transform = gp_Trsf()
         transform.SetDisplacement(gp_Ax3(),gp_Ax3(_to_pnt(center),gp_Dir(*normal),gp_Dir(*u_axis)))
         surf.Transform(transform)
@@ -1187,6 +1212,11 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         if abs(float(signed.sum())-projected_area)>max(1e-8,projected_area*1e-6):
             return None
         order=[index]+[i for i in range(len(loops)) if i!=index]
+        if dense:
+            from shapely.geometry import Polygon
+            polygon=Polygon(uv_loops[index],holes=[uv_loops[i] for i in order[1:]])
+            if not polygon.is_valid or abs(polygon.area-projected_area)>max(1e-8,projected_area*1e-6):
+                return None
         wires=[]
         alphas=np.linspace(0.,1.,9)
         for loop_idx in order:
@@ -1231,6 +1261,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         BRepBndLib.AddOptimal_s(face,bounds,False,False)
         if np.max(np.abs(np.asarray(bbox_bounds(bounds)) -
                          np.r_[pts.min(axis=0),pts.max(axis=0)]))>tolerance_mm:
+
             return None
         props=GProp_GProps();surface_properties(face,props,1e-3)
         area=float(norms.sum()*.5)
@@ -1240,7 +1271,7 @@ def _fit_source_heightfield_patch(triangles, vertices, tolerance_mm, *, grid_n=6
         if with_source_trim:
             # Existing indexed chart-sharing path supports a single loop;
             # multi-trim faces stay independent with their exact hole wires.
-            spec=(surf,np.asarray(loops[index],dtype=np.int64),uv_loops[index].copy()) if len(loops)==1 else None
+            spec=(surf,np.asarray(loops[index],dtype=np.int64),uv_loops[index].copy()) if len(loops)==1 else ((surf,[(np.asarray(loops[i],dtype=np.int64),uv_loops[i].copy()) for i in order]) if multi_trim else None)
             return face,spec
         return face
     except Exception:
@@ -1467,49 +1498,58 @@ def _try_share_source_chart_edges(specs, exact_tris, vertices, tolerance_mm):
         chart_faces=[]
         pending_tol={}
         chart_edge_keys=set()
-        for surf,ids,xy in specs:
-            wire=TopoDS_Wire();bb.MakeWire(wire)
-            for i,(ia,ib) in enumerate(zip(ids,np.roll(ids,-1))):
-                ia=int(ia);ib=int(ib)
-                key=(min(ia,ib),max(ia,ib))
-                if ia==ib:return fail("duplicate vertex")
-                u0=np.asarray(xy[i]);u1=np.asarray(xy[(i+1)%len(ids)])
-                if ia>ib:u0,u1=u1,u0
-                a,b=source[key[0]],source[key[1]]
-                length=float(np.linalg.norm(b-a))
-                if length<=1e-8:return fail("degenerate edge")
-                # Every shared curve uses its exact source line parameter.
-                lambdas=np.linspace(0.,1.,9)
-                p3=a+(b-a)*lambdas[:,None]
-                uv=u0+(u1-u0)*lambdas[:,None]
-                on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
-                residual=float(np.max(np.linalg.norm(p3-on,axis=1)))
-                if not np.isfinite(residual) or residual+1e-6>tolerance_mm*.9:return fail(("edge residual",residual))
-                edge_tol=min(tolerance_mm*.9,max(1e-6,2.*residual+1e-5))
-                if key not in edges:
+        for spec in specs:
+            if len(spec)==3:
+                surf,ids,xy=spec
+                loops=[(ids,xy)]
+            else:
+                surf,loops=spec
+            wires=[]
+            for ids,xy in loops:
+                wire=TopoDS_Wire();bb.MakeWire(wire)
+                for i,(ia,ib) in enumerate(zip(ids,np.roll(ids,-1))):
+                    ia=int(ia);ib=int(ib)
+                    key=(min(ia,ib),max(ia,ib))
+                    if ia==ib:return fail("duplicate vertex")
+                    u0=np.asarray(xy[i]);u1=np.asarray(xy[(i+1)%len(ids)])
+                    if ia>ib:u0,u1=u1,u0
+                    a,b=source[key[0]],source[key[1]]
+                    length=float(np.linalg.norm(b-a))
+                    if length<=1e-8:return fail("degenerate edge")
+                    # Every shared curve uses its exact source line parameter.
+                    lambdas=np.linspace(0.,1.,9)
+                    p3=a+(b-a)*lambdas[:,None]
+                    uv=u0+(u1-u0)*lambdas[:,None]
+                    on=np.array([surf.Value(float(x),float(y)).Coord() for x,y in uv])
+                    residual=float(np.max(np.linalg.norm(p3-on,axis=1)))
+                    if not np.isfinite(residual) or residual+1e-6>tolerance_mm*.9:return fail(("edge residual",residual))
+                    edge_tol=min(tolerance_mm*.9,max(1e-6,2.*residual+1e-5))
+                    if key not in edges:
+                        for j in key:
+                            if j not in points:points[j]=BRepBuilderAPI_MakeVertex(_to_pnt(source[j])).Vertex()
+                        maker=BRepBuilderAPI_MakeEdge(points[key[0]],points[key[1]])
+                        if not maker.IsDone():return fail("maker failed")
+                        edges[key]=maker.Edge()
+                    edge=edges[key]
+                    chart_edge_keys.add(key)
+                    poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*map(float,u0)));poles.SetValue(2,gp_Pnt2d(*map(float,u1)))
+                    knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
+                    mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
+                    pc=Geom2d_BSplineCurve(poles,knots,mult,1,False)
+                    bb.UpdateEdge(edge,pc,surf,loc,edge_tol)
+                    bb.Range(edge,surf,loc,0.,length)
+                    bb.SameParameter(edge,False);bb.SameRange(edge,True)
                     for j in key:
-                        if j not in points:points[j]=BRepBuilderAPI_MakeVertex(_to_pnt(source[j])).Vertex()
-                    maker=BRepBuilderAPI_MakeEdge(points[key[0]],points[key[1]])
-                    if not maker.IsDone():return fail("maker failed")
-                    edges[key]=maker.Edge()
-                edge=edges[key]
-                chart_edge_keys.add(key)
-                poles=Array1_gp_Pnt2d(1,2);poles.SetValue(1,gp_Pnt2d(*map(float,u0)));poles.SetValue(2,gp_Pnt2d(*map(float,u1)))
-                knots=Array1_double(1,2);knots.SetValue(1,0.);knots.SetValue(2,length)
-                mult=Array1_int(1,2);mult.SetValue(1,2);mult.SetValue(2,2)
-                pc=Geom2d_BSplineCurve(poles,knots,mult,1,False)
-                bb.UpdateEdge(edge,pc,surf,loc,edge_tol)
-                bb.Range(edge,surf,loc,0.,length)
-                bb.SameParameter(edge,False);bb.SameRange(edge,True)
-                for j in key:
-                    pending_tol[j]=max(pending_tol.get(j,1e-7),edge_tol)
-                    bb.UpdateVertex(points[j],pending_tol[j])
-                bb.UpdateVertex(points[key[0]],0.,edge,surf,loc,edge_tol)
-                bb.UpdateVertex(points[key[1]],length,edge,surf,loc,edge_tol)
-                bb.Add(wire,edge if ia<ib else as_edge(edge.Reversed()))
-            wire.Closed(True)
-            maker=BRepBuilderAPI_MakeFace(surf,wire,True)
+                        pending_tol[j]=max(pending_tol.get(j,1e-7),edge_tol)
+                        bb.UpdateVertex(points[j],pending_tol[j])
+                    bb.UpdateVertex(points[key[0]],0.,edge,surf,loc,edge_tol)
+                    bb.UpdateVertex(points[key[1]],length,edge,surf,loc,edge_tol)
+                    bb.Add(wire,edge if ia<ib else as_edge(edge.Reversed()))
+                wire.Closed(True)
+                wires.append(wire)
+            maker=BRepBuilderAPI_MakeFace(surf,wires[0],True)
             if not maker.IsDone():return fail("maker failed")
+            for hole in wires[1:]:maker.Add(hole)
             chart_faces.append(maker.Face())
         for j,tt in pending_tol.items():
             bb.UpdateVertex(points[j],tt)

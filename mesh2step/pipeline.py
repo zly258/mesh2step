@@ -235,9 +235,55 @@ def convert_mesh_to_step(
 
     stage_done("regularize_features")
     reconstruction_error = None
+    dense_delivery = None
+    dense_source_info = None
+    dense_attempt = None
+    # Native analytic fitting was already attempted above. A dense volume
+    # with predominantly unsupported/freeform regions can take a bounded
+    # measured-chart alternate instead of fragmenting into thousands of
+    # unverified guessed patches. Select it only after actual STEP audit.
+    analytic_area_ratio=total_area/max(sum(float(r.area) for r in regions),1e-12)
+    if (100000<=len(mesh.faces)<=500000 and analytic_area_ratio<.7 and len(regions)>=96
+            and not cfg.safe_mode and not cfg.enable_denoising
+            and cfg.enable_freeform_fallback and cfg.step_export_style=="single_solid"):
+        import os,tempfile
+        from .reconstructors.dense_source_body import build_dense_measured_source_body
+        from .export.step_audit import audit_delivery
+        dense_attempt={"status":"declined","analytic_fit_area_ratio":float(analytic_area_ratio)}
+        try:
+            candidate=build_dense_measured_source_body(mesh,cfg,stage_callback=stage_callback)
+            if candidate is not None:
+                dense_shape,dense_source_info=candidate
+                output_step.parent.mkdir(parents=True,exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=output_step.parent) as root:
+                    alt=Path(root)/output_step.name
+                    export_step(dense_shape,alt,export_style=cfg.step_export_style,step_schema=cfg.step_schema)
+                    verified=audit_delivery(alt,mesh,cfg.rms_threshold_mm)
+                    if verified["quality_grade"] in ("A","B") and verified["is_solid"] and verified["num_faces"]==dense_source_info["native_faces"]:
+                        os.replace(alt,output_step)
+                        dense_delivery=verified
+                        dense_attempt["status"]="verified"
+                    else:
+                        dense_attempt["status"]="rejected_readback"
+                        dense_attempt["quality_grade"]=verified.get("quality_grade")
+                        dense_attempt["quality_reasons"]=verified.get("quality_reasons",[])
+        except Exception as exc:
+            dense_attempt["status"]="error"
+            dense_attempt["reason"]=f"{type(exc).__name__}: {exc}"
+            dense_delivery=None
+        stage_done("dense_measured_candidate")
     from .reconstructors.feature_surfaces import ReferenceBudgetExceeded
     try:
-        shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
+        if dense_delivery is not None:
+            shape=dense_shape
+            d=dense_delivery["deviation"];f=d["mesh_to_step"];r=d["step_to_mesh"]
+            brep_info={"brep_valid":True,"is_solid":True,"volume_mm3":dense_delivery["volume_mm3"],
+                "brep_rms_mm":max(f["rms_mm"],r["rms_mm"]),"brep_max_mm":max(f["max_mm"],r["max_mm"]),
+                "brep_stats":{"p95_mm":max(f["p95_mm"],r["p95_mm"]),"p99_mm":max(f["p99_mm"],r["p99_mm"])},
+                "eval_mode":"dense_source_measured_step_readback","warnings":[]}
+            dense_delivery["dense_source_measured_reconstruction"]=dense_source_info
+        else:
+            shape, brep_info = reconstruct_brep(mesh, regions, fits, cfg, rag=rag)
     except ReferenceBudgetExceeded as exc:
         if (not getattr(mesh,"is_watertight",False)
                 or (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied")
@@ -258,7 +304,7 @@ def convert_mesh_to_step(
     if recognized_features.get("error"):
         brep_info.setdefault("warnings", []).append("Feature recognition failed: " + recognized_features["error"])
     export_error = reconstruction_error
-    if reconstruction_error is None:
+    if reconstruction_error is None and dense_delivery is None:
         try:
             export_step(shape, output_step, export_style=cfg.step_export_style, step_schema=cfg.step_schema)
         except Exception as exc:
@@ -267,7 +313,7 @@ def convert_mesh_to_step(
     # The sole public topology/solid verdict is the actual file audit.
     from .export.step_audit import audit_delivery, try_promote_closed_shell, try_repair_source_intersection_readback
 
-    delivery = (audit_delivery(output_step, mesh, cfg.rms_threshold_mm) if export_error is None else
+    delivery = dense_delivery if dense_delivery is not None else (audit_delivery(output_step, mesh, cfg.rms_threshold_mm) if export_error is None else
                 {"brep_valid": False, "is_solid": False, "readable": False, "quality_grade": "F",
                  "error": f"{type(export_error).__name__}: {export_error}"})
     if any(str(w).startswith("解析圆柱分片修剪") for w in brep_info.get("warnings", [])):
@@ -298,6 +344,8 @@ def convert_mesh_to_step(
         if promoted:
             delivery = verified_promotion or audit_delivery(output_step, mesh, cfg.rms_threshold_mm)
     delivery["closed_shell_promoted"] = promoted
+    if dense_attempt is not None:
+        delivery["dense_source_candidate"]=dense_attempt
     if brep_info.get("source_ring_meridian"):
         delivery["source_ring_meridian"] = brep_info["source_ring_meridian"]
     candidate_rejections=recognized_features.get("cylinder_candidate_rejections",[])

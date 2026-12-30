@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reconstruct dense closed freeform bodies from measured source height charts, exact source topology and supported ruled trims; preserve multiply connected source loops. Select bounded dense candidates only after independent native STEP readback passes strict A/B gates. Use per-face sequential tessellation for costly native spline trim networks to avoid parallel audit memory spikes. A real 277,742-triangle HVAC duct body now reaches grade B with 15 native CAD faces, one valid closed solid and 0.00959 mm maximum sampled deviation. The full assembly remains unaccepted.
+
 - Recover exact incomplete coaxial and source-supported crossed-bore partitions, including foreign sliver triangles without deletion; reconstruct dense whole-source axial linear profiles with measured planar caps and all triangle interior witnesses. Recover polygon-rim tangent cylinders from precise neighboring planes. Extend precision meridian sewing to independently matched negative cavity shells only, retaining all native faces. Real pneumatic FBX and water tank now reach grade A; MGN15 slide reaches grade B with its source cavity intact.
 
 - Recover dense tangent interfaces from independently measured complete circular boundaries and repeated meridian rings; preserve precise source partitions during regularization. Split a bounded cylinder–torus–cylinder bend only at complete measured tangent rings. Recover partial coaxial cylindrical/conical regions under exact source geometry and complete coverage gates. Real dense PVC elbow and stamped DN15 flange move from reference-budget failure to grade A; a real piston rod moves from exact faceted C reference to A.
