@@ -345,7 +345,7 @@ class _OccurrenceTessellationCache:
         self.triangle_count+=len(tf)
 
 
-def audit_source_occurrence_shape(shape, vertices, triangles, tolerance, *, tessellation_cache=None):
+def audit_source_occurrence_shape(shape, vertices, triangles, tolerance, *, tessellation_cache=None, require_positive_volume=None):
     """Independently check a read-back component and its actual source.
 
     Every native face must tessellate. Include interior face witnesses,
@@ -361,6 +361,11 @@ def audit_source_occurrence_shape(shape, vertices, triangles, tolerance, *, tess
     a=audit_shape(shape);bbox=np.stack([v.min(0),v.max(0)])
     err=float(np.max(np.abs(bbox.ravel()-np.asarray(a["bbox_mm"]))))
     source=mesh_source_metrics(v,f)
+    if require_positive_volume is False:
+        source["is_volume"]=False
+        source["volume_mm3"]=None
+    elif require_positive_volume is True and not source["is_volume"]:
+        return {"verified":False,"error":"source is not a positive material volume"}
     source_samples=_component_surface_witnesses(v,f,count=128)
     volume_error=None
     if source["is_volume"]:
@@ -401,6 +406,9 @@ def audit_source_occurrence_shape(shape, vertices, triangles, tolerance, *, tess
                 and (not source["is_volume"] or (a["is_solid"] and volume_error<=.01)))
             stage={"bbox_max_error_mm":err,"mesh_to_step_max_mm":float(d1.max()),
                    "step_to_mesh_max_mm":float(d2.max()),"tessellation_deflection_mm":d,
+                   "mesh_to_step_rms_mm":float(np.sqrt(np.mean(d1**2))),
+                   "step_to_mesh_rms_mm":float(np.sqrt(np.mean(d2**2))),
+                   "mesh_to_step_samples":len(d1),"step_to_mesh_samples":len(d2),
                    "native_face_witness_count":len(witnesses),"num_faces":a["num_faces"],
                    "num_solids":a["num_solids"],"valid_solids":a.get("valid_solids",0),
                    "free_edges":a["free_edges"],"invalid_faces":a.get("invalid_faces",0),

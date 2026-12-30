@@ -192,6 +192,36 @@ def convert_mesh_to_step(
                 eval_mode="verified_reduced_reference",warnings=explicit_warnings,
                 delivery_audit=reference,quality_grade="C",analytic_fit_area_ratio=0.,
                 stage_seconds=stage_seconds)
+    # Large disconnected STL with open source fragments is not a
+    # recoverable closed assembly. Process its actual edge-connected
+    # source groups independently before costly global reconstruction,
+    # without inferring cavities or a source hierarchy. Preserve
+    # positive closed components and exact open-reference boundaries.
+    # The whole output remains C after actual XDE readback.
+    if (not _scan_segmentation_trial and not cfg.safe_mode
+            and cfg.auto_split_positive_stl and cfg.step_export_style=="single_solid"
+            and Path(input_path).suffix.lower()==".stl" and not mesh.is_watertight
+            and 12000<len(mesh.faces)<=60000):
+        from .reconstructors.mixed_source_reference import build_mixed_stl_reference
+        candidate=build_mixed_stl_reference(input_path,mesh,cfg,output_step,native_attempts=True)
+        stage_done("mixed_source_connected_reference")
+        if candidate is not None:
+            candidate["preprocessing"]=mesh.preprocess_report or {}
+            candidate["analytic_fit_performed"]=False
+            dev=candidate["deviation"];fwd=dev["mesh_to_step"];rev=dev["step_to_mesh"]
+            report=ReconstructionReport(input_path=str(input_path),output_step=str(output_step),occ_backend=BACKEND,
+                num_vertices=len(mesh.vertices),num_faces_in=len(mesh.faces),num_regions=0,
+                primitive_counts={},fit_rms_mm=0.,fit_max_mm=0.,
+                brep_rms_mm=max(fwd["rms_mm"],rev["rms_mm"]),brep_max_mm=max(fwd["max_mm"],rev["max_mm"]),
+                brep_valid=True,is_solid=False,volume_mm3=float(candidate.get("volume_mm3",0.)),
+                elapsed_sec=time.perf_counter()-t0,eval_mode="mixed_source_component_reference_readback",
+                warnings=["FACETED_REFERENCE: independent source-connected STL fragments verified by actual STEP readback; no original hierarchy inferred, incomplete source is not a recovered solid.",
+                          "No global analytic fit metric is reported; the actual per-component geometry and topology results are authoritative."],
+                delivery_audit=candidate,quality_grade="C",analytic_fit_area_ratio=0.,stage_seconds=stage_seconds)
+            if qa_report_path:
+                from .export.qa_report import export_qa_report_html
+                export_qa_report_html(report,[],{},None,qa_report_path)
+            return report
     regions, rag, _face_labels = segment_mesh(mesh, cfg)
     stage_done("segment")
 

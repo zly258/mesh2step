@@ -2,9 +2,11 @@
 
 > **阶段性验证，不是最终发行版验收。** 每个可核验的 STEP 对照图均来自实际文件重新读入，左图为输入网格三角边，右图为实际 CAD 拓扑边；未生成/未保留/未验证的历史结果只展示源网格，不重画或模拟 STEP。报告不分发 STL、FBX 或 STEP 模型。
 
-**Scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
+**最新阶段 / Latest:** [大型 STL 分块、独立读回与风险边界（第十六阶段）](#phase-16) · [24 个真实机器人 STL 复测（第十五阶段）](#phase-15) · [最新结构化实测记录](validation/phase_0124_results.json)
 
-**验证基线：** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)，44 个测试模块全部通过（并行负载下唯一计时失败隔离复测通过）。核心 30 数据记录：6A、2B、22C；C/F 不计逆向成功。FBX 分件已在本次代码批次通过全套 45 模块回归与新解析器 11 项专项；NURBS 局部试验仍为开发候选，表中明确标注。数据来源与许可在每项下方，原始 CAD 派生 STL/FBX 非厂商直接发布网格。
+**Historical initial scope:** Public mechanical CAD and manufacturer mesh files; historical large-model and organic stress tests separately identified. 58 source/test records (including density variants, one collected input without a verified historical run, and one isolated industrial NURBS patch), 42 actual comparison images and 16 source-only images. A/B count as verified sample-based closed-solid recovery; C is reference-only; F failed. Neither sampled deviation nor source model quality establishes certified manufacturing accuracy.
+
+**初始历史验证基线：** [main e355255](https://github.com/zly258/mesh2step/commit/e35525509389c7801b031d2c0eae62eb855bf8ef)，44 个测试模块全部通过（并行负载下唯一计时失败隔离复测通过）。核心 30 数据记录：6A、2B、22C；C/F 不计逆向成功。FBX 分件已在本次代码批次通过全套 45 模块回归与新解析器 11 项专项；NURBS 局部试验仍为开发候选，表中明确标注。数据来源与许可在每项下方，原始 CAD 派生 STL/FBX 非厂商直接发布网格。
 
 | 等级 Grade | 含义 Meaning |
 |---|---|
@@ -1302,6 +1304,8 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 [上一阶段实际同样例对比图：festo_body05](validation/images/phase13_festo_body05.jpg)。本次独立重新读回数值见 JSON。
 
 
+<a id="phase-15"></a>
+
 ## Phase 15: complete real robot reruns and reference regression repair / 第十五阶段
 
 [24 个源文件、实际 CLI 回读、失败、SHA256 和回归记录](validation/phase_0118_results.json)
@@ -1362,3 +1366,29 @@ NIST 连杆从 C（107 面、443 自由边、无实体）提升到 A（68 平面
 ![motoman_gp50_wrist actual source and STEP](validation/images/phase15_motoman_gp50_wrist.jpg)
 
 ![motoman_d500_link2 actual source only; failed](validation/images/phase15_motoman_d500_link2.jpg)
+
+
+<a id="phase-16"></a>
+
+## Phase 16: source-indexed large mixed open/closed STL reference / 第十六阶段
+
+[完整实际 CLI 回读、逐组件证据、拒绝记录、来源与全量回归](validation/phase_0124_results.json)
+
+ABB IRB6640 link 2 是固定版本真实 ROS-Industrial 原始 STL（Apache-2.0，源单位 m）。此前仅有源图，未取得实测 STEP。原网格 35,797 个三角面，按原始共享边识别四个连通片，三个为正向闭合源体，另一个为开口源壳。实际 CLI 用时 111.97 s，输出 22,869 CAD 平面、3 个独立闭合实体与原有开口壳；13 条自由边与原始开口边完全一致，零无效面。双向最大采样偏差 0.00000325 mm，弦高容差 0.005 mm。整体严格标为 C，不计曲面逆向成功。
+
+| 原始连通片 | 源三角面 | 实际 STEP 面 | 实体 | 自由边 | 源三角面绕向调整 |
+|---|---:|---:|---:|---:|---:|
+| STL_Source_Component_001 | 4,662 | 1,168 | 1 | 0 | 0 |
+| STL_Source_Component_002 | 488 | 366 | 1 | 0 | 0 |
+| STL_Source_Component_003 | 704 | 182 | 1 | 0 | 0 |
+| STL_Source_Component_004 | 29,943 | 21,153 | 0 | 13 | 44 |
+
+所有 35,797 个原始三角面的几何均保留（合并严格共面片，不填孔，不改顶点位置）。开口片仅一致化 44 个三角面绕向，原边界不变。STEP 中的分组名称只是源连通片标签，**不是 STL 已存储或逆向恢复的原始装配层级**。原始非一致绕向试验产生 78,737 条自由边，被独立实际读回拒绝；仅在证据一致时才采用新路线。其他两个来源复杂的连杆 link1（45,002 三角面）、link3（46,175 三角面）含不一致闭合、内向壳或零厚度重复片，新分块路径严格拒绝；实验性 link3 崩溃结果未使用，未取得新的合格 STEP。
+
+全量 **362 passed / 1 skipped (67 modules)**；10 项真实控制样例 9 A/B 保持通过，GP8 仍为 C。
+
+![Real ABB IRB6640 link2 input mesh and actual independently reloaded STEP](validation/images/phase16_abb_irb6640_link2.jpg)
+
+**D500 历史超时再测：** 阶段 15 为 240 秒超时 F。当前同一个原始 4,936 三角面（5 独立正向闭合体）在 222.51 秒完成真实 STEP，4,635 面、5/5 个独立正向闭合实体、零自由边与无效面，逐对象双向最大采样偏差 0.03400 mm（弦高余量 0.005 mm）。仍以原始面片参考为主，C，不能计为逆向成功；不是受控的速度对比。
+
+![Real D500 source mesh and actual STEP readback after prior timeout](validation/images/phase16_d500_retested.jpg)

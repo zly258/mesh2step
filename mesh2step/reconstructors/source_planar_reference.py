@@ -66,32 +66,23 @@ def _oriented_boundary_loops(triangles):
     return result or None
 
 
-def build_planar_source_reference(mesh, *, min_triangles=100, max_triangles=5000, plane_tol=1e-5):
-    """Return (closed source-native solid, evidence) or None.
+def build_indexed_planar_patches(vertices,triangles, *, plane_tol=1e-5):
+    """Measured connected coplanar groups and shared original indexed edges.
 
-    No native unification/healing or reduced triangles. A rejected group
-    retains its complete original triangle faces. The caller must export
-    and independently verify the resulting STEP before publishing.
+    Works on closed or open source data. No solidification, guessed plane
+    intersection, source omission or hole repair. Shape validity and
+    independent geometric verification remain the caller's responsibility.
     """
-    from OCP.BRep import BRep_Tool
-    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeWire,
-        BRepBuilderAPI_MakeFace,BRepBuilderAPI_MakeEdge,BRepBuilderAPI_MakeVertex,
-        BRepBuilderAPI_MakeSolid)
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeWire,BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakeEdge,BRepBuilderAPI_MakeVertex)
     from OCP.BRepCheck import BRepCheck_Analyzer
     from OCP.BRepGProp import BRepGProp
-    from OCP.BRepLib import BRepLib
     from OCP.GProp import GProp_GProps
-    from OCP.TopAbs import TopAbs_SHELL
     from OCP.gp import gp_Pnt
-    from ..core.occ_compat import as_edge,as_shell
-    from ..export.step_audit import audit_shape,mesh_source_metrics
-    from .feature_surfaces import _build_indexed_triangle_faces,_pack_connected_reference_patches
-
-    v=np.asarray(mesh.vertices,dtype=float); t=np.asarray(mesh.faces,dtype=np.int64)
-    if not min_triangles<=len(t)<=max_triangles or not getattr(mesh,"is_watertight",False):return None
-    if (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):return None
-    src=mesh_source_metrics(v,t)
-    if not src["is_volume"] or src["components"]!=1:return None
+    from ..core.occ_compat import as_edge
+    from .feature_surfaces import _build_indexed_triangle_faces
+    v=np.asarray(vertices,dtype=float);t=np.asarray(triangles,dtype=np.int64)
+    if not len(t):return None
     plane_tol=min(1e-5,max(1e-7,float(plane_tol)))
     groups=_planar_source_groups(v,t,plane_tol)
     faces=[];points={};edges={};coverage=0;merged=0;merged_source=0;rejected=0
@@ -144,7 +135,44 @@ def build_planar_source_reference(mesh, *, min_triangles=100, max_triangles=5000
             exact=_build_indexed_triangle_faces(v,tris,source_points=points,source_edges=edges)
             if exact.represented_triangles!=len(ids):return None
             faces.extend(exact);coverage+=len(ids)
-    if coverage!=len(t) or len(faces) >= len(t)*.9:return None
+    if coverage!=len(t):return None
+    return faces,{"source_triangle_coverage":coverage,"source_triangles":len(t),
+                  "native_faces":len(faces),"merged_source_triangles":merged_source,
+                  "merged_planar_patches":merged,"rejected_patch_groups":rejected,
+                  "plane_tolerance_mm":plane_tol,"reference_only":True}
+
+
+def build_planar_source_reference(mesh, *, min_triangles=100, max_triangles=5000, plane_tol=1e-5):
+    """Return (closed source-native solid, evidence) or None.
+
+    No native unification/healing or reduced triangles. A rejected group
+    retains its complete original triangle faces. The caller must export
+    and independently verify the resulting STEP before publishing.
+    """
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeWire,
+        BRepBuilderAPI_MakeFace,BRepBuilderAPI_MakeEdge,BRepBuilderAPI_MakeVertex,
+        BRepBuilderAPI_MakeSolid)
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepGProp import BRepGProp
+    from OCP.BRepLib import BRepLib
+    from OCP.GProp import GProp_GProps
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.gp import gp_Pnt
+    from ..core.occ_compat import as_edge,as_shell
+    from ..export.step_audit import audit_shape,mesh_source_metrics
+    from .feature_surfaces import _build_indexed_triangle_faces,_pack_connected_reference_patches
+
+    v=np.asarray(mesh.vertices,dtype=float); t=np.asarray(mesh.faces,dtype=np.int64)
+    if not min_triangles<=len(t)<=max_triangles or not getattr(mesh,"is_watertight",False):return None
+    if (getattr(mesh,"preprocess_report",None) or {}).get("geometry_repair_applied"):return None
+    src=mesh_source_metrics(v,t)
+    if not src["is_volume"] or src["components"]!=1:return None
+    plane_tol=min(1e-5,max(1e-7,float(plane_tol)))
+    result=build_indexed_planar_patches(v,t,plane_tol=plane_tol)
+    if result is None:return None
+    faces,info=result
+    if len(faces)>=len(t)*.9:return None
     patches=_pack_connected_reference_patches(faces,validate_native=False)
     if len(patches)!=1 or patches[0].ShapeType()!=TopAbs_SHELL:return None
     shell=as_shell(patches[0])
@@ -153,7 +181,4 @@ def build_planar_source_reference(mesh, *, min_triangles=100, max_triangles=5000
     if not BRepLib.OrientClosedSolid_s(solid):return None
     qa=audit_shape(solid)
     if not qa["is_solid"] or qa["num_faces"]!=len(faces) or abs(qa["volume_mm3"]-src["volume_mm3"])>1e-6*src["volume_mm3"]:return None
-    return solid,{"source_triangle_coverage":coverage,"source_triangles":len(t),"native_faces":len(faces),
-                  "merged_source_triangles":merged_source,"merged_planar_patches":merged,
-                  "rejected_patch_groups":rejected,"plane_tolerance_mm":plane_tol,
-                  "reference_only":True}
+    return solid,info
