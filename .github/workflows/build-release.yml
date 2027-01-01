@@ -1,0 +1,230 @@
+name: Build and Release (Windows + Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHON_VERSION: '3.11'
+  PYTHONUTF8: '1'
+
+jobs:
+  version:
+    name: Resolve and validate version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Read version and validate tag
+        id: v
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          def grab(path, pattern):
+              text = Path(path).read_text(encoding="utf-8")
+              m = re.search(pattern, text)
+              if not m:
+                  sys.exit(f"::error::无法从 {path} 读取版本号")
+              return m.group(1).strip()
+
+          version = grab("mesh2step/__init__.py", r'__version__\s*=\s*["\']([^"\']+)["\']')
+          pyproject = grab("pyproject.toml", r'^version\s*=\s*["\']([^"\']+)["\']')
+          if version != pyproject:
+              sys.exit(f"::error::版本号不一致: mesh2step/__init__.py={version}, pyproject.toml={pyproject}")
+
+          if os.environ.get("GITHUB_REF_TYPE") == "tag":
+              tag = os.environ.get("GITHUB_REF_NAME", "")
+              tag_version = tag[1:] if tag[:1] in ("v", "V") else tag
+              if tag_version != version:
+                  sys.exit(f"::error::tag {tag} 与版本号 {version} 不一致，拒绝发布")
+              print(f"tag {tag} 与版本号 {version} 一致")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={version}\n")
+          PY
+
+  build-windows:
+    name: Build Windows package
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install setuptools wheel pyinstaller py7zr pillow
+          python -m pip install -r requirements.txt
+      - name: Build release package
+        shell: pwsh
+        run: |
+          ./package.ps1
+          $version = "${{ needs.version.outputs.version }}"
+          $archive = "dist/Mesh2STEP_v${version}_win64.7z"
+          if (-not (Test-Path $archive)) { throw "Missing archive: $archive" }
+          Get-Item $archive | Format-List Name,Length
+      - name: Smoke test Windows package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ needs.version.outputs.version }}"
+          7z x "dist/Mesh2STEP_v${version}_win64.7z" -o"smoke-win" -y | Out-Null
+          $exe = "smoke-win/Mesh2STEP/Mesh2STEP.exe"
+          if (-not (Test-Path $exe)) { throw "Missing exe: $exe" }
+          & $exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Mesh2STEP.exe --help failed: $LASTEXITCODE" }
+          python -c "import struct,pathlib; p=pathlib.Path('smoke.stl'); v=[(0,0,0),(1,0,0),(0,1,0),(0,0,1)]; f=[(0,2,1),(0,1,3),(0,3,2),(1,2,3)]; s='solid t\n'+''.join(' facet normal 0 0 1\n  outer loop\n'+''.join('   vertex %g %g %g\n'%v[i] for i in tri)+'  endloop\n endfacet\n' for tri in f)+'endsolid t\n'; p.write_text(s)"
+          & $exe convert smoke.stl -o smoke-out.step
+          if ($LASTEXITCODE -ne 0) { throw "Mesh2STEP.exe convert failed: $LASTEXITCODE" }
+          if (-not (Test-Path smoke-out.step) -or (Get-Item smoke-out.step).Length -lt 100) { throw "STEP output missing or empty" }
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mesh2STEP-${{ needs.version.outputs.version }}-win64
+          path: dist/Mesh2STEP_v${{ needs.version.outputs.version }}_win64.7z
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux package
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt / OpenGL system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libopengl0 libglu1-mesa libglib2.0-0 libgomp1 \
+            libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 \
+            libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libsm6 libice6 \
+            libxcb1 libxcb-xinerama0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 \
+            libosmesa6 libxml2 libxslt1.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install setuptools wheel pyinstaller pillow
+          python -m pip install -r requirements.txt
+      - name: Build release package
+        run: |
+          set -euo pipefail
+          python -m PyInstaller --noconfirm --clean packaging/mesh2step.spec
+          for doc in README.md CHANGELOG.md LICENSE; do cp "$doc" dist/Mesh2STEP/; done
+          VERSION="${{ needs.version.outputs.version }}"
+          ARCHIVE="dist/Mesh2STEP_v${VERSION}_linux64.tar.gz"
+          chmod +x dist/Mesh2STEP/Mesh2STEP
+          tar -czf "$ARCHIVE" -C dist Mesh2STEP
+          ls -lh "$ARCHIVE"
+          tar -tzf "$ARCHIVE" | head -10
+      - name: Smoke test Linux package
+        run: |
+          set -euo pipefail
+          export QT_QPA_PLATFORM=offscreen
+          VERSION="${{ needs.version.outputs.version }}"
+          mkdir -p smoke-linux && tar -xzf "dist/Mesh2STEP_v${VERSION}_linux64.tar.gz" -C smoke-linux
+          EXE="smoke-linux/Mesh2STEP/Mesh2STEP"
+          test -x "$EXE"
+          "$EXE" --help > /dev/null
+          python - <<'PY'
+          import pathlib
+          p = pathlib.Path('smoke.stl')
+          v = [(0,0,0),(1,0,0),(0,1,0),(0,0,1)]
+          f = [(0,2,1),(0,1,3),(0,3,2),(1,2,3)]
+          s = 'solid t\n'
+          for tri in f:
+              s += ' facet normal 0 0 1\n  outer loop\n'
+              for i in tri:
+                  s += '   vertex %g %g %g\n' % v[i]
+              s += '  endloop\n endfacet\n'
+          s += 'endsolid t\n'
+          p.write_text(s)
+          PY
+          "$EXE" convert smoke.stl -o smoke-out.step
+          test -s smoke-out.step
+          head -3 smoke-out.step
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mesh2STEP-${{ needs.version.outputs.version }}-linux64
+          path: dist/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [version, build-windows, build-linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Verify both platform assets exist
+        shell: bash
+        run: |
+          ls -la artifacts
+          test -f "artifacts/Mesh2STEP_v${{ needs.version.outputs.version }}_win64.7z"
+          test -f "artifacts/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.gz"
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          WIN="Mesh2STEP_v${VERSION}_win64.7z"
+          LINUX="Mesh2STEP_v${VERSION}_linux64.tar.gz"
+          WIN_SHA=$(sha256sum "artifacts/${WIN}" | awk '{print toupper($1)}')
+          LINUX_SHA=$(sha256sum "artifacts/${LINUX}" | awk '{print toupper($1)}')
+          WIN_SIZE=$(du -h "artifacts/${WIN}" | awk '{print $1}')
+          LINUX_SIZE=$(du -h "artifacts/${LINUX}" | awk '{print $1}')
+          cat > release_body.md <<EOF
+          # Mesh2STEP v${VERSION}
+
+          Mesh2STEP 把离线三角网格逆向成可编辑的 STEP 实体。本页提供 Windows 64 位与 Linux 64 位两个免安装包。
+
+          Mesh2STEP reverse-engineers an offline triangle mesh into an editable STEP solid. This release ships both portable Windows 64-bit and Linux 64-bit archives.
+
+          ## 下载 / Download
+
+          | 项目 Item | 内容 Value |
+          |---|---|
+          | 文件 File | \`${WIN}\` / \`${LINUX}\` |
+          | 大小 Size | ${WIN_SIZE} / ${LINUX_SIZE} |
+          | SHA256 | \`${WIN_SHA}\` / \`${LINUX_SHA}\` |
+          | 说明 Note | 每个版本恰好两个附件：Windows 与 Linux。Each release ships exactly two assets: Windows and Linux. |
+
+          ## 安装 / Install
+
+          Windows 解压后运行 \`Mesh2STEP.exe\`；Linux 解压后运行 \`Mesh2STEP/Mesh2STEP\`。
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Mesh2STEP v${VERSION}" --notes-file release_body.md
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            gh release create "$TAG" --title "Mesh2STEP v${VERSION}" --notes-file release_body.md --latest artifacts/*
+          fi
+          echo "== Release assets =="
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+          count=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          test "$count" -eq 2
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$WIN"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$LINUX"
