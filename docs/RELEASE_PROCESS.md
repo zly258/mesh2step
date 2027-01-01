@@ -41,6 +41,8 @@ Linux（CI 或 Linux 主机，Python 3.11）：
 ```bash
 pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean packaging/mesh2step.spec
+# 清理 spec 裁剪无用 Qt 库后残留的失效符号链接（0 字节，指向已删除目标）
+python -c "import pathlib; r=pathlib.Path('dist/Mesh2STEP'); [p.unlink() for p in r.rglob('*') if p.is_symlink() and not p.exists()]"
 for doc in README.md CHANGELOG.md LICENSE; do cp "$doc" dist/Mesh2STEP/; done
 find dist/Mesh2STEP -type f -name '*.so*' -exec strip --strip-unneeded {} + || true
 tar -cJf "dist/Mesh2STEP_v<version>_linux64.tar.xz" -C dist Mesh2STEP

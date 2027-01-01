@@ -127,6 +127,16 @@ jobs:
         run: |
           set -euo pipefail
           python -m PyInstaller --noconfirm --clean packaging/mesh2step.spec
+          # The spec prunes unused Qt libraries; drop the now-dangling root symlinks
+          # PyInstaller created for them (0-byte entries pointing at removed targets).
+          python - <<'PY'
+          import pathlib
+          root = pathlib.Path("dist/Mesh2STEP")
+          dangling = [p for p in root.rglob("*") if p.is_symlink() and not p.exists()]
+          for p in dangling:
+              p.unlink()
+          print(f"removed {len(dangling)} dangling symlinks")
+          PY
           for doc in README.md CHANGELOG.md LICENSE; do cp "$doc" dist/Mesh2STEP/; done
           VERSION="${{ needs.version.outputs.version }}"
           ARCHIVE="dist/Mesh2STEP_v${VERSION}_linux64.tar.xz"
