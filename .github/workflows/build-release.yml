@@ -113,7 +113,7 @@ jobs:
             libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libsm6 libice6 \
             libxcb1 libxcb-xinerama0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 \
-            libosmesa6
+            libosmesa6 binutils
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -129,17 +129,18 @@ jobs:
           python -m PyInstaller --noconfirm --clean packaging/mesh2step.spec
           for doc in README.md CHANGELOG.md LICENSE; do cp "$doc" dist/Mesh2STEP/; done
           VERSION="${{ needs.version.outputs.version }}"
-          ARCHIVE="dist/Mesh2STEP_v${VERSION}_linux64.tar.gz"
+          ARCHIVE="dist/Mesh2STEP_v${VERSION}_linux64.tar.xz"
           chmod +x dist/Mesh2STEP/Mesh2STEP
-          tar -czf "$ARCHIVE" -C dist Mesh2STEP
+          find dist/Mesh2STEP -type f -name '*.so*' -exec strip --strip-unneeded {} + || true
+          tar -cJf "$ARCHIVE" -C dist Mesh2STEP
           ls -lh "$ARCHIVE"
-          tar -tzf "$ARCHIVE" | sed -n '1,10p'
+          tar -tJf "$ARCHIVE" | sed -n '1,10p'
       - name: Smoke test Linux package
         run: |
           set -euo pipefail
           export QT_QPA_PLATFORM=offscreen
           VERSION="${{ needs.version.outputs.version }}"
-          mkdir -p smoke-linux && tar -xzf "dist/Mesh2STEP_v${VERSION}_linux64.tar.gz" -C smoke-linux
+          mkdir -p smoke-linux && tar -xJf "dist/Mesh2STEP_v${VERSION}_linux64.tar.xz" -C smoke-linux
           EXE="smoke-linux/Mesh2STEP/Mesh2STEP"
           test -x "$EXE"
           "$EXE" --help > /dev/null
@@ -164,7 +165,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mesh2STEP-${{ needs.version.outputs.version }}-linux64
-          path: dist/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.gz
+          path: dist/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.xz
           if-no-files-found: error
 
   release:
@@ -182,7 +183,7 @@ jobs:
         run: |
           ls -la artifacts
           test -f "artifacts/Mesh2STEP_v${{ needs.version.outputs.version }}_win64.7z"
-          test -f "artifacts/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.gz"
+          test -f "artifacts/Mesh2STEP_v${{ needs.version.outputs.version }}_linux64.tar.xz"
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -192,7 +193,7 @@ jobs:
         shell: bash
         run: |
           WIN="Mesh2STEP_v${VERSION}_win64.7z"
-          LINUX="Mesh2STEP_v${VERSION}_linux64.tar.gz"
+          LINUX="Mesh2STEP_v${VERSION}_linux64.tar.xz"
           WIN_SHA=$(sha256sum "artifacts/${WIN}" | awk '{print toupper($1)}')
           LINUX_SHA=$(sha256sum "artifacts/${LINUX}" | awk '{print toupper($1)}')
           WIN_SIZE=$(du -h "artifacts/${WIN}" | awk '{print $1}')

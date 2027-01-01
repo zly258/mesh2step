@@ -1,10 +1,10 @@
 ﻿<#
 .SYNOPSIS
-    Publish a Mesh2STEP GitHub Release with exactly two assets: Windows .7z and Linux .tar.gz.
+    Publish a Mesh2STEP GitHub Release with exactly two assets: Windows .7z and Linux .tar.xz.
 .DESCRIPTION
     发布规范（强制）：每个 GitHub Release 恰好包含两个附件 —— Windows 与 Linux 免安装包：
       - Windows: Mesh2STEP_v<version>_win64.7z
-      - Linux:   Mesh2STEP_v<version>_linux64.tar.gz
+      - Linux:   Mesh2STEP_v<version>_linux64.tar.xz
 
     本脚本按规范完成一次发布：
       1. 校验两个平台附件均存在、命名合规，并计算各自 SHA256；
@@ -15,7 +15,7 @@
 
     完整规范见 docs/RELEASE_PROCESS.md。
 .EXAMPLE
-    # 发布已构建好的 v4.2.0（dist 下同时存在 win64.7z 与 linux64.tar.gz）
+    # 发布已构建好的 v4.2.0（dist 下同时存在 win64.7z 与 linux64.tar.xz）
     .\release.ps1 -Version 4.2.0
 
     # 预览将要执行的动作（不改动远端）
@@ -54,7 +54,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') {
 }
 $Tag = "v$Version"
 $ExpectedWinAssetName = "Mesh2STEP_v${Version}_win64.7z"
-$ExpectedLinuxAssetName = "Mesh2STEP_v${Version}_linux64.tar.gz"
+$ExpectedLinuxAssetName = "Mesh2STEP_v${Version}_linux64.tar.xz"
 $AllowedAssets = @($ExpectedWinAssetName, $ExpectedLinuxAssetName)
 
 if ([string]::IsNullOrWhiteSpace($Title)) {
@@ -66,7 +66,7 @@ if ([string]::IsNullOrWhiteSpace($ArchivePath)) {
     $ArchivePath = Join-Path $ProjectRoot "dist\Mesh2STEP_v${Version}_win64.7z"
 }
 if ([string]::IsNullOrWhiteSpace($LinuxArchivePath)) {
-    $LinuxArchivePath = Join-Path $ProjectRoot "dist\Mesh2STEP_v${Version}_linux64.tar.gz"
+    $LinuxArchivePath = Join-Path $ProjectRoot "dist\Mesh2STEP_v${Version}_linux64.tar.xz"
 }
 if (-not (Test-Path $ArchivePath)) {
     throw "未找到 Windows 7z 附件：$ArchivePath`n请先执行 .\package.ps1 生成 $ExpectedWinAssetName"
@@ -229,7 +229,7 @@ foreach ($item in $localAssets) {
 if ($KeepExtraAssets) {
     Write-Host "[4/5] -KeepExtraAssets：跳过附件清理（不符合发布规范，仅供调试）。" -ForegroundColor Yellow
 } else {
-    Write-Host "[4/5] 清理多余附件（规范：Release 只保留 Windows 7z + Linux tar.gz）..." -ForegroundColor Yellow
+    Write-Host "[4/5] 清理多余附件（规范：Release 只保留 Windows 7z + Linux tar.xz）..." -ForegroundColor Yellow
     $assets = @(& gh release view $Tag --repo $Repo --json assets --jq '.assets[].name')
     if ($LASTEXITCODE -ne 0) { throw "读取 Release 附件列表失败" }
     foreach ($asset in $assets) {
