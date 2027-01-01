@@ -34,7 +34,7 @@ jobs:
 
           def grab(path, pattern):
               text = Path(path).read_text(encoding="utf-8")
-              m = re.search(pattern, text)
+              m = re.search(pattern, text, re.MULTILINE)
               if not m:
                   sys.exit(f"::error::无法从 {path} 读取版本号")
               return m.group(1).strip()
