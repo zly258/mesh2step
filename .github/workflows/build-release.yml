@@ -85,13 +85,11 @@ jobs:
           7z x "dist/Mesh2STEP_v${version}_win64.7z" -o"smoke-win" -y | Out-Null
           $exe = "smoke-win/Mesh2STEP/Mesh2STEP.exe"
           if (-not (Test-Path $exe)) { throw "Missing exe: $exe" }
-          & $exe --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Mesh2STEP.exe --help failed: $LASTEXITCODE" }
+          $p = Start-Process -FilePath $exe -ArgumentList @("--help") -NoNewWindow -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Mesh2STEP.exe --help failed: $($p.ExitCode)" }
           python -c "import struct,pathlib; p=pathlib.Path('smoke.stl'); v=[(0,0,0),(1,0,0),(0,1,0),(0,0,1)]; f=[(0,2,1),(0,1,3),(0,3,2),(1,2,3)]; s='solid t\n'+''.join(' facet normal 0 0 1\n  outer loop\n'+''.join('   vertex %g %g %g\n'%v[i] for i in tri)+'  endloop\n endfacet\n' for tri in f)+'endsolid t\n'; p.write_text(s)"
-          $env:PYTHONIOENCODING = "utf-8"
-          $env:PYTHONUTF8 = "1"
-          & $exe convert smoke.stl -o smoke-out.step
-          if ($LASTEXITCODE -ne 0) { throw "Mesh2STEP.exe convert failed: $LASTEXITCODE" }
+          $p = Start-Process -FilePath $exe -ArgumentList @("convert","smoke.stl","-o","smoke-out.step") -NoNewWindow -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Mesh2STEP.exe convert failed: $($p.ExitCode)" }
           if (-not (Test-Path smoke-out.step) -or (Get-Item smoke-out.step).Length -lt 100) { throw "STEP output missing or empty" }
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
