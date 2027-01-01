@@ -321,6 +321,7 @@ _DROP_BINARY_PREFIXES = (
     "libqt6texttospeech",
     # GTK3 平台主题插件（platformthemes/libqgtk3.so）及其独占的 GTK 运行库
     "libqgtk3",
+    "libqtvirtualkeyboard",
     "libgtk-3",
     "libgdk-3",
     "libatk-1.0",
